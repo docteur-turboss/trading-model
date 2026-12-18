@@ -1,7 +1,5 @@
-import {
-	Intent,
-	POSITION_EPSILON,
-} from "@trading-model/contracts/order-intent";
+import { PositionRead } from "@trading-model/contracts/http-reads";
+import { Intent } from "@trading-model/contracts/order-intent";
 import { DurationMs, ServiceId } from "@trading-model/primitives/primitives";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 import type { TlsPaths } from "@trading-model/runtime-http/config/tls-paths";
@@ -19,12 +17,8 @@ const Result = z.object({
 		.object({ status: z.string(), reason: z.string().optional() })
 		.optional(),
 });
-// Open quantities default to 0: a risk-execution of the previous release does not send them.
-const Position = z.object({
-	quantity: z.number().min(-POSITION_EPSILON),
-	openBuy: z.number().default(0),
-	openSell: z.number().default(0),
-});
+/** The consumer sizes on the quantities only. */
+const Position = PositionRead.omit({ symbol: true });
 export type IntentResult = z.infer<typeof Result>;
 
 /** Two attempts of 2 s plus one backoff: under 5 s, not the client default (10 s × 4) that stalls the models of a pass. */

@@ -64,7 +64,7 @@ outside the host (issue #1148); until then the backups are lost with the host (#
 |---|---|---|---|
 | **Single service crash** | High | Isolated | L4 — Low |
 | **Database node failure** | Medium | High (data unavailable) | L2 — High |
-| **Redis cluster failure** | Medium | Critical (message routing) | L1 — Critical |
+| **Redis pod failure** | Medium | Critical (message routing) | L1 — Critical |
 | **SVID issuance outage** (cert-manager or its CSI driver) | Low | Critical (no new SVIDs) | L1 — Critical |
 | **Full region failure** | Low | Critical (full platform) | L1 — Critical |
 | **CI/CD pipeline compromise** | Low | High (supply chain risk) | L2 — High |
@@ -97,7 +97,7 @@ outside the host (issue #1148); until then the backups are lost with the host (#
 
 1. **Detection:** Complete loss of platform monitoring
 2. **Response:** Maintainer notified via out-of-band communication
-3. **Recovery:** follow [Disaster Recovery Without a Second Region](../deployment/BACKUP_DR.md#disaster-recovery-without-a-second-region): the manifests through `deploy.yml` (secrets from the SOPS files), the databases (`restore-k8s.sh --until`), the trainer checkpoints, then services in dependency order (§5). The compose stack is disposable and holds no reference data (ADR-0086)
+3. **Recovery:** follow [Disaster Recovery Without a Second Region](../deployment/BACKUP_DR.md#disaster-recovery-without-a-second-region): the manifests through `deploy.yml` (secrets from the SOPS files), the databases (`restore-k8s.sh --until`), the trainer checkpoints, then services in dependency order (§5). The compose stack is disposable and holds no reference data
 
 ## 4. Backup Strategy
 
@@ -105,34 +105,20 @@ Backup schedule, retention, encryption, verification and restore drills: see [BA
 
 ## 5. Dependency Order for Recovery
 
-```
-cert-manager ────────────────────┐
-                                │
-                                ├──► All Other Services
-Database (MySQL/Redis)──────────┤
-                                │
-Monitoring Stack ───────────────┘
-```
-
-**Ordered recovery sequence:**
-
-1. **Databases** — MySQL, Redis (restore from backup if needed)
+1. **Databases** — MySQL (restore from backup if needed), Redis (AOF only, not backed up, ADR-0073)
 2. **cert-manager and its CSI driver** — issue the SVIDs (a new CA if it was lost)
-3. **All other services** — Parallel start (financial-scraper, trader-trainer, etc.); the message bus is a library inside each service (ADR-0073)
+3. **All other services** — Parallel start (financial-scraper, trader-trainer, etc.); the message bus is a library inside the 5 bus services (ADR-0073)
 4. **Monitoring Stack** — Prometheus, Grafana, Loki, Jaeger
 
 ## 6. Communication During Disruption
 
-| Stakeholder | Method | Frequency |
-|---|---|---|
-| **Maintainer (single role)** | Pushover and the channels of [on-call.md](../operations/on-call.md#escalation-and-channels) | Best effort, immediate for L1 |
-| **Regulatory authorities** | Formal notification (by the maintainer) | Within regulatory notification timeline |
+Stakeholders, channels and timing: [Incident Response Policy §6](incident-response-policy.md#6-communication-plan).
 
 ## 7. Plan Maintenance & Testing
 
 | Activity | Frequency | Success Criteria |
 |---|---|---|
-| **Backup restoration test** | Every CI run (K8s) | Restored data identical to the backed-up state |
+| **Backup restoration test** | Every push to `development` and PRs touching backups (CI) | Restored data identical to the backed-up state |
 | **Certificate expiry simulation** | Quarterly | Auto-renewal completes without manual intervention |
 | **Tabletop exercise** | Annual | Maintainer executes the response within RTO |
 | **Full recovery drill** | Annual | Complete platform recovery within 4 hours |

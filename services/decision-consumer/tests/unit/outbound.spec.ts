@@ -49,13 +49,10 @@ describe("RiskClient", () => {
 		get.mockResolvedValueOnce({ symbol: "BTCUSDT", quantity: -2.78e-17 });
 		expect(await client.position("BTCUSDT")).toMatchObject({ quantity: 0 });
 		const schema = get.mock.calls[0][2];
-		expect(schema.safeParse({ quantity: -2.78e-17 }).success).toBe(true);
+		expect(
+			schema.safeParse({ quantity: -2.78e-17, openBuy: 0, openSell: 0 }).success
+		).toBe(true);
 		expect(schema.safeParse({ quantity: -1e-6 }).success).toBe(false);
-		// A previous release answers without the open quantities.
-		expect(schema.parse({ quantity: 1 })).toMatchObject({
-			openBuy: 0,
-			openSell: 0,
-		});
 	});
 
 	it("throws on an empty answer and on a malformed intent", async () => {

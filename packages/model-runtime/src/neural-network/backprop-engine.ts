@@ -1,11 +1,34 @@
-import { ACTIVATIONS } from "@trading-model/model-runtime/neural-network/activation";
+import { ACTIVATIONS } from "./activation";
 import {
 	ConnectionType,
 	type ForwardContext,
 	type LayerMemory,
-} from "@trading-model/model-runtime/neural-network/type";
-import type { NnTrainingDeps } from "./nn-training-deps";
-import { clipGradients } from "./utils";
+	type NeuralNetworkConfig,
+} from "./type";
+
+/** A dense network: its config and its layers. */
+export interface NnTrainingDeps {
+	config: Required<NeuralNetworkConfig>;
+	layers: LayerMemory[];
+}
+
+function clipGradients(delta: Float32Array, maxNorm: number): Float32Array {
+	if (maxNorm <= 0) {
+		return delta;
+	}
+	let sum = 0;
+	for (let i = 0; i < delta.length; i++) {
+		sum += delta[i] * delta[i];
+	}
+	const norm = Math.sqrt(sum);
+	if (norm > maxNorm) {
+		const scale = maxNorm / norm;
+		for (let i = 0; i < delta.length; i++) {
+			delta[i] *= scale;
+		}
+	}
+	return delta;
+}
 
 function validateLengths(output: Float32Array, target: Float32Array): void {
 	if (output.length !== target.length) {
@@ -80,13 +103,12 @@ export class BackpropEngine {
 
 	private _computeOutputDelta(
 		context: ForwardContext,
-		target: Float32Array
+		lossGrad: Float32Array
 	): Float32Array {
 		const { layers, config } = this._deps;
 		const last = layers.length - 1;
 		const outputZ = context.layerZValues[last];
 		const output = context.layerOutputs[last];
-		const lossGrad = mseGradient(output, target);
 		this._deltas[last] ??= new Float32Array(output.length);
 		const delta = this._deltas[last];
 		const { fn, derivative } = ACTIVATIONS[config.activationType[last]];
@@ -142,8 +164,58 @@ export class BackpropEngine {
 		return deltas;
 	}
 
-	backprop(context: ForwardContext, target: Float32Array): void {
-		const outputDelta = this._computeOutputDelta(context, target);
+	/** Adds to `grad` dL/dinput: Wᵀ of the first deltas, plus what the skip terms carry from the input. */
+	private _inputGradient(
+		lossGrad: Float32Array,
+		deltas: Float32Array[],
+		grad: Float32Array
+	): void {
+		const { layers, config } = this._deps;
+		const [first] = layers;
+		const [delta] = deltas;
+		for (let j = 0; j < first.fanOut; j++) {
+			for (let i = 0; i < grad.length; i++) {
+				grad[i] += delta[j] * first.weights[j * first.fanIn + i];
+			}
+		}
+		const last = layers.length - 1;
+		const dense = config.connectionType === ConnectionType.DenseSkip;
+		const residual =
+			config.connectionType === ConnectionType.ResidualConnection;
+		for (let layerIdx = 0; layerIdx <= last; layerIdx++) {
+			const carries = dense
+				? layers[layerIdx].fanOut === grad.length
+				: residual && layerIdx === 0 && last > 0;
+			if (!carries) {
+				continue;
+			}
+			// dL/dy of that layer: the loss gradient at the output, `_outGrads` below.
+			const outGrad = layerIdx === last ? lossGrad : this._outGrads[layerIdx];
+			for (let i = 0; i < Math.min(grad.length, outGrad.length); i++) {
+				grad[i] += outGrad[i];
+			}
+		}
+	}
+
+	/** One SGD step towards `target` under the mean squared error; see {@link backpropFrom}. */
+	backprop(
+		context: ForwardContext,
+		target: Float32Array,
+		inputGrad?: Float32Array
+	): void {
+		this.backpropFrom(context, mseGradient(context.output, target), inputGrad);
+	}
+
+	/**
+	 * One SGD step from dL/doutput. A zeroed `inputGrad` receives dL/dinput, taken
+	 * before the step and ignoring the input normalisation.
+	 */
+	backpropFrom(
+		context: ForwardContext,
+		lossGrad: Float32Array,
+		inputGrad?: Float32Array
+	): void {
+		const outputDelta = this._computeOutputDelta(context, lossGrad);
 		const lastLayerIndex = this._deps.layers.length - 1;
 		const hiddenDeltas = this._hiddenDeltas(
 			lastLayerIndex,
@@ -151,6 +223,9 @@ export class BackpropEngine {
 			context
 		);
 		const allDeltas = [...hiddenDeltas, outputDelta];
+		if (inputGrad) {
+			this._inputGradient(lossGrad, allDeltas, inputGrad);
+		}
 		this._deps.layers.forEach((layer, layerIdx) => {
 			const layerInput =
 				layerIdx === 0 ? context.input : context.layerOutputs[layerIdx - 1];

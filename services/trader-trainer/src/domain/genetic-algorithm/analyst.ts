@@ -8,6 +8,7 @@ import {
 import { PositiveInt, Reward } from "@trading-model/primitives/primitives";
 import { AgentExperienceHandler } from "../neural-network/agent-experience-handler";
 import { NeuralNetwork } from "../neural-network/neural-network";
+import { sequentialEval } from "./evaluation-pipeline";
 import { createDefaultGenome } from "./factory";
 import type { WindowSet } from "./generation-types";
 import type { LamarckGenome, MarketStep } from "./genome";
@@ -396,10 +397,16 @@ export async function evolve<TGenome>(
 		!signal?.aborted
 	) {
 		generation++;
-		scored = population
-			.map(ops.train)
-			.map((genome) => ({ genome, fitness: ops.fitness(genome) }))
-			.sort((left, right) => right.fitness - left.fitness);
+		scored = (
+			await sequentialEval(
+				population,
+				(member) => {
+					const genome = ops.train(member);
+					return Promise.resolve({ genome, fitness: ops.fitness(genome) });
+				},
+				() => signal?.aborted === true
+			)
+		).sort((left, right) => right.fitness - left.fitness);
 		const parents = scored.slice(0, Math.ceil(scored.length / 2));
 		population = population.map((_, idx) => {
 			const parent = parents[idx % parents.length].genome;
@@ -407,8 +414,6 @@ export async function evolve<TGenome>(
 				? parent
 				: ops.child(parent, `${generation}-${idx}`);
 		});
-		// The worker reads its stop message between generations (ADR-0044).
-		await new Promise<void>((resolve) => setImmediate(resolve));
 	}
 	if (!scored[0]) {
 		throw new Error("No generation ran");

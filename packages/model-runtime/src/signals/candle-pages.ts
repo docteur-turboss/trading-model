@@ -1,3 +1,4 @@
+import { Candle, keysetPage } from "@trading-model/contracts/http-reads";
 import {
 	type CandleData,
 	CandleInterval,
@@ -18,32 +19,26 @@ import { z } from "zod";
 
 const price = z.number().transform((value) => Price.of(value));
 
-const Page = z.object({
-	rows: z.array(
-		z.object({
-			source: z.enum(
-				SourceType.values() as [SourceType, ...SourceType[]],
-				`Source is required and must be part of: ${SourceType.values().join(", ")}`
-			),
-			market: z.enum(
-				MarketType.values() as [MarketType, ...MarketType[]],
-				`Market is required and must be part of: ${MarketType.values().join(", ")}`
-			),
-			interval: z.enum(
-				CandleInterval.values() as [CandleInterval, ...CandleInterval[]]
-			),
-			low: price,
-			open: price,
-			high: price,
-			close: price,
-			volume: z.number().transform((value) => Volume.of(value)),
-			trades: z.number().int().optional(),
-			timestamp: z.iso.datetime(),
-			closeTimestamp: z.iso.datetime(),
-		})
-	),
-	nextCursor: z.string().nullable(),
-});
+const Page = keysetPage(
+	Candle.extend({
+		source: z.enum(
+			SourceType.values() as [SourceType, ...SourceType[]],
+			`Source is required and must be part of: ${SourceType.values().join(", ")}`
+		),
+		market: z.enum(
+			MarketType.values() as [MarketType, ...MarketType[]],
+			`Market is required and must be part of: ${MarketType.values().join(", ")}`
+		),
+		interval: z.enum(
+			CandleInterval.values() as [CandleInterval, ...CandleInterval[]]
+		),
+		low: price,
+		open: price,
+		high: price,
+		close: price,
+		volume: z.number().transform((value) => Volume.of(value)),
+	})
+).omit({ truncated: true });
 
 /**
  * One-minute candles, one per open time, in route order, from the keyset pages

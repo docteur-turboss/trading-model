@@ -67,12 +67,10 @@ deployments() {
 }
 
 # Documents of the render on stdin that are (keep=1) or are not (keep=0) a Redis StatefulSet.
-# shortcut: redis-sentinel is the StatefulSet of the releases before the single Redis (rollback to
-# one of them); remove once no environment can roll back to such a release.
 redis_statefulsets() {
 	awk -v keep="$1" '
 	function flush() {
-		if (doc != "" && (doc ~ /(^|\n)kind: StatefulSet\n/ && doc ~ /(^|\n)  name: redis(-sentinel)?\n/) == keep) { printf "%s%s", sep, doc; sep = "---\n" }
+		if (doc != "" && (doc ~ /(^|\n)kind: StatefulSet\n/ && doc ~ /(^|\n)  name: redis\n/) == keep) { printf "%s%s", sep, doc; sep = "---\n" }
 		doc = ""
 	}
 	/^---[ \t]*$/ { flush(); next }
@@ -85,13 +83,6 @@ redis_statefulsets() {
 apply_infra() {
 	local ns="$1" render sts
 	render="$(cat)"
-	# shortcut: the releases before the observability charts ran these workloads with other selectors
-	# (immutable), and objects the charts replace; remove once every environment runs the charts.
-	kubectl delete -n "$ns" --ignore-not-found statefulset,deployment \
-		-l 'app.kubernetes.io/component in (prometheus,alertmanager,grafana,kube-state-metrics,blackbox-exporter),!app.kubernetes.io/managed-by' &&
-		kubectl delete -n "$ns" --ignore-not-found service/alertmanager service/alertmanager-headless \
-			service/alertmanager-ready service/blackbox-exporter pdb/alertmanager-pdb pdb/prometheus-pdb \
-			service/kube-state-metrics serviceaccount/kube-state-metrics role/kube-state-metrics rolebinding/kube-state-metrics || return 1
 	for sts in $(redis_statefulsets 1 <<<"$render" | sed -n 's/^  name: //p'); do
 		kubectl get statefulset "$sts" -n "$ns" >/dev/null 2>&1 || {
 			kubectl apply -n "$ns" -f - <<<"$render"
@@ -106,11 +97,6 @@ redis_last() {
 	render="$(redis_statefulsets 1)"
 	# The pod mounts Secret redis-tls (ADR-0047), issued from the Certificate the overlay just applied.
 	kubectl wait --for=condition=Ready certificate/redis-tls -n "$ns" --timeout="$((300 * FACTOR))s" || return 1
-	# shortcut: the sentinels of the releases before the single Redis go before it rolls, so none
-	# promotes a pod about to be removed; remove once every environment runs the single Redis.
-	grep -qx '  name: redis-sentinel' <<<"$render" ||
-		kubectl delete -n "$ns" --ignore-not-found statefulset/redis-sentinel service/redis-sentinel-headless \
-			poddisruptionbudget/redis-sentinel-pdb poddisruptionbudget/redis-pdb networkpolicy/redis-egress || return 1
 	kubectl apply -f - <<<"$render" || return 1
 	for sts in $(sed -n 's/^  name: //p' <<<"$render"); do
 		kubectl rollout status "statefulset/$sts" -n "$ns" --timeout="$((300 * FACTOR))s" || return 1
@@ -141,26 +127,6 @@ helm_args() {
 	HELM_ARGS+=(-f "$values" --set-file "signalRegistry=$ROOT/services/financial-scraper/src/config/signal-registry.json" "$@")
 }
 
-# shortcut: the first Helm deploy (--take-ownership) kept what the kustomize Deployments had and the
-# chart never rendered: the SPIRE sidecar (its SVID gates every pod start) and volumes, the Mongo client
-# and Sentinel password. Helm never removes them, so strip them in the rollout of the next upgrade
-# (issue #4206); remove once every environment has run it.
-strip_adopted() {
-	local ns="$1" d adopted
-	adopted="$(kubectl get deployment -n "$ns" -o json |
-		jq -r '.items[] | select(any(.spec.template.spec.initContainers[]?; .name == "spiffe-helper")) | .metadata.name')" || return 1
-	for d in $adopted; do
-		kubectl patch deployment "$d" -n "$ns" --type strategic -p "$(jq -nc --arg c "$d" '
-			def drop($k): map({($k): ., "$patch": "delete"});
-			{spec: {template: {spec: {
-				initContainers: (["spiffe-helper"] | drop("name")),
-				volumes: (["spiffe-helper-config", "spire-agent-socket", "svid", "mongo-tls"] | drop("name")),
-				containers: [{name: $c,
-					env: (["MONGO_USERNAME", "MONGO_PASSWORD", "REDIS_SENTINEL_PASSWORD"] | drop("name")),
-					volumeMounts: (["/run/spire/svid", "/etc/mongo-tls"] | drop("mountPath"))}]}}}}')" || return 1
-	done
-}
-
 # Pulls the images of the chart on every node while the old pods still serve: a Recreate pod
 # (trainer, scraper, risk-execution) otherwise stays down while the kubelet pulls one image after
 # the other, 3 min on staging-local (issue #4261). A failed pull is left to the upgrade to report.
@@ -189,21 +155,10 @@ prepull() {
 
 # A failed upgrade (hook, rollout, timeout) is rolled back by --atomic to the previous revision.
 app() {
-	local ns="$1" first=()
+	local ns="$1"
 	shift
 	helm_args "$@" && prepull "$ns" || return 1
-	# shortcut: the first Helm deploy adopts the objects the kustomize releases applied (--take-ownership),
-	# without --atomic: a failed install would uninstall what it adopted. Remove after the first Helm release.
-	helm status trading-model -n "$ns" >/dev/null 2>&1 || first=(--take-ownership)
-	[ ${#first[@]} -gt 0 ] || first=(--atomic)
-	[ "${first[0]}" = --take-ownership ] || strip_adopted "$ns" || return 1
-	helm upgrade --install trading-model "$CHART" -n "$ns" --wait "${first[@]}" "${HELM_ARGS[@]}" || return 1
-	# shortcut: the releases up to 3.6.0 ran a collector Deployment and Leases the chart
-	# no longer renders, and the scraper HPA and PDB; remove once no environment runs such a release.
-	kubectl delete -n "$ns" --ignore-not-found deployment/financial-scraper-collector service/financial-scraper-collector \
-		serviceaccount/financial-scraper-collector lease/financial-scraper-collector lease/trader-trainer \
-		role/financial-scraper-collector-lease rolebinding/financial-scraper-collector-lease role/trader-trainer-lease \
-		rolebinding/trader-trainer-lease hpa/financial-scraper-hpa pdb/financial-scraper-pdb
+	helm upgrade --install trading-model "$CHART" -n "$ns" --wait --atomic "${HELM_ARGS[@]}"
 }
 
 template() {
@@ -232,15 +187,21 @@ index_build() {
 		return 0
 	fi
 	kubectl delete job db-index-build -n "$ns" --ignore-not-found
-	sed "s#ghcr.io/trading-model/db-migrate:latest#$image#" "$ROOT/deploy/k8s/jobs/index-build-job.yaml" | kubectl apply -n "$ns" -f -
+	# Same pod as db-migrate-down (image, user, TLS) without its rollback count; 24 h: ~10 M rows
+	# outlast db-migrate (ADR-0088), and a retry or rerun skips what exists.
+	kubectl create -n "$ns" --dry-run=client -o json -f "$ROOT/deploy/k8s/jobs/migration-job-down.yaml" |
+		jq --arg image "$image" '
+			.metadata.name = "db-index-build"
+			| .metadata.annotations.description = "Builds the paged read indexes online"
+			| .spec.backoffLimit = 3 | .spec.activeDeadlineSeconds = 86400
+			| .spec.template.metadata.labels["app.kubernetes.io/component"] = "db-index-build"
+			| .spec.template.spec.containers[0] |= (.name = "index-build" | .image = $image
+				| .args = ["index-build"] | del(.env[] | select(.name == "ROLLBACK_COUNT")))' |
+		kubectl apply -n "$ns" -f -
 }
 
 apply_secrets() {
-	kubectl apply -n "$1" -f - || return 1
-	# shortcut: a release before SOPS had the Secret written by a controller that owns it, and deleting
-	# that owner would garbage-collect it. Remove once every environment runs a SOPS release.
-	[ -z "$(kubectl get secret trading-model-secrets -n "$1" -o jsonpath='{.metadata.ownerReferences}')" ] ||
-		kubectl patch secret trading-model-secrets -n "$1" --type=json -p '[{"op":"remove","path":"/metadata/ownerReferences"}]'
+	kubectl apply -n "$1" -f -
 }
 
 # The manifests name the images ghcr.io/trading-model/<image>: a wrapper
@@ -289,14 +250,14 @@ render() {
 # The observability charts, pinned (their CRDs: cluster-prereqs), and what they read
 # from the files compose mounts too: alert rules, Alertmanager config, Grafana provisioning.
 monitoring() {
-	local overlay="$1" ns="$2" infra="$ROOT/deploy/k8s/infra" repo=https://prometheus-community.github.io/helm-charts extra=() sum
+	local overlay="$1" ns="$2" infra="$ROOT/deploy/k8s/infra" charts="$ROOT/deploy/k8s/charts" extra=() sum
 	[ ! -f "$overlay/monitoring-values.yaml" ] || extra=(-f "$overlay/monitoring-values.yaml")
 	# Grafana reads its provisioning at startup only: a change rolls the pod.
 	sum=$(cat "$infra/config/datasources.yml" "$infra"/dashboards/* | sha256sum | cut -c1-16)
-	helm template monitoring kube-prometheus-stack --repo "$repo" --version 94.7.1 -n "$ns" \
+	helm template monitoring "$charts/kube-prometheus-stack-94.7.1.tgz" -n "$ns" \
 		-f "$infra/monitoring-values.yaml" "${extra[@]}" --set "kube-state-metrics.namespaces=$ns" \
 		--set-string "grafana.podAnnotations.checksum/provisioning=$sum" || return 1
-	helm template blackbox-exporter prometheus-blackbox-exporter --repo "$repo" --version 12.1.1 -n "$ns" \
+	helm template blackbox-exporter "$charts/prometheus-blackbox-exporter-12.1.1.tgz" -n "$ns" \
 		-f "$infra/blackbox-values.yaml" || return 1
 	printf -- '---\napiVersion: monitoring.coreos.com/v1\nkind: PrometheusRule\nmetadata:\n  name: trading-model\n  namespace: %s\nspec:\n' "$ns"
 	sed 's/^/  /' "$infra/config/alerting.yml"
@@ -311,9 +272,8 @@ monitoring() {
 # Helm never upgrades CRDs: the Prometheus Operator ones at the operator version of the chart
 # (server-side: too big for apply). The CSI driver issues the SPIFFE certificates of the pods (ADR-0011).
 cluster_prereqs() {
-	helm template prometheus-operator-crds prometheus-operator-crds --version 33.0.2 \
-		--repo https://prometheus-community.github.io/helm-charts | kubectl apply --server-side --force-conflicts -f - || return 1
-	helm template cert-manager-csi-driver cert-manager-csi-driver --version v0.16.1 --repo https://charts.jetstack.io \
+	helm template prometheus-operator-crds "$ROOT/deploy/k8s/charts/prometheus-operator-crds-33.0.2.tgz" | kubectl apply --server-side --force-conflicts -f - || return 1
+	helm template cert-manager-csi-driver "$ROOT/deploy/k8s/charts/cert-manager-csi-driver-v0.16.1.tgz" \
 		-n cert-manager -f "$ROOT/deploy/k8s/csi-driver/values.yaml" | kubectl apply -f -
 }
 
@@ -615,7 +575,7 @@ release_checks_once() {
   fi
 
   # VERIFY_REQUIRE_FRESH_DATA=false (staging): missing market data only warns
-  # there (ADR-0042, verify-market-data), so skip the data check and MarketDataStale.
+  # there (verify-market-data), so skip the data check and MarketDataStale.
   local ignored='%2Calertname!%3D%22Watchdog%22'
   if [[ "${VERIFY_REQUIRE_FRESH_DATA:-true}" == "false" ]]; then
     ignored+='%2Calertname!%3D%22MarketDataStale%22'

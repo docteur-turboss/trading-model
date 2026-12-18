@@ -2,5 +2,17 @@
   {
     "break": "training.model.published $.role: enum value \"encoder\" added",
     "reason": "Encoders (ADR-0076 §7, #4301) are published only with FEATURE_SHARED_ENCODERS, false by default: no N-1 reader sees the value before the flag is turned on, after readers are updated."
+  },
+  {
+    "break": "risk.promotion.loaded $: event removed",
+    "reason": "Contract step of #3959: v3.8.0 and v3.9.0 publish decision.promotion.loaded, no N-1 writer of the old topic (#4360)."
+  }
+  ,{
+    "break": "training.model.published $.version: field now required",
+    "reason": "Contract step (#4487): v3.10.0 trader-trainer always publishes version, and model-evaluator already requires it."
+  },
+  {
+    "break": "training.model.published $.sha256: field now required",
+    "reason": "Contract step (#4487): v3.10.0 trader-trainer always publishes sha256, and model-evaluator already requires it."
   }
 ]

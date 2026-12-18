@@ -4,7 +4,7 @@ Community editions only: no database-level encryption. Backups are encrypted
 with age (`scripts/backup-lib.sh`, image `backup-tools`), from the moment a dump
 is written, in the cluster and off-site: a leaked bucket or a compromised
 provider reads nothing without the private key, kept off the cluster. Host disk
-encryption (LUKS2) belongs to the production host, recreated with it once
+encryption (LUKS2 + Tang, which never runs on the host it unlocks) belongs to the production host, recreated with it once
 ADR-0098 is decided; the local staging disks are not encrypted by the repository.
 
 ## Backups: age
@@ -111,7 +111,7 @@ or lost, yearly at the latest):
 3. Run `verify-backup-key.sh` with the new key once the next run is
    off-site (escrow key: start the `Backup Key Check` workflow by hand).
 4. Older backups stay encrypted for the old key until they expire (30 days
-   daily, 85 days weekly, 5 years monthly, ADR-0032). Keep the old private
+   daily, 170 days weekly, about 10 years monthly, noncurrent versions included, ADR-0032, ADR-0033). Keep the old private
    key, in the same custody, until the last of them has expired. They are
    not re-encrypted: the off-site copies are under Object Lock (ADR-0033)
    and cannot be rewritten. For an **exposed** key, record the exposure and

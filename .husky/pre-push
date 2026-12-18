@@ -1,4 +1,4 @@
-bunx @biomejs/biome check .
+bun run lint
 bun run deps:check
 bun run api:check
 bun run arch:check

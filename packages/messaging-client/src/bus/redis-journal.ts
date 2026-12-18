@@ -167,7 +167,7 @@ export class RedisMessageJournal {
 	/**
 	 * Writes the message; resolves once it is durable. Creates the groups of `services` first so
 	 * that none of them can miss it. `onlyFor`: replay of a dead letter, only this service's group
-	 * delivers the entry (ADR-0043).
+	 * delivers the entry.
 	 */
 	async append(
 		message: Message,
@@ -374,10 +374,15 @@ export class RedisMessageJournal {
 		}
 	}
 
-	/** Lag of the groups of `service` only when given: a bus user has no right on other services' streams. */
-	async lag(service?: string): Promise<JournalGroupLag[]> {
+	/** Lag of the groups of `service` and `topics` only when given: a bus user has no right on any other stream. */
+	async lag(
+		service?: string,
+		topics?: readonly string[]
+	): Promise<JournalGroupLag[]> {
 		const groups = (await this.groups()).filter(
-			(group) => !service || group.service === service
+			(group) =>
+				(!service || group.service === service) &&
+				(!topics || topics.includes(group.topic))
 		);
 		const infos = new Map<string, Record<string, unknown>>();
 		for (const topic of new Set(groups.map((group) => group.topic))) {

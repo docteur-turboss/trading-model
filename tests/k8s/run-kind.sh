@@ -12,8 +12,6 @@
 # KIND_PREVIOUS_REGISTRY (set: N-1 is the release tag KIND_PREVIOUS_REF, its
 # signed images pulled from this registry instead of built; needs cosign; CI
 # sets both to the last stable tag with published images),
-# KIND_OVERLAY (overlay of both releases, default staging; staging-local keeps
-# the data StatefulSets partitioned, issue #1066),
 # KIND_FULL_ROLLBACK=0 (`upgrade` skips the full rollback N → N-1 and back; CI runs it in the backup group only).
 # Needs docker, git, kubectl, helm, node, jq, sops.
 #
@@ -247,13 +245,12 @@ release_script() {
 }
 
 # release.sh `$1` (app, template, mysql-users) on the chart of checkout `$2` with the digests of file `$3`,
-# values staging (+ the KIND_OVERLAY ones) and ci, then helm arguments `${@:4}`.
+# values staging and ci, then helm arguments `${@:4}`.
 chart() {
-	local verb="$1" dir="$2" digests="$3" ns=("$NS") values=(staging)
+	local verb="$1" dir="$2" digests="$3" ns=("$NS")
 	shift 3
 	[ "$verb" != template ] || ns=()
-	[ "${KIND_OVERLAY:-staging}" = staging ] || values+=("$KIND_OVERLAY")
-	RELEASE_DIR="$dir" release_script "$verb" "${ns[@]}" ghcr.io/trading-model "$digests" "${values[@]}" ci -- "$@"
+	RELEASE_DIR="$dir" release_script "$verb" "${ns[@]}" ghcr.io/trading-model "$digests" staging ci -- "$@"
 }
 
 # The checks of deploy.yml (release.sh smoke-test, verify-release...) of checkout RELEASE_DIR.
@@ -276,7 +273,7 @@ apply_secrets() {
 # Each stage writes a file: node never shares a pipe with its producer (a node
 # crash broke the pipe in runs 43321359421 and 43328471185).
 render_kind() {
-	RELEASE_DIR="$1" release_script render "$1/deploy/k8s/overlays/${KIND_OVERLAY:-staging}" ghcr.io/trading-model "$2" >"$3.raw" || return 1
+	RELEASE_DIR="$1" release_script render "$1/deploy/k8s/overlays/staging" ghcr.io/trading-model "$2" >"$3.raw" || return 1
 	# trading-model-secrets is applied apart (deploy, apply_secrets): an older ci-render.mjs injects its own.
 	node "$1/tests/k8s/ci-render.mjs" <"$3.raw" |
 		awk '/^---/ { if (doc !~ /\n  name: trading-model-secrets\n/) printf "%s", doc; doc = "" } { doc = doc $0 "\n" }
@@ -291,9 +288,8 @@ apply_release() {
 	rendered="$(cat "$file")"
 	rm -f "$file"
 	# N-1 runs as if it predated the exporter keys (ADR-0056, issue #698): N adds them and
-	# restarts the database pods, as a real upgrade to 3.1.0. Not in staging-local: mysql-0, held by `partition: 1`,
-	# would keep that N-1 exporter without a password after the upgrade (mysql_up 0).
-	[ "$1" != "$PREVIOUS" ] || [ "${KIND_OVERLAY:-staging}" = staging-local ] ||
+	# restarts the database pods, as a real upgrade to 3.1.0.
+	[ "$1" != "$PREVIOUS" ] ||
 		rendered="$(sed -E 's/key: (MYSQL|REDIS)_EXPORTER_PASSWORD$/key: \1_EXPORTER_PASSWORD_BEFORE_ADR_0056/' <<<"$rendered")"
 	# First deploy of N-1 (`$3` = first): applied as is.
 	if [ "${3:-}" = first ]; then
@@ -332,7 +328,7 @@ deploy() {
 	alert_credentials
 	# The test Secret without the exporter keys (see apply_release), applied as is: N-1 may predate SOPS.
 	node "$ROOT/tests/k8s/ci-render.mjs" --secret |
-		if [ "${KIND_OVERLAY:-staging}" = staging-local ]; then cat; else sed -E '/^  (MYSQL|REDIS)_EXPORTER_PASSWORD: /d'; fi | $KN apply -f -
+		sed -E '/^  (MYSQL|REDIS)_EXPORTER_PASSWORD: /d' | $KN apply -f -
 
 	log "release N-1: staging overlay, images pinned by digest"
 	apply_release "$PREVIOUS" "$WORK/digests-previous" first
@@ -497,8 +493,7 @@ upgrade() {
 	before_templates="$(templates)"
 	before_migrations="$(applied_migrations)"
 	[ -n "$before_migrations" ] || fail "release N-1 applied no migration" || return
-	# staging-local keeps the exporter keys in N-1 (apply_release): #698 is proven by the staging overlay.
-	[ "${KIND_OVERLAY:-staging}" = staging-local ] || [ "$(exporter_users)" = 0 ] || fail "release N-1 already has the MySQL exporter user: the upgrade would not prove issue #698" || return
+	[ "$(exporter_users)" = 0 ] || fail "release N-1 already has the MySQL exporter user: the upgrade would not prove issue #698" || return
 
 
 	log "upgrade N-1 → N with a forced failure: api-gateway pinned to a digest that does not exist"
@@ -556,13 +551,12 @@ upgrade() {
 	journal_before="$(journal_len)" || return 1
 	log "upgrade N-1 → N, availability probed through edge-proxy"
 	verify_collection_gap "upgrade N-1 → N" release_under_probe "upgrade to N" release "$WORK/digests-current" || fail "the upgrade to release N failed, dropped requests, or stopped the market data 120 s or more" || return
-	# One pod each (Recreate, no Lease); the collector and Leases of N-1 are gone (release.sh app).
+	# One pod each (Recreate, no Lease).
 	local one
 	for one in financial-scraper trader-trainer; do
 		wait_for 120 "[ \"\$(\$KN get pods -l app.kubernetes.io/component=$one -o name | wc -l)\" -eq 1 ]" || fail "not one $one pod after the upgrade: $($KN get pods -l app.kubernetes.io/component=$one -o name | tr '\n' ' ')" || return
 	done
-	[ -z "$($KN get deployment/financial-scraper-collector lease/financial-scraper-collector lease/trader-trainer --ignore-not-found -o name)" ] || fail "the collector or a Lease of N-1 is still there" || return
-	log "  one financial-scraper pod, one trader-trainer pod, no collector Deployment nor Lease"
+	log "  one financial-scraper pod, one trader-trainer pod"
 	[ "$($KN get pod redis-0 -o jsonpath='{.metadata.labels.controller-revision-hash}')" = \
 		"$($KN get statefulset redis -o jsonpath='{.status.updateRevision}')" ] &&
 		journal_after="$(journal_len)" && [ "$journal_after" -ge "$journal_before" ] &&
@@ -570,8 +564,7 @@ upgrade() {
 			log "redis-0 not on the template of N, journal entries lost (${journal_after:-?} after $journal_before) or risk-execution outbox not drained"
 			return 1
 		}
-	[ -z "$($KN get statefulset redis-sentinel --ignore-not-found -o name)" ] || fail "the sentinels of N-1 are still there" || return
-	log "  redis-0 on the template of N, sentinels gone, journal $journal_before entries before, $journal_after after, risk-execution outbox empty"
+	log "  redis-0 on the template of N, journal $journal_before entries before, $journal_after after, risk-execution outbox empty"
 	# Issue #2057 (ADR-0088): the db-index-build Job reaches MySQL (NetworkPolicy) and builds the indexes; deploy does not wait for it.
 	log "db-index-build: idx_*_symbol_ts built, idx_*_symbol dropped"
 	wait_for 600 '[ "$(symbol_ts_indexes)" = "2 0" ]' || {
@@ -1187,6 +1180,7 @@ verify_backup() {
 		}
 	done
 	inspector "grep -qx 'backup_last_status{component=\"checkpoints\",run=\"incremental\"} 1' /backups/metrics/backup-incremental.prom"
+	inspector "grep -qx 'backup_last_status{component=\"risk\",run=\"incremental\"} 1' /backups/metrics/backup-incremental.prom"
 	inspector "grep -qx 'backup_last_status{component=\"offsite\",run=\"incremental\"} 1' /backups/metrics/backup-incremental.prom"
 	log "  archives encrypted and off-site"
 	# From here on, the backup-data volume counts as lost with the cluster.
@@ -1214,11 +1208,12 @@ verify_backup() {
 	fetch_seconds=$((SECONDS - started))
 	drill_record fetch_offsite "$fetch_seconds"
 	# The daily run: 3 dumps + 1 PITR starting point + the run manifest, plus the
-	# checkpoints run of db-backup-incremental and its manifest, which
-	# restore-k8s.sh selects and verifies with; then the archives replayed.
+	# checkpoints and risk dumps of the db-backup-incremental run and its
+	# manifest (the same staged risk dump, kill switch engaged; taken after
+	# the --until instant below, so restore-k8s.sh takes the daily run's).
 	fetched="$(runner "find /restore -type f \( -name 'financial_scraper_*.sql.gz.age' -o -name 'checkpoints_*.age' -o -name 'risk_*.age' -o -name '*.pitr.age' -o -name 'manifest_*.json.age' \) | wc -l")"
-	[ "$fetched" -eq 7 ] || {
-		log "fetch-offsite.sh fetched $fetched file(s) of the run instead of 7 (3 dumps, 1 PITR starting point, run manifest, 1 newer checkpoints run)"
+	[ "$fetched" -eq 8 ] || {
+		log "fetch-offsite.sh fetched $fetched file(s) of the run instead of 8 (3 dumps, 1 PITR starting point, run manifest, 1 newer checkpoints/risk run)"
 		return 1
 	}
 	for dir in mysql/binlog; do

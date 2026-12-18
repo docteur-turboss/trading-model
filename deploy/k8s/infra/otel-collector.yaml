@@ -70,11 +70,18 @@ spec:
               subPath: otel-collector.yml
               readOnly: true
           # health_check extension.
+          startupProbe:
+            httpGet:
+              path: /
+              port: 13133
+            periodSeconds: 10
+            # After a node reboot the slow staging disk kept the process silent
+            # for over 40 s and liveness killed it in a loop (#4418).
+            failureThreshold: 30
           livenessProbe:
             httpGet:
               path: /
               port: 13133
-            initialDelaySeconds: 10
             periodSeconds: 15
           readinessProbe:
             httpGet:

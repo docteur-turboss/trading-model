@@ -83,8 +83,9 @@ export class GenerationProcessor {
 	/**
 	 * With a rotating subset (k < N), archive fitnesses come from different
 	 * symbol slices and are not comparable: score every front member on all
-	 * symbols and publish the best of those (ADR-0076 step 1). Once the time
-	 * budget counted from `startTime` is spent, no further member is scored.
+	 * symbols and publish the best of those (ADR-0076 step 1). Once the signal
+	 * is aborted or the time budget counted from `startTime` is spent, no
+	 * further member is scored.
 	 */
 	async selectOnAllSymbols(startTime = Date.now()): Promise<void> {
 		const all = this._cfg.windowSets;
@@ -96,7 +97,10 @@ export class GenerationProcessor {
 		let best: ArchiveBest | undefined;
 		for (const member of members) {
 			const { timeBudgetMs } = member.gaControl.termination;
-			if (best && Date.now() - startTime >= timeBudgetMs) {
+			if (
+				best &&
+				(this._cfg.signal?.aborted || Date.now() - startTime >= timeBudgetMs)
+			) {
 				break;
 			}
 			const { updatedGenome, meta } = await evaluateGenomeAllWindows(
@@ -109,6 +113,8 @@ export class GenerationProcessor {
 			if (!best || meta.efficiencyScore > best.fitness) {
 				best = { genome: updatedGenome, fitness: meta.efficiencyScore, meta };
 			}
+			// Macrotask yield: the worker reads its `stop` message (ADR-0044).
+			await new Promise<void>((resolve) => setImmediate(resolve));
 		}
 		this._finalBest = best;
 	}
@@ -130,6 +136,7 @@ export class GenerationProcessor {
 			telemetry: this._telemetry,
 			rng,
 			shouldStop: () =>
+				this._cfg.signal?.aborted === true ||
 				Date.now() - (startTime ?? Date.now()) >= ctrl.termination.timeBudgetMs,
 		});
 		const paretoResult = buildParetoFronts(

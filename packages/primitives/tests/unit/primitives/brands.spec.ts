@@ -25,8 +25,6 @@ const BRANDS: [keyof typeof p, unknown[], unknown[]][] = [
 			"Topic",
 			"CorrelationId",
 			"MessageId",
-			"Version",
-			"GenomeId",
 			"ClientIdentity",
 			"DbUser",
 			"DbName",
@@ -79,12 +77,9 @@ describe("brand helpers", () => {
 	});
 
 	it("gives zeros and timestamps", () => {
-		for (const brand of [p.Volume, p.Percentage]) {
-			expect(brand.zero()).toBe(0);
-		}
+		expect(p.Volume.zero()).toBe(0);
 		const before = Date.now();
 		expect(p.UnixTimestamp.now()).toBeGreaterThanOrEqual(before);
-		expect(p.UnixTimestamp.add(p.UnixTimestamp.of(100), 50)).toBe(150);
 	});
 
 	it("clamps and rounds a page limit", () => {

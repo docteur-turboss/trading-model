@@ -142,8 +142,8 @@ async function _main(): Promise<number> {
 	const { createMySqlSignalDocumentStore } = await import(
 		"../adapters/outbound/persistence/signal-document-store.js"
 	);
-	const { createProtocolWorkers } = await import(
-		"../adapters/outbound/signal-sources/protocol-workers.js"
+	const { createRestApiWorker } = await import(
+		"../adapters/outbound/signal-sources/rest-api.worker.js"
 	);
 	const { SOURCE_ADAPTERS } = await import(
 		"../adapters/outbound/signal-sources/source-adapters.js"
@@ -159,9 +159,9 @@ async function _main(): Promise<number> {
 		return await runBackfill(process.argv.slice(2), {
 			registry: SIGNAL_REGISTRY,
 			collector: new SignalCollector({
-				workers: createProtocolWorkers(
+				worker: createRestApiWorker(
 					signalUserAgent(ENV.SIGNAL_CONTACT_EMAIL),
-					SIGNAL_REGISTRY.sources
+					SIGNAL_REGISTRY.sources.flatMap((source) => source.requests).length
 				),
 				adapters: SOURCE_ADAPTERS,
 				assets: SIGNAL_REGISTRY.assets,

@@ -1,3 +1,7 @@
+import type {
+	MarketType,
+	SourceType,
+} from "@trading-model/contracts/market-data.types";
 import { runCli } from "@trading-model/runtime-http/run-cli";
 
 /**
@@ -24,8 +28,9 @@ async function _main(): Promise<number> {
 	try {
 		for (const book of await selectOrderBooks(DATABASE, {
 			symbol,
-			market,
-			source,
+			// Free-form argv: an unknown series just reads no row.
+			market: market as MarketType,
+			source: source as SourceType,
 			from: start,
 			to: end,
 			limit: Number(limit),

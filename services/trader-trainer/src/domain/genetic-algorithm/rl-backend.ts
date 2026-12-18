@@ -14,7 +14,10 @@ import {
 import type { Cash, Price } from "@trading-model/primitives/primitives";
 import { Reward } from "@trading-model/primitives/primitives";
 import { TradingAgent, type TradingAgentConfig } from "../agent/trading-agent";
+import { AgentExperienceHandler } from "../neural-network/agent-experience-handler";
+import { encoderLayout } from "../neural-network/encoder-policy";
 import type { LamarckGenome } from "./genome";
+import { type PooledReplay, switchHead } from "./shared-trunk";
 import type { DeepReadonly } from "./shared-types";
 
 interface StepInput {
@@ -84,7 +87,11 @@ export interface RLBackend {
 	resetEpisode(): void;
 }
 
-export type BackendFactory = (genome: DeepReadonly<LamarckGenome>) => RLBackend;
+export type BackendFactory = (
+	genome: DeepReadonly<LamarckGenome>,
+	/** Training backends only: `resetEpisode` empties the buffer. */
+	pooled?: PooledReplay
+) => RLBackend;
 
 /** The costs of a fill that depend on the asset class (ADR-0083). */
 export interface SimulatorCosts {
@@ -149,9 +156,17 @@ function encoded(features: FeatureVector): Float32Array {
 export function makeTradingAgentBackend(
 	genome: DeepReadonly<LamarckGenome>,
 	rng: () => number = Math.random,
-	options: BackendOptions = {}
+	options: BackendOptions = {},
+	pooled?: PooledReplay
 ): RLBackend {
-	const agent = new TradingAgent(_buildAgentConfig(genome, rng, options));
+	const config = _buildAgentConfig(genome, rng, options);
+	if (pooled) {
+		pooled.experience ??= new AgentExperienceHandler(config.nnConfig);
+	}
+	const agent = new TradingAgent(
+		{ ...config, encoders: encoderLayout(genome, config.nnConfig) },
+		pooled?.experience
+	);
 	// `createOffspring` drops the weights when the child's layers differ.
 	if (genome.trainedWeights?.length === agent.parameterCount()) {
 		agent.setWeights(new Float32Array(genome.trainedWeights));
@@ -182,12 +197,25 @@ export function makeTradingAgentBackend(
 				nextState: transition.nextState,
 				done: transition.done,
 				action: transition.action,
+				...(pooled && { symbol: pooled.symbol }),
 				...(transition.discount !== undefined && {
 					discount: transition.discount,
 				}),
 			}),
 		replay: (batchSize, discount) => {
-			agent.replay(batchSize, discount);
+			if (!pooled) {
+				agent.replay(batchSize, discount);
+				return;
+			}
+			let worn = pooled.symbol;
+			const wear = (symbol: string) => {
+				if (symbol !== worn) {
+					pooled.genome = switchHead(pooled.genome, worn, symbol, agent);
+					worn = symbol;
+				}
+			};
+			agent.replay(batchSize, discount, wear);
+			wear(pooled.symbol);
 		},
 		getWeights: () => agent.getWeights(),
 		setWeights: (weights) => agent.setWeights(weights),
@@ -212,10 +240,11 @@ export function makeSeededBackendFactory(
 	options: BackendOptions = {}
 ): BackendFactory {
 	const seedStream = makePRNG(networkSeed);
-	return (genome) =>
+	return (genome, pooled) =>
 		makeTradingAgentBackend(
 			genome,
 			makePRNG(Math.floor(seedStream() * 4_294_967_296)),
-			options
+			options,
+			pooled
 		);
 }

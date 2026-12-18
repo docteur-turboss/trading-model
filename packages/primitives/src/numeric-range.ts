@@ -9,14 +9,4 @@ export class NumericRange {
 		this.lo = lo;
 		this.hi = hi;
 	}
-
-	clamp(value: number): number {
-		if (value < this.lo) {
-			return this.lo;
-		}
-		if (value > this.hi) {
-			return this.hi;
-		}
-		return value;
-	}
 }

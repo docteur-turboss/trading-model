@@ -9,8 +9,10 @@ import * as pipeline from "../../../../src/domain/genetic-algorithm/evaluation-p
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
 import { GenerationProcessor } from "../../../../src/domain/genetic-algorithm/generation-processor";
 import { MAX_ARCHIVE_MEMBERS } from "../../../../src/domain/genetic-algorithm/pareto/archive";
+import { createInitialPopulation } from "../../../../src/domain/genetic-algorithm/population-builder";
 import { makeSeededBackendFactory } from "../../../../src/domain/genetic-algorithm/rl-backend";
 import {
+	type PooledReplay,
 	rotatingWindowSets,
 	trunkSha256,
 	withHeadOf,
@@ -132,6 +134,86 @@ describe("FEATURE_SHARED_TRUNK", () => {
 	}, 120_000);
 });
 
+describe("pooled replay (FEATURE_SHARED_ENCODERS)", () => {
+	const genome = () => {
+		const base = createDefaultGenome("pooled");
+		const weights = makeSeededBackendFactory(1)(base).getWeights();
+		return { ...base, trainedWeights: weights };
+	};
+
+	it("a transition updates the head of its symbol, not the one of another", () => {
+		const start = genome();
+		const pooled: PooledReplay = { symbol: "A", genome: start };
+		const backend = makeSeededBackendFactory(1)(start, pooled);
+		const { inputDim, outputDim, hiddenLayers } = start.network;
+		const headLength =
+			(hiddenLayers[hiddenLayers.length - 1].neurons + 1) * outputDim;
+		const head = () => backend.getWeights().slice(-headLength);
+		const initial = head();
+		const state = new Float32Array(inputDim).fill(0.5);
+		backend.remember({
+			state,
+			action: 0,
+			reward: 5,
+			nextState: state,
+			done: true,
+		});
+		pooled.symbol = "B";
+		backend.replay(1, 0.9);
+		expect(pooled.genome.heads?.A).not.toEqual(initial);
+		// B's head stays on the network, untouched.
+		expect(head()).toEqual(initial);
+	});
+
+	it.each([
+		["off: one symbol after the other", false, "AABBCC"],
+		["on: symbols alternate at one fold, one buffer", true, "ABCABC"],
+	])("%s", async (_name, encoderGene, order) => {
+		const [base] = createInitialPopulation({
+			...createDefaultGenome("base").gaControl,
+			encoderGene,
+		});
+		const real = makeSeededBackendFactory(1);
+		const buffers = new Set<unknown>();
+		let steps = "";
+		const factory = (
+			genome: Parameters<typeof real>[0],
+			pooled?: PooledReplay
+		) => {
+			const backend = real(genome, pooled);
+			if (pooled) {
+				buffers.add(pooled.experience);
+			}
+			return {
+				...backend,
+				step: (...args: Parameters<typeof backend.step>) => {
+					// Price 9 is the validation segment.
+					steps += ["A", "B", "C"][Number(args[0].price) - 1] ?? "";
+					return backend.step(...args);
+				},
+			};
+		};
+		const step = (price: number) => ({
+			price,
+			features: new FeatureVector(new Float32Array(base.network.inputDim - 1)),
+		});
+		const windowSets = ["A", "B", "C"].map((symbol, index) => ({
+			symbol,
+			train: [step(index + 1), step(index + 1)],
+			validation: [step(9)],
+		}));
+
+		await pipeline.evaluateGenomeAllWindows(
+			base,
+			windowSets as any,
+			factory as any
+		);
+
+		expect(steps).toBe(order);
+		expect(buffers.size).toBe(encoderGene ? 1 : 0);
+	});
+});
+
 describe("symbolsPerGeneration", () => {
 	it("defaults to max(1, floor(N / 3)), refuses k above N", () => {
 		expect(symbolsPerGeneration(0, 10)).toBe(3);
@@ -226,6 +308,19 @@ describe("selectOnAllSymbols", () => {
 		// Budget spent: one member is scored, no more.
 		spy.mockClear();
 		await processor.selectOnAllSymbols(0);
+		expect(spy).toHaveBeenCalledTimes(1);
+		// Signal aborted while the first member is scored: no second one.
+		const controller = new AbortController();
+		cfg.signal = controller.signal;
+		spy.mockClear();
+		spy.mockImplementation(((genome: any) => {
+			setImmediate(() => controller.abort());
+			return Promise.resolve({
+				updatedGenome: genome,
+				meta: { efficiencyScore: 0 },
+			});
+		}) as any);
+		await processor.selectOnAllSymbols();
 		expect(spy).toHaveBeenCalledTimes(1);
 		spy.mockRestore();
 	});

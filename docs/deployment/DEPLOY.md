@@ -15,7 +15,7 @@ Open the **Actions** tab → **Deploy** → **Run workflow**, then select:
 | Input | Description |
 |-------|-------------|
 | `environment` | `staging` only: the production target is recreated once ADR-0098 is decided |
-| `image_tag` | Required: release to deploy, `v1.2.3` or `1.2.3` (prereleases too), or `latest` (the highest stable release). Resolved to image digests before anything is applied |
+| `image_tag` | Required: release to deploy, `v1.2.3` or `1.2.3` (prereleases too). Any other tag (`latest`, free tag) fails the run. Resolved to image digests before anything is applied |
 | `rollback` | Full rollback to the previous release `image_tag`, with no backup or migration: see [Rollback](#rollback) |
 
 A MySQL-only `db-backup` Job runs before the migrations; its end time, in the run summary, is the `--until` point of `restore-k8s.sh` after a failed migration.
@@ -25,7 +25,6 @@ A MySQL-only `db-backup` Job runs before the migrations; its end time, in the ru
 For a release `image_tag`, the workflow checks out that git tag, whatever branch
 it was dispatched from: overlay, chart, node agents, migrations and scripts come from the
 release (commit in the log and in annotation `trading-model.dev/git-sha`).
-`latest` keeps the dispatch ref, which may not match the images.
 A tag older than a script the workflow calls fails the deploy: deploy that release
 with the workflow it was tagged with, or release again.
 
@@ -94,7 +93,9 @@ git SHA are Deployment annotations (`trading-model.dev/release-version`, `tradin
 **Ingestion during a release.** financial-scraper and trader-trainer run one pod with
 strategy `Recreate`: the old pod stops before the new one starts, so their API and
 collection pause about a minute (candles are backfilled, order books of the gap are lost);
-`release.sh app` pulls the images on every node first, so the pause holds no layer download.
+`release.sh app` pulls the images on every node first (DaemonSet `image-prepull`), so the
+pause holds no layer download (one pull at a time held them down 3 min, issue #4261).
+risk-execution is `Recreate` too (ADR-0064): its API and bus consumption pause.
 `Verify market data resumed` waits up to
 10 min for `fs_candles_persisted_total` > 0 on the new pod, then only warns
 (`MARKET_DATA_RECOVERY_TIMEOUT` / `MARKET_DATA_RECOVERY_MODE=warn`).
@@ -117,8 +118,6 @@ Rollback is automatic in the `Deploy` workflow:
 
 - a failed "Deploy the services" (hook, rollout, timeout) is undone by `--atomic`: the chart returns to its previous revision;
 - a later failure (Redis, smoke test, verify) runs "Rollback on failure": `helm rollback` of the chart, and `release.sh rollback-redis`, which returns the Redis StatefulSets to the revisions recorded before the overlay. Their data is not restored;
-- the first Helm deploy of an environment adopts the objects of the last kustomize release (`--take-ownership`) without `--atomic`: it has no revision to return to. If it fails, the services and Redis stay on N (no `rollback-redis`: the N-1 Redis needs the Sentinel objects N deleted); fix forward, or redeploy the previous release with the `deploy.yml` of its own tag, which first needs the Sealed Secrets controller back and `trading-model-secrets` annotated `sealedsecrets.bitnami.com/managed=true`. The adopted Deployments keep what the chart does not render (SPIRE sidecar and volumes, Mongo client, Sentinel password) until the next upgrade strips it (`release.sh` `strip_adopted`, issue #4206).
-- the first Helm deploy (v3.7.0) switches the pods from SPIRE to `spiffe-ca` certificates, and the two sides do not trust each other: expect `502` through `edge-proxy` while it rolls (CI kind: 1-2 of 40-52 probe requests, within about 3 s, issue #3971; staging-local: `503` at the ingress for about 3 min, issue #4206). One-time outage; later deploys share one CA.
 
 The chart rollback restores the images, configuration, NetworkPolicies, PDBs and HPAs of the services. It does not restore the overlay (databases, observability, SPIFFE CA Issuer, CronJobs), the node agents, the CSI driver or the schema: migrations already applied stay applied (ADR-0040). PVCs of the chart are never deleted (`helm.sh/resource-policy: keep`).
 
@@ -129,7 +128,7 @@ gh workflow run deploy.yml --ref v<N> \
   -f environment=staging -f image_tag=v<N-1> -f rollback=true
 ```
 
-By hand (also when GHCR or Sigstore is unavailable and the workflow fails at `Resolve image digests` / `Verify image signatures`; images stay cached on the nodes):
+By hand (also when GHCR or Sigstore is unavailable and the workflow fails at `Resolve and verify image digests`; images stay cached on the nodes):
 
 ```bash
 HELM_DRIVER=configmap helm history trading-model -n trading-model-staging

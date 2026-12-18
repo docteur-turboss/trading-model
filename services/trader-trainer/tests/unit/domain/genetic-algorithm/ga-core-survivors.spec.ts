@@ -53,7 +53,6 @@ describe("pareto-processor", () => {
 	test("sortPopulation orders by rank, then by larger crowding distance", () => {
 		const pop = ["a", "b", "c", "d"].map((id) => ({ id })) as never[];
 		const meta = {
-			objectives: [],
 			paretoRank: [1, 0, 0, 1],
 			crowdingDist: [5, 1, 2, 9],
 		};

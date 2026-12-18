@@ -1,6 +1,6 @@
 import type { Pool, RowDataPacket } from "mysql2";
 import type { TradeBarData } from "../../../../domain/market-data.types";
-import { defineUpsert } from "./market-table";
+import { defineUpsert, type SeriesWindow } from "./market-table";
 
 /** Upsert per-minute trade aggregates into market_trade_bars (ADR-0099), read back by `selectTradeBars`. */
 export const insertTradeBars = defineUpsert<TradeBarData>({
@@ -35,18 +35,7 @@ export const insertTradeBars = defineUpsert<TradeBarData>({
  */
 export async function selectTradeBars(
 	db: Pool,
-	{
-		symbol,
-		market,
-		source,
-		from,
-		to,
-		limit,
-	}: Pick<TradeBarData, "symbol" | "market" | "source"> & {
-		from: number;
-		to: number;
-		limit: number;
-	}
+	{ symbol, market, source, from, to, limit }: SeriesWindow
 ): Promise<TradeBarData[]> {
 	const [rows] = await db.promise().query<
 		(RowDataPacket & {

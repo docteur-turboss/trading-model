@@ -40,11 +40,9 @@ git ls-files --eol | grep "w/crlf" | grep "eol=lf"   # must print nothing
 cp .env.example .env
 ```
 
-Edit `.env` and replace every `change-me` value of `.env.example`, and fill the empty `MYSQL_ROOT_PASSWORD` and `GRAFANA_PASSWORD` (compose refuses to run while one is empty), with your own secrets (`openssl rand -hex 32`); `.env.example` lists every required variable. The `GATEWAY_AUTH_TOKENS` key is used in Step 3.
+Edit `.env` and replace every `change-me` value of `.env.example`, and fill the empty `MYSQL_ROOT_PASSWORD` and `GRAFANA_PASSWORD` (compose refuses to run while one is empty), with your own secrets (`openssl rand -hex 32`); `.env.example` lists every required variable. The `GATEWAY_AUTH_TOKENS` key is used in Step 3. The stack runs with `NODE_ENV=production` by default: without these values the gateway refuses to start.
 
-> **Development only.** The Docker Compose stack has no scheduled backup: do not store real data in it.
-
-`docker-compose.yml` names the first-party images `ghcr.io/docteur-turboss/*:${IMAGE_TAG:-latest}` (the published releases). Build the images of this guide from the sources of your checkout:
+`docker-compose.yml` names the first-party images `ghcr.io/docteur-turboss/*:${IMAGE_TAG:-latest}` (the published releases). Build the images of this guide from the sources of your checkout (the whole stack at once: `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`):
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.build.yml build   migrate api-gateway audit-logger financial-scraper
@@ -62,7 +60,7 @@ docker compose ps redis mysql
 
 ## Step 2: Start the API Gateway and the Audit Logger
 
-The gateway is the single entry point for all external requests. It only accepts mTLS clients with a SPIFFE identity, so the host reaches it through the `edge-proxy` (plain HTTP on port 8449, `/v1` and `/v2` forwarded to the gateway):
+The gateway is the single entry point for all external requests. It only accepts mTLS clients with a SPIFFE identity, so the host reaches it through the [`edge-proxy`](../deployment/DOCKER.md#edge-proxy) (port 8449):
 
 ```bash
 docker compose up -d api-gateway edge-proxy audit-logger
@@ -89,7 +87,7 @@ default):
 docker compose up -d financial-scraper
 ```
 
-Market data is not in the audit trail (MySQL keeps it, ADR-0027). The trail holds audit, training and DLQ events, for example `training.model.published` once a model is trained: add `&topic=training.model.published` to the Step 3 query.
+Market data is not in the audit trail (MySQL keeps it, ADR-0027). The trail holds audit, training, DLQ, risk and decision events, for example `training.model.published` once a model is trained: add `&topic=training.model.published` to the Step 3 query.
 
 > There is no admin dashboard for now ([ADR-0018](../adr/0018-temporary-frontend-removal.md)): the gateway API above is how you inspect audit events and the DLQ.
 

@@ -122,23 +122,4 @@ For each segment the real GA trains on `--window` candles (500), then the genome
 
 ## Environment Variables (TRAINER\_\*)
 
-Defaults, and the TLS paths: [ENV.md](../deployment/ENV.md).
-
-| Variable              | Description                                     |
-| --------------------- | ----------------------------------------------- |
-| `TRAINER_SYMBOLS`     | Symbols to trade (comma-separated)              |
-| `TRAINER_DATA_WINDOW` | Candles kept per symbol (145000 1m bars)        |
-| `TRAINER_*`           | Generations, population size, time budget, etc. |
-| `TRAINER_MODEL_DIR`   | Model artifacts directory (`/data/checkpoints/models`) |
-| `TRAINER_MODEL_RETENTION` | Versions kept per symbol (default 20)        |
-| `TRAINER_ASSETS`      | `ASSET:type` registry assets trained on daily bars ([ADR-0083](../adr/0083-daily-bars-from-signals-for-registry-assets.md)) |
-| `FEATURE_SIGNAL_INPUTS` | `true`: the signals of `TRAINER_SIGNAL_FEATURES` enter the network as value, age and confidence inputs (default `false`, [ADR-0081](../adr/0081-signal-inputs-to-the-network.md); GA input mask `FEATURE_INPUT_MASK_GENE`, [ADR-0082](../adr/0082-input-mask-gene.md)) |
-| `FEATURE_INPUT_MASK_GENE` | `true`: the GA evolves a mask over the input groups (default `false`, [ADR-0082](../adr/0082-input-mask-gene.md)) |
-| `FEATURE_SHARED_TRUNK` | `true`: all symbols trained in one session, shared hidden layers, one head per symbol (default `false`, [ADR-0076](../adr/0076-multi-asset-trainer-shared-encoders-and-agent-hierarchy.md) step 1) |
-| `FEATURE_SECTOR_MANAGER` | `true`: after each symbol session, also trains and publishes the class-predicting analyst `analyst.<symbol>` (default `false`, ADR-0076 step 4) |
-| `FEATURE_ALLOCATOR` | `true` (with `FEATURE_SECTOR_MANAGER`): once two sectors have a manager, also trains and publishes `allocator.default` over them (default `false`, ADR-0076 step 5) |
-| `FEATURE_RISK_ADJUSTED_FITNESS` | `false` forces `total_pnl` whatever `TRAINER_FITNESS_TYPE` (default `true`, [ADR-0025](../adr/0025-ga-fitness-wired-to-fitness-type.md)) |
-| `FEATURE_ACTION_SPACE_GENE` | `true`: the GA chooses the action space (default `false`, [ADR-0039](../adr/0039-configuration-feature-flags.md)) |
-| `FEATURE_TOPOLOGY_GENES` | `true`: bounds the evolved depth and width (default `false`, ADR-0076 §4) |
-| `FEATURE_EVENT_DRIVEN_DECISIONS` | `true`: the agent decides on market events, not every bar (default `false`, ADR-0076 §5) |
-| `FEATURE_ANCHORED_EVENT_DECISIONS` | `true`: event decisions read a bounded history (default `false`, ADR-0076 §5) |
+Every variable, its default and the TLS paths: [ENV.md](../deployment/ENV.md).

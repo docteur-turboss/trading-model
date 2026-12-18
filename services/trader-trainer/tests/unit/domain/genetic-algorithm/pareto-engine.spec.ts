@@ -89,20 +89,20 @@ describe("ParetoArchive", () => {
 	test("accepts non-dominated solutions", () => {
 		const genomes = [createDefaultGenome("g1"), createDefaultGenome("g2")];
 		const objectives = [vec(10, 0.5, -100), vec(5, 2, -200)];
-		expect(archive.update(genomes, objectives)).toBe(true);
+		archive.update(genomes, objectives);
 		expect(archive.members).toHaveLength(2);
 	});
 
 	test("rejects dominated solutions", () => {
-		expect(add(STRONG)).toBe(true);
-		expect(add(WEAK)).toBe(false);
+		add(STRONG);
+		add(WEAK);
 		expect(archive.members).toHaveLength(1);
 	});
 
 	test("evicts archive members dominated by a new candidate", () => {
 		const winner = createDefaultGenome("g2");
 		add(WEAK);
-		expect(add(STRONG, 0, winner)).toBe(true);
+		add(STRONG, 0, winner);
 		expect(archive.members).toHaveLength(1);
 		expect(archive.members[0]).toBe(winner);
 	});
@@ -110,7 +110,7 @@ describe("ParetoArchive", () => {
 	test("ignores a candidate with the same objective vector as a member", () => {
 		const first = createDefaultGenome("g1");
 		add(STRONG, 1, first);
-		expect(add({ ...STRONG }, 5)).toBe(false);
+		add({ ...STRONG }, 5);
 		expect(archive.members).toHaveLength(1);
 		expect(archive.best()?.genome).toBe(first);
 	});
@@ -132,7 +132,7 @@ describe("ParetoArchive", () => {
 		}
 		add(vec(100, -100, 0), 0); // lowest fitness: dropped at once
 
-		expect(add(vec(99.5, -100, 0), 99)).toBe(false);
+		add(vec(99.5, -100, 0), 99);
 		expect(archive.best()?.fitness).toBe(1);
 	});
 });

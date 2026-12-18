@@ -4,18 +4,15 @@ import type { NextFunction, Request, Response } from "express";
 import { MTLSAuthorizationMiddleware } from "../../../../src/mtls-authorization";
 import { mtlsDenialsTotal } from "../../../../src/mtls-metrics";
 
-const spiffe = (name: string) =>
-	`spiffe://trading-model.local/ns/trading-model/sa/${name}`;
-
 /** Runs the middleware of `target`; resolves the argument `next` got (undefined: allowed). */
 async function run(
 	target: string,
-	clientIdentity: string | undefined,
+	caller: string | undefined,
 	method = "GET",
 	path = "/training-status"
 ): Promise<unknown> {
 	const next = jest.fn<(...args: any[]) => any>();
-	const req = { clientIdentity, method, path } as unknown as Request;
+	const req = { callerService: caller, method, path } as unknown as Request;
 	await MTLSAuthorizationMiddleware(ServiceId.of(target))(
 		req,
 		{} as Response,
@@ -38,7 +35,7 @@ describe("MTLSAuthorizationMiddleware", () => {
 		["prometheus on GET /metrics", "prometheus", "/metrics"],
 		["a service on its own GET /metrics (release check)", TRAINER, "/metrics"],
 	])("lets through %s", async (_case, caller, path) => {
-		expect(await run(TRAINER, spiffe(caller), "GET", path)).toBeUndefined();
+		expect(await run(TRAINER, caller, "GET", path)).toBeUndefined();
 	});
 
 	it.each([
@@ -47,15 +44,15 @@ describe("MTLSAuthorizationMiddleware", () => {
 		["another service on /metrics", "financial-scraper", "GET", "/metrics"],
 		["a POST on /metrics", "prometheus", "POST", "/metrics"],
 	])("denies %s", async (_case, caller, method, path) => {
-		expect(await run(TRAINER, spiffe(caller), method, path)).toBeDefined();
+		expect(await run(TRAINER, caller, method, path)).toBeDefined();
 	});
 
 	it("lets the readers of the scraper's history in, not the edge proxy", async () => {
 		const scraper = "financial-scraper";
 		for (const reader of [TRAINER, "decision-consumer"]) {
-			expect(await run(scraper, spiffe(reader))).toBeUndefined();
+			expect(await run(scraper, reader)).toBeUndefined();
 		}
-		expect(await run(scraper, spiffe("edge-proxy"))).toMatchObject({
+		expect(await run(scraper, "edge-proxy")).toMatchObject({
 			status: 403,
 		});
 	});
@@ -65,14 +62,11 @@ describe("MTLSAuthorizationMiddleware", () => {
 		["a target without policy", "unknown-service", "no_policy"],
 	])("denies %s, 403, counted", async (_case, target, reason) => {
 		const before = await denials(reason);
-		expect(await run(target, spiffe(TRAINER))).toMatchObject({ status: 403 });
+		expect(await run(target, TRAINER)).toMatchObject({ status: 403 });
 		expect(await denials(reason)).toBe(before + 1);
 	});
 
-	it.each([
-		["without client identity", undefined, 401],
-		["of an identity that is not a SPIFFE id", "client:gateway", 403],
-	])("rejects a request %s", async (_case, identity, status) => {
-		expect(await run(TRAINER, identity)).toMatchObject({ status });
+	it("rejects a request the authentication did not identify, 401", async () => {
+		expect(await run(TRAINER, undefined)).toMatchObject({ status: 401 });
 	});
 });

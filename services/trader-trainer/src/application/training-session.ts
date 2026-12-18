@@ -54,7 +54,7 @@ export type TrainingRunner = (
 	windowSets: WindowSet[],
 	settings: TrainingSettings,
 	telemetry?: GaTelemetry,
-	/** Aborted: the session ends after its current generation (ADR-0044). */
+	/** Aborted: the session ends after the genome being evaluated (ADR-0044). */
 	signal?: AbortSignal
 ) => Promise<TrainingSessionResult>;
 
@@ -178,7 +178,6 @@ class TrainingSession {
 		if (!test?.length) {
 			return undefined;
 		}
-		const t0 = Date.now();
 		const pnl = evalPhase({
 			genome,
 			validationData: test,
@@ -191,7 +190,6 @@ class TrainingSession {
 			currentGenome: genome,
 			...pnl,
 			failed: false,
-			t0,
 			barsPerYear: barsPerYear(test),
 		});
 		return { ...meta, evaluatedOn: "test" };
