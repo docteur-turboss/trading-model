@@ -457,7 +457,7 @@ export function replaySectors(input: {
 	const gene = allocator?.network.genome.rl.horizon.decision;
 	const eventK = gene?.mode === "on_event" ? gene.topK : undefined;
 	const engine = ({ genome, weights }: SectorNetwork) =>
-		inferenceEngine(genome.network, weights);
+		inferenceEngine(genome, weights);
 	const analysts = assets.map((asset) => engine(asset.analyst));
 	const managers = sectors.map((sector) => engine(sector.manager));
 	const allocatorEngine = allocator && engine(allocator.network);

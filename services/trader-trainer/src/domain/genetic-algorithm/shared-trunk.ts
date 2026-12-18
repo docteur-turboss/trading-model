@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
+import { encoderLayout } from "@trading-model/model-runtime/neural-network/encoder-layout";
 import type { AgentExperienceHandler } from "../neural-network/agent-experience-handler";
-import { encoderLayout } from "../neural-network/encoder-policy";
 import type { LamarckGenome } from "./genome";
 import type { DeepReadonly } from "./shared-types";
 

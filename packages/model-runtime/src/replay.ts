@@ -11,7 +11,11 @@ import {
 	type HorizonGenome,
 	playEpisode,
 } from "./agent/decision-events";
-import { TradingAgent, type TradingAgentConfig } from "./agent/trading-agent";
+import {
+	type PolicyNetwork,
+	TradingAgent,
+	type TradingAgentConfig,
+} from "./agent/trading-agent";
 import {
 	DEFAULT_MAX_EXPOSURE_FRACTION,
 	type WalletConfigParams,
@@ -24,13 +28,17 @@ import {
 	isConsistentCandle,
 } from "./features/feature-builder";
 import { addMarketGroups, type MarketRecords } from "./features/market-groups";
+import {
+	encoderInference,
+	encoderLayout,
+	zeroLayers,
+} from "./neural-network/encoder-layout";
 import { FeedForwardEngine } from "./neural-network/feed-forward-engine";
 import { setWeights } from "./neural-network/network-serialization";
 import {
 	ActivationType,
 	ConnectionType,
 	InitialisationType,
-	type LayerMemory,
 	mergeConfig,
 	type NormalisationType,
 } from "./neural-network/type";
@@ -59,6 +67,19 @@ export interface PolicyGenome {
 			connectionType?: ConnectionType;
 			biasType?: InitialisationType;
 		}[];
+		/** Shared encoders by input group (ADR-0076 step 2): the weights are encoders, then the head. */
+		encoders?: Readonly<
+			Record<
+				string,
+				{
+					vectorSize: number;
+					hiddenLayers: readonly {
+						neurons: number;
+						activation: ActivationType;
+					}[];
+				}
+			>
+		>;
 		normalization: NormalisationType;
 		actionSet?: ActionSetId;
 		inputMask?: readonly boolean[];
@@ -130,24 +151,17 @@ export function policyAgentConfig(
 	};
 }
 
-/** Inference engine on the published weights; throws when they do not fit the network. */
+/** Inference network on the published weights (an encoder network when the genome has encoder genes); throws when they do not fit. */
 export function inferenceEngine(
-	network: PolicyGenome["network"],
+	genome: PolicyGenome,
 	weights: Float32Array
-): FeedForwardEngine {
-	const config = mergeConfig(policyNetworkConfig(network));
-	const sizes = config.neuronsByLayer;
-	const layers = sizes.slice(1).map(
-		(fanOut, idx): LayerMemory => ({
-			fanIn: sizes[idx],
-			fanOut,
-			weights: new Float32Array(sizes[idx] * fanOut),
-			bias: new Float32Array(fanOut),
-			// Inference only: no backprop reads the gradients.
-			gradW: new Float32Array(0),
-			gradB: new Float32Array(0),
-		})
-	);
+): PolicyNetwork {
+	const layout = encoderLayout(genome);
+	if (layout) {
+		return encoderInference(layout, weights);
+	}
+	const config = mergeConfig(policyNetworkConfig(genome.network));
+	const layers = zeroLayers(config.neuronsByLayer);
 	setWeights(layers, weights);
 	return new FeedForwardEngine(config, layers);
 }
@@ -163,7 +177,7 @@ function greedyAgent(
 			...policyAgentConfig(genome.network, simulator),
 			stateManagerCfg: { epsilonStart: 0, epsilonMin: 0 },
 		},
-		inferenceEngine(genome.network, weights)
+		inferenceEngine(genome, weights)
 	);
 }
 

@@ -5,6 +5,7 @@ import {
 	type ModelManifest,
 	verifyModel,
 } from "@trading-model/model-runtime/model-manifest";
+import { withEncoderComponents } from "@trading-model/model-runtime/neural-network/encoder-layout";
 import {
 	MODEL_EVALUATIONS_TOTAL,
 	MODEL_REPLAY_SHARPE_GAP,
@@ -55,7 +56,8 @@ async function loadSector(
 	signal: AbortSignal
 ): Promise<SectorInput | undefined> {
 	const components = (manifest.components ?? []).flatMap(
-		({ symbol, version }) => (symbol ? [{ symbol, version }] : [])
+		({ symbol, version, role }) =>
+			symbol && role !== "encoder" ? [{ symbol, version }] : []
 	);
 	if (components.length === 0) {
 		return undefined;
@@ -144,7 +146,17 @@ async function replay(
 	);
 	// A late answer must not be replayed once the delivery was abandoned.
 	signal.throwIfAborted();
-	return replayOutcome(window, manifest, weights, candles);
+	const merged = await withEncoderComponents(
+		deps.trainer,
+		manifest,
+		toFloats(weights)
+	);
+	return replayOutcome(
+		window,
+		manifest,
+		new Uint8Array(merged.buffer),
+		candles
+	);
 }
 
 /**
