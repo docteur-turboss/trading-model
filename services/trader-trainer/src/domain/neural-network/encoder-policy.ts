@@ -76,7 +76,8 @@ export function encoderLayout(
 				: [];
 		});
 	const tokenSize = encoders.reduce(
-		(sum, { config }) => sum + (config.neuronsByLayer?.at(-1) ?? 0),
+		(sum, { config }) =>
+			sum + (config.neuronsByLayer?.[config.neuronsByLayer.length - 1] ?? 0),
 		0
 	);
 	return {
