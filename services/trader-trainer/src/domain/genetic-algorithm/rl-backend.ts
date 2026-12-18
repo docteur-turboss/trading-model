@@ -15,6 +15,7 @@ import type { Cash, Price } from "@trading-model/primitives/primitives";
 import { Reward } from "@trading-model/primitives/primitives";
 import { TradingAgent, type TradingAgentConfig } from "../agent/trading-agent";
 import { AgentExperienceHandler } from "../neural-network/agent-experience-handler";
+import { encoderLayout } from "../neural-network/encoder-policy";
 import type { LamarckGenome } from "./genome";
 import { type PooledReplay, switchHead } from "./shared-trunk";
 import type { DeepReadonly } from "./shared-types";
@@ -162,7 +163,10 @@ export function makeTradingAgentBackend(
 	if (pooled) {
 		pooled.experience ??= new AgentExperienceHandler(config.nnConfig);
 	}
-	const agent = new TradingAgent(config, pooled?.experience);
+	const agent = new TradingAgent(
+		{ ...config, encoders: encoderLayout(genome, config.nnConfig) },
+		pooled?.experience
+	);
 	// `createOffspring` drops the weights when the child's layers differ.
 	if (genome.trainedWeights?.length === agent.parameterCount()) {
 		agent.setWeights(new Float32Array(genome.trainedWeights));

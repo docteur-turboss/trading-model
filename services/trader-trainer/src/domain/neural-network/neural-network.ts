@@ -19,6 +19,15 @@ function _validateSize(kind: string, actual: number, expected: number): void {
 	}
 }
 
+/** What the agent and the replay need of a Q-network: one MLP or encoders and a head. */
+export interface QNetwork {
+	forward(input: Float32Array, slot?: 0 | 1): { output: Float32Array };
+	trainFrom(context: { output: Float32Array }, targets: Float32Array): void;
+	getWeights(): Float32Array;
+	setWeights(buffer: Float32Array): void;
+	parameterCount(): number;
+}
+
 export class NeuralNetwork {
 	private readonly _layers: LayerMemory[];
 	private readonly _feedForward: FeedForwardEngine;
