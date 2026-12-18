@@ -24,7 +24,6 @@ A MySQL-only `db-backup` Job runs before the migrations; its end time, in the ru
 
 For a release `image_tag`, the workflow checks out that git tag, whatever branch
 it was dispatched from: overlay, chart, node agents, migrations and scripts come from the
-release (commit in the log and in annotation `trading-model.dev/git-sha`).
 `latest` keeps the dispatch ref, which may not match the images.
 A tag older than a script the workflow calls fails the deploy: deploy that release
 with the workflow it was tagged with, or release again.

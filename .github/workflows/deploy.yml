@@ -248,7 +248,7 @@ jobs:
 
       # The overlay is deployed by digest, never by tag: a missing image stops
       # the deploy before anything changes, and `rollout undo` goes back to the
-      # previous image even when both deploys were :latest.
+      # previous image.
       # Only digests signed by release.yml of this repository (keyless, ADR-0038)
       # are deployed. Tags published before the signature existed fail here.
       - name: Resolve and verify image digests
