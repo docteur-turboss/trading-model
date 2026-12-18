@@ -10,7 +10,7 @@ on:
         options:
           - staging
       image_tag:
-        description: 'Image tag to deploy (e.g. latest, v1.2.3)'
+        description: 'Image tag to deploy (release: v1.2.3 or 1.2.3, prerelease allowed)'
         required: true
         type: string
       rollback:
@@ -114,9 +114,9 @@ jobs:
             echo "Checking out refs/tags/v${TAG#v}"
             exit 0
           fi
-          echo "::warning::image_tag '$TAG' is not a release: manifests and migrations come from the dispatch ref $GITHUB_REF, not from the image's release"
+          echo "::error::image_tag '$TAG' is not a release (vX.Y.Z or X.Y.Z[-prerelease])"
+          exit 1
 
-      # Empty ref (non-release staging deploy): the dispatch ref.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -208,7 +208,7 @@ jobs:
           TAG: ${{ inputs.image_tag }}
         run: |
           if [ -z "$TAG" ]; then
-            echo "::error::image_tag is required. Provide a tag (e.g. latest, v1.2.3)."
+            echo "::error::image_tag is required. Provide a tag (release: v1.2.3 or 1.2.3, prerelease allowed)."
             exit 1
           fi
           if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+ ]]; then
@@ -248,7 +248,7 @@ jobs:
 
       # The overlay is deployed by digest, never by tag: a missing image stops
       # the deploy before anything changes, and `rollout undo` goes back to the
-      # previous image even when both deploys were :latest.
+      # previous image.
       # Only digests signed by release.yml of this repository (keyless, ADR-0038)
       # are deployed. Tags published before the signature existed fail here.
       - name: Resolve and verify image digests

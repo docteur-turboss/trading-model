@@ -15,7 +15,7 @@ Open the **Actions** tab → **Deploy** → **Run workflow**, then select:
 | Input | Description |
 |-------|-------------|
 | `environment` | `staging` only: the production target is recreated once ADR-0098 is decided |
-| `image_tag` | Required: release to deploy, `v1.2.3` or `1.2.3` (prereleases too), or `latest` (the highest stable release). Resolved to image digests before anything is applied |
+| `image_tag` | Required: release to deploy, `v1.2.3` or `1.2.3` (prereleases too). Any other tag (`latest`, free tag) fails the run. Resolved to image digests before anything is applied |
 | `rollback` | Full rollback to the previous release `image_tag`, with no backup or migration: see [Rollback](#rollback) |
 
 A MySQL-only `db-backup` Job runs before the migrations; its end time, in the run summary, is the `--until` point of `restore-k8s.sh` after a failed migration.
@@ -25,7 +25,6 @@ A MySQL-only `db-backup` Job runs before the migrations; its end time, in the ru
 For a release `image_tag`, the workflow checks out that git tag, whatever branch
 it was dispatched from: overlay, chart, node agents, migrations and scripts come from the
 release (commit in the log and in annotation `trading-model.dev/git-sha`).
-`latest` keeps the dispatch ref, which may not match the images.
 A tag older than a script the workflow calls fails the deploy: deploy that release
 with the workflow it was tagged with, or release again.
 
