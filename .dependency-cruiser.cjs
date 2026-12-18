@@ -13,15 +13,13 @@ const ENTRIES = readdirSync(join(__dirname, "services"))
 		return [main, ...Object.values(bin)].map((target) => `^services/${name}/${target.replace(/^\.\/dist\/(.*)\.js$/, "src/$1.ts")}$`);
 	});
 ENTRIES.push("^services/trader-trainer/src/adapters/outbound/training-worker/training-worker\\.ts$");
-/** Remove when trader-trainer trains it (#4411). */
-const NOT_YET_WIRED = "^packages/model-runtime/src/neural-network/encoder-network\\.ts$";
 /** A service src directory named `dir` at any depth. */
 const layer = (dir) => `^services/[^/]+/src/(${dir}/|.*/${dir}/)`;
 
 module.exports = {
 	forbidden: [
 		{ name: "no-runtime-cycle", severity: "error", from: {}, to: { circular: true, viaOnly: { dependencyTypesNot: ["type-only"] } } },
-		{ name: "no-unreachable", severity: "error", from: { path: ENTRIES }, to: { path: "^(packages|services)/[^/]+/src/", pathNot: [...ENTRIES, NOT_YET_WIRED], reachable: false } },
+		{ name: "no-unreachable", severity: "error", from: { path: ENTRIES }, to: { path: "^(packages|services)/[^/]+/src/", pathNot: ENTRIES, reachable: false } },
 		{ name: "no-unresolvable", severity: "error", from: {}, to: { couldNotResolve: true } },
 		{
 			name: "no-deep-package-import",
