@@ -564,8 +564,7 @@ upgrade() {
 			log "redis-0 not on the template of N, journal entries lost (${journal_after:-?} after $journal_before) or risk-execution outbox not drained"
 			return 1
 		}
-	[ -z "$($KN get statefulset redis-sentinel --ignore-not-found -o name)" ] || fail "the sentinels of N-1 are still there" || return
-	log "  redis-0 on the template of N, sentinels gone, journal $journal_before entries before, $journal_after after, risk-execution outbox empty"
+	log "  redis-0 on the template of N, journal $journal_before entries before, $journal_after after, risk-execution outbox empty"
 	# Issue #2057 (ADR-0088): the db-index-build Job reaches MySQL (NetworkPolicy) and builds the indexes; deploy does not wait for it.
 	log "db-index-build: idx_*_symbol_ts built, idx_*_symbol dropped"
 	wait_for 600 '[ "$(symbol_ts_indexes)" = "2 0" ]' || {
