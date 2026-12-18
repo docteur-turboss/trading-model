@@ -343,6 +343,20 @@ export class Trainer {
 		BEST_FITNESS.set({ symbol }, result.bestFitness);
 		const success = { success: true as const, ...outcome };
 		const summary = snapshot.buildBestAgentSummary();
+		if (this._deps.settings.encoderGenes) {
+			components = [
+				...(components ?? []),
+				...(await this._hierarchy.publishEncoders(
+					symbol,
+					result,
+					windowSets,
+					inputGroupNames(
+						this._dataBuffer.signalKeys,
+						this._dataBuffer.marketGroups
+					)
+				)),
+			];
+		}
 		const stored = await this._artifacts.store(
 			success,
 			windowSets,

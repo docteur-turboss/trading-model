@@ -26,7 +26,7 @@ import { NeuralNetworkBuilder } from "./neural-network-builder";
 export interface EncoderLayout {
 	/** Market inputs: the inputs from there on (agent state) go to the head. */
 	marketSize: number;
-	encoders: { inputs: number[]; config: NeuralNetworkConfig }[];
+	encoders: { group: number; inputs: number[]; config: NeuralNetworkConfig }[];
 	head: NeuralNetworkConfig;
 }
 
@@ -69,6 +69,7 @@ export function encoderLayout(
 			return inputs.length
 				? [
 						{
+							group: Number(group),
 							inputs,
 							config: part(inputs.length, gene.hiddenLayers, gene.vectorSize),
 						},
@@ -89,6 +90,21 @@ export function encoderLayout(
 			network.outputDim
 		),
 	};
+}
+
+/** Weights of each encoder by input group (the flat layout of `EncoderPolicy`: encoders in group order, then the head). */
+export function encoderWeights(
+	layout: EncoderLayout,
+	weights: Float32Array
+): Map<number, Float32Array> {
+	const slices = new Map<number, Float32Array>();
+	let at = 0;
+	for (const { group, config } of layout.encoders) {
+		const size = parameterCount(NeuralNetworkBuilder.build(config).layers);
+		slices.set(group, weights.slice(at, at + size));
+		at += size;
+	}
+	return slices;
 }
 
 /** The Q-network of a trainer agent made of encoders and a head; weights flat: encoders, then head. */

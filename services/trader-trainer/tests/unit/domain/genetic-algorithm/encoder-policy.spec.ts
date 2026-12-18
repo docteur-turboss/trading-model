@@ -7,6 +7,10 @@ import {
 	keepHead,
 	weightsOf,
 } from "../../../../src/domain/genetic-algorithm/shared-trunk";
+import {
+	encoderLayout,
+	encoderWeights,
+} from "../../../../src/domain/neural-network/encoder-policy";
 
 const plain = createDefaultGenome("t") as LamarckGenome;
 const layer = plain.network.hiddenLayers[0];
@@ -53,5 +57,18 @@ describe("encoder network backend (FEATURE_SHARED_ENCODERS)", () => {
 		const [one, two] = [weightsOf(eur, "EUR"), weightsOf(eur, "BTC")];
 		expect(one).toEqual(after);
 		expect(two.subarray(0, 8)).toEqual(one.subarray(0, 8));
+	});
+
+	test("splits the flat weights into one slice per encoder, head left over", () => {
+		const weights = makeTradingAgentBackend(
+			withEncoders,
+			makePRNG(3)
+		).getWeights();
+		const layout = encoderLayout(withEncoders);
+		const slices = encoderWeights(layout!, weights);
+		expect([...slices.keys()]).toEqual([0, 1]);
+		const joined = [...slices.values()].flatMap((item) => [...item]);
+		expect(joined).toEqual([...weights.subarray(0, joined.length)]);
+		expect(joined.length).toBeLessThan(weights.length);
 	});
 });

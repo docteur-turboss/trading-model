@@ -44,7 +44,7 @@ export type ModelReplayWindow = Pick<Replay, "from" | "testFrom" | "to"> &
 
 /** A shared part of a model (ADR-0076 §7), immutable once published: content-addressed, `version` is the prefix of `sha256`. */
 export interface ModelComponent {
-	role: "trunk" | "analyst" | "sector";
+	role: "trunk" | "analyst" | "sector" | "encoder";
 	/** `analyst`: the stored model the component is, read by the sector replay. */
 	symbol?: string;
 	id: string;
@@ -64,7 +64,7 @@ export type ModelManifest = Omit<
 	admission?: ModelAdmission;
 	/** Shared parts the weights contain (FEATURE_SHARED_TRUNK); absent: self-contained. */
 	components?: ModelComponent[];
-	role?: "analyst" | "sector" | "allocator";
+	role?: "analyst" | "sector" | "allocator" | "encoder";
 	pooling?: "mean";
 	/** Ordered actions: network output `i` is `actions[i]`; absent: sell, hold, buy (ADR-0076). */
 	actions?: string[];
