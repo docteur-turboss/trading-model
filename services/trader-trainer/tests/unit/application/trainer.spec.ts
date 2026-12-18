@@ -415,6 +415,46 @@ describe("model artifacts (ADR-0022)", () => {
 		expect(trainer.getCurrentSymbol()).toBe("BTCUSDT");
 	});
 
+	it("FEATURE_SHARED_ENCODERS: each encoder is stored as encoder.<group> and named in the asset model components; flag off adds none (ADR-0076 ง7)", async () => {
+		const genome = await trainedGenome();
+		const layer = genome.network.hiddenLayers[0];
+		mockRunImpl = () =>
+			Promise.resolve({
+				...genome,
+				network: {
+					...genome.network,
+					inputMask: [true, true],
+					encoders: {
+						"0": { vectorSize: 4, hiddenLayers: [layer] },
+						"1": { vectorSize: 4, hiddenLayers: [] },
+					},
+				},
+				trainedWeights: new Float32Array(5000),
+			});
+		const off = publishing();
+		await off.trainer.train(BTC);
+		expect(off.models.save.mock.calls.at(-1)?.[0].components).toBeUndefined();
+
+		const on = publishing(undefined, {
+			settings: { ...SETTINGS, encoderGenes: true },
+		});
+		await on.trainer.train(BTC);
+
+		const saved = on.models.save.mock.calls.map((call) => call[0]);
+		expect(saved.slice(0, -1).map((item) => item.symbol)).toEqual([
+			expect.stringMatching(/^encoder\./),
+			expect.stringMatching(/^encoder\./),
+		]);
+		expect(saved.at(-1).components).toEqual([
+			expect.objectContaining({
+				role: "encoder",
+				version: "20261029T101530Z-0123456789ab",
+				sha256: "0123456789abcdef",
+			}),
+			expect.objectContaining({ role: "encoder" }),
+		]);
+	});
+
 	it("FEATURE_ALLOCATOR: allocator.default over the managers of 2 sectors, the 6 other models identical to the flag off (ADR-0076 ยง5)", async () => {
 		await useTrainedGenome();
 		const run = async (allocator: boolean) => {

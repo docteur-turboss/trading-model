@@ -209,7 +209,7 @@ export class SectorHierarchy {
 
 	/** Stores and publishes an analyst, sector or allocator model under its group id; returns the component naming it, undefined if not stored. */
 	private async _storeComposite<
-		Role extends "analyst" | "sector" | "allocator" | "encoder",
+		Role extends NonNullable<StoredModelRef["role"]>,
 	>(
 		symbol: TradingSymbol,
 		result: TrainingSessionResult,

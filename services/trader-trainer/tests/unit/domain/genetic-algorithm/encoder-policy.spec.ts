@@ -67,11 +67,8 @@ describe("encoder network backend (FEATURE_SHARED_ENCODERS)", () => {
 		const layout = encoderLayout(withEncoders);
 		const slices = encoderWeights(layout!, weights);
 		expect([...slices.keys()]).toEqual([0, 1]);
-		expect(slices.get(0)).toEqual(weights.subarray(0, slices.get(0)!.length));
-		const used = [...slices.values()].reduce(
-			(sum, item) => sum + item.length,
-			0
-		);
-		expect(used).toBeLessThan(weights.length);
+		const joined = [...slices.values()].flatMap((item) => [...item]);
+		expect(joined).toEqual([...weights.subarray(0, joined.length)]);
+		expect(joined.length).toBeLessThan(weights.length);
 	});
 });
