@@ -74,6 +74,20 @@ jobs:
       - run: bun run config:check
       - run: bun run compose-ports:check
       - run: bun run env-protection:test
+      # ADR-0040 expand/contract: release N must not drop or rename what N-1 reads. Only migrations added by the PR are read.
+      - name: New migrations contract marker
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --depth=1 origin "$BASE"
+          while read -r f; do
+            if grep -v '^\s*--' "$f" | grep -qiE 'DROP\s+(TABLE|COLUMN)|\bRENAME\b' && ! grep -qE '^\s*-- contract: \S' "$f"; then
+              echo "::error file=$f::DROP TABLE, DROP COLUMN or RENAME needs a '-- contract: <release that stopped reading the object>' line (ADR-0040 expand/contract)"
+              fail=1
+            fi
+          done < <(git diff --name-only --diff-filter=A "$BASE" HEAD -- 'scripts/migrations/*.up.sql')
+          exit "${fail:-0}"
       - name: Workflows valid (actionlint + shellcheck)
         run: |
           v=1.7.12
