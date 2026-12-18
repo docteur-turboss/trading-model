@@ -142,7 +142,10 @@ export class ModelArtifactService {
 		summary: BestAgentSummary | null,
 		components?: ModelComponent[],
 		/** Stored as `analyst.<symbol>` or `sector.<assetType>.<sector>` (ADR-0076 §7): no admission verdict, market inputs only; the window stays `result.symbol`'s. */
-		as?: { role: "analyst" | "sector" | "allocator"; symbol: string }
+		as?: {
+			role: "analyst" | "sector" | "allocator" | "encoder";
+			symbol: string;
+		}
 	): Promise<{ ref: StoredModelRef; lastModel: LastModel } | undefined> {
 		const models = this._deps.models;
 		const weights = result.bestGenome.trainedWeights;

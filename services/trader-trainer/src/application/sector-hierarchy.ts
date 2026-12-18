@@ -5,6 +5,10 @@ import type { DeepReadonly } from "../domain/genetic-algorithm/shared-types";
 import { buildSummary } from "../domain/genome-summary-builder";
 import type { TradingSymbol } from "../domain/market-data-types";
 import type { ModelComponent } from "../domain/model-artifact";
+import {
+	encoderLayout,
+	encoderWeights,
+} from "../domain/neural-network/encoder-policy";
 import type { StoredModelRef } from "../domain/ports/model-publisher.port";
 import type { BestAgentSummary } from "../domain/training-state";
 import type { ModelArtifactService } from "./model-artifact-service";
@@ -164,9 +168,48 @@ export class SectorHierarchy {
 		);
 	}
 
+	/**
+	 * FEATURE_SHARED_ENCODERS (ADR-0076 §7): stores and publishes each encoder of
+	 * the best genome as `encoder.<group>`; returns the components an asset model
+	 * names, immutable: a later encoder is a new version, no published model changes.
+	 */
+	async publishEncoders(
+		symbol: TradingSymbol,
+		result: TrainingSessionResult,
+		windowSets: WindowSet[],
+		groupNames: readonly string[]
+	): Promise<ModelComponent[]> {
+		const { bestGenome } = result;
+		const layout = encoderLayout(bestGenome);
+		if (!(layout && bestGenome.trainedWeights)) {
+			return [];
+		}
+		const components: ModelComponent[] = [];
+		for (const [group, weights] of encoderWeights(
+			layout,
+			bestGenome.trainedWeights as Float32Array
+		)) {
+			const name = (groupNames[group] ?? String(group)).replace(
+				/[^A-Za-z0-9_.-]/g,
+				"-"
+			);
+			const component = await this._storeComposite(
+				symbol,
+				{ ...result, bestGenome: { ...bestGenome, trainedWeights: weights } },
+				windowSets,
+				undefined,
+				{ role: "encoder", symbol: `encoder.${name}` }
+			);
+			if (component) {
+				components.push(component);
+			}
+		}
+		return components;
+	}
+
 	/** Stores and publishes an analyst, sector or allocator model under its group id; returns the component naming it, undefined if not stored. */
 	private async _storeComposite<
-		Role extends "analyst" | "sector" | "allocator",
+		Role extends "analyst" | "sector" | "allocator" | "encoder",
 	>(
 		symbol: TradingSymbol,
 		result: TrainingSessionResult,
