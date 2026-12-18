@@ -293,14 +293,14 @@ render() {
 # The observability charts, pinned (their CRDs: cluster-prereqs), and what they read
 # from the files compose mounts too: alert rules, Alertmanager config, Grafana provisioning.
 monitoring() {
-	local overlay="$1" ns="$2" infra="$ROOT/deploy/k8s/infra" repo=https://prometheus-community.github.io/helm-charts extra=() sum
+	local overlay="$1" ns="$2" infra="$ROOT/deploy/k8s/infra" charts="$ROOT/deploy/k8s/charts" extra=() sum
 	[ ! -f "$overlay/monitoring-values.yaml" ] || extra=(-f "$overlay/monitoring-values.yaml")
 	# Grafana reads its provisioning at startup only: a change rolls the pod.
 	sum=$(cat "$infra/config/datasources.yml" "$infra"/dashboards/* | sha256sum | cut -c1-16)
-	helm template monitoring kube-prometheus-stack --repo "$repo" --version 94.7.1 -n "$ns" \
+	helm template monitoring "$charts/kube-prometheus-stack-94.7.1.tgz" -n "$ns" \
 		-f "$infra/monitoring-values.yaml" "${extra[@]}" --set "kube-state-metrics.namespaces=$ns" \
 		--set-string "grafana.podAnnotations.checksum/provisioning=$sum" || return 1
-	helm template blackbox-exporter prometheus-blackbox-exporter --repo "$repo" --version 12.1.1 -n "$ns" \
+	helm template blackbox-exporter "$charts/prometheus-blackbox-exporter-12.1.1.tgz" -n "$ns" \
 		-f "$infra/blackbox-values.yaml" || return 1
 	printf -- '---\napiVersion: monitoring.coreos.com/v1\nkind: PrometheusRule\nmetadata:\n  name: trading-model\n  namespace: %s\nspec:\n' "$ns"
 	sed 's/^/  /' "$infra/config/alerting.yml"
@@ -315,9 +315,8 @@ monitoring() {
 # Helm never upgrades CRDs: the Prometheus Operator ones at the operator version of the chart
 # (server-side: too big for apply). The CSI driver issues the SPIFFE certificates of the pods (ADR-0011).
 cluster_prereqs() {
-	helm template prometheus-operator-crds prometheus-operator-crds --version 33.0.2 \
-		--repo https://prometheus-community.github.io/helm-charts | kubectl apply --server-side --force-conflicts -f - || return 1
-	helm template cert-manager-csi-driver cert-manager-csi-driver --version v0.16.1 --repo https://charts.jetstack.io \
+	helm template prometheus-operator-crds "$ROOT/deploy/k8s/charts/prometheus-operator-crds-33.0.2.tgz" | kubectl apply --server-side --force-conflicts -f - || return 1
+	helm template cert-manager-csi-driver "$ROOT/deploy/k8s/charts/cert-manager-csi-driver-v0.16.1.tgz" \
 		-n cert-manager -f "$ROOT/deploy/k8s/csi-driver/values.yaml" | kubectl apply -f -
 }
 

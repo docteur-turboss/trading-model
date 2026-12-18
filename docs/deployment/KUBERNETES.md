@@ -151,7 +151,8 @@ Stores and users: [databases.md](../architecture/databases.md); topology:
 ### Observability Stack
 
 - Charts kube-prometheus-stack (Prometheus Operator, Prometheus, Alertmanager, Grafana,
-  kube-state-metrics) and prometheus-blackbox-exporter, pinned in `release.sh render`;
+  kube-state-metrics) and prometheus-blackbox-exporter, archives in `deploy/k8s/charts/` (rendered offline by
+  `release.sh`; update = `helm pull <chart> --version <v> --repo <url> -d deploy/k8s/charts`, delete the old `.tgz`, change its path in `release.sh`; same for the CRDs and CSI driver);
   Loki, Jaeger, the OTel collector, node-exporter and promtail stay plain manifests
 - **Prometheus** `kubelet` / `cadvisor` jobs: the staging overlays skip the kubelet
   certificate check ([runbook-infrastructure](../operations/runbooks/runbook-infrastructure.md))
