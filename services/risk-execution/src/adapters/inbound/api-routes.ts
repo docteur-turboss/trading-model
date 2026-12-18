@@ -1,3 +1,4 @@
+import { PositionRead } from "@trading-model/contracts/http-reads";
 import {
 	InstrumentSymbol,
 	Intent,
@@ -54,12 +55,7 @@ export const RISK_API = {
 			"Real paper position of a symbol (0 when flat) and its open quantities: the consumer sizes orders on it",
 		params: z.object({ symbol: z.string().min(1) }),
 		responses: {
-			200: z.object({
-				symbol: z.string(),
-				quantity: z.number(),
-				openBuy: z.number(),
-				openSell: z.number(),
-			}),
+			200: PositionRead,
 			403: ErrorResponse,
 		},
 	}),
