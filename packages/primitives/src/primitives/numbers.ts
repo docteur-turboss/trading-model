@@ -54,10 +54,9 @@ export const Port = createNumberBrand<"Port">("Port", {
 });
 
 export type Percentage = BrandedNumber<"Percentage">;
-export const Percentage = {
-	...createNumberBrand<"Percentage">("Percentage", { finite: true }),
-	zero: (): Percentage => 0 as Percentage,
-};
+export const Percentage = createNumberBrand<"Percentage">("Percentage", {
+	finite: true,
+});
 
 export type Probability = BrandedNumber<"Probability">;
 export const Probability = createNumberBrand<"Probability">("Probability", {
@@ -84,8 +83,6 @@ export const UnixTimestamp = {
 		min: 0,
 	}),
 	now: (): UnixTimestamp => Date.now() as UnixTimestamp,
-	add: (value: UnixTimestamp, ms: number): UnixTimestamp =>
-		(value + ms) as UnixTimestamp,
 };
 
 export type DurationMs = BrandedNumber<"DurationMs">;
