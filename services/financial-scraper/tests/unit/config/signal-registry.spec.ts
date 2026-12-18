@@ -71,13 +71,6 @@ describe("signal registry — the shipped file", () => {
 });
 
 describe("parseSignalRegistry", () => {
-	it("accepts the `protocol` field of an N-1 registry, and drops it", () => {
-		const file = registry();
-		sourceOf(file, ECB).protocol = "rest_api";
-
-		expect(parseSignalRegistry(file)).toEqual(SIGNAL_REGISTRY);
-	});
-
 	it.each([
 		[
 			"an asset declared twice",

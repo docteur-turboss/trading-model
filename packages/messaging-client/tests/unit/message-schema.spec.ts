@@ -37,15 +37,15 @@ describe("training and DLQ events", () => {
 		},
 	};
 
-	it("accepts training.model.published, also without version/sha256 (rc.1 publisher), refuses a malformed sha256", () => {
+	it("accepts training.model.published, refuses it without version/sha256 and with a malformed sha256", () => {
 		const type = "training.model.published";
 		expect(
 			MESSAGE_PAYLOAD_SCHEMA.safeParse({ type, data: model }).success
 		).toBe(true);
-		const { sha256: _s, version: _v, ...rc1 } = model;
-		expect(MESSAGE_PAYLOAD_SCHEMA.safeParse({ type, data: rc1 }).success).toBe(
-			true
-		);
+		const { sha256: _s, version: _v, ...unversioned } = model;
+		expect(
+			MESSAGE_PAYLOAD_SCHEMA.safeParse({ type, data: unversioned }).success
+		).toBe(false);
 		expect(
 			MESSAGE_PAYLOAD_SCHEMA.safeParse({
 				type,

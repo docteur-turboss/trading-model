@@ -19,11 +19,10 @@ const Result = z.object({
 		.object({ status: z.string(), reason: z.string().optional() })
 		.optional(),
 });
-// Open quantities default to 0: a risk-execution of the previous release does not send them.
 const Position = z.object({
 	quantity: z.number().min(-POSITION_EPSILON),
-	openBuy: z.number().default(0),
-	openSell: z.number().default(0),
+	openBuy: z.number(),
+	openSell: z.number(),
 });
 export type IntentResult = z.infer<typeof Result>;
 
