@@ -315,6 +315,28 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(sent).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		["lands", () => Promise.resolve()],
+		["fails", () => Promise.reject(new Error("EIO"))],
+	])(
+		"a stalled state write that %s late lets writes and readiness resume",
+		async (_, late) => {
+			const ctx = await started({ limits: { ...LIMITS, submitTimeoutMs: 20 } });
+			let settle: () => void = () => undefined;
+			jest.spyOn(ctx.store, "save").mockReturnValueOnce(
+				new Promise<void>((resolve) => {
+					settle = resolve;
+				}).then(late)
+			);
+			await expect(ctx.submit()).rejects.toThrow("state write timeout");
+			expect(ctx.svc.isReady()).toBe(false);
+			settle();
+			await new Promise((resolve) => setImmediate(resolve));
+			expect(ctx.svc.isReady()).toBe(true);
+			expect((await ctx.submit()).status).toBe("filled");
+		}
+	);
+
 	it("a missing state (install or lost volume) counts as on until an operator re-arms", async () => {
 		const ctx = build();
 		ctx.store.value = null;

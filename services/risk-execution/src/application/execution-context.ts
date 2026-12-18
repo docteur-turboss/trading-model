@@ -14,7 +14,7 @@ export class ExecutionContext {
 	state!: RiskState;
 	ready = false;
 	broken = false;
-	/** Set by a state write past its deadline; every later `save` throws it. */
+	/** Set by a state write past its deadline; every later `save` throws it until that write settles. */
 	private _stalled?: unknown;
 	/** True when the last reconciliation found differences (not when the broker was unreachable). */
 	mismatch = false;
@@ -72,7 +72,7 @@ export class ExecutionContext {
 	 * Prunes and persists the state (not when it was unreadable), then emits the
 	 * transitions. Called inside `run`.
 	 * A write past its deadline is not cancelled and may still land: the service
-	 * is then broken and never writes again, so it cannot replace a newer state.
+	 * is broken and writes nothing until it settles, so it cannot replace a newer state.
 	 */
 	async save(): Promise<void> {
 		if (this._stalled) {
@@ -92,6 +92,14 @@ export class ExecutionContext {
 				if (!settled) {
 					this.broken = true;
 					this._stalled = error;
+					const resume = () => {
+						this.broken = false;
+						this._stalled = undefined;
+					};
+					write.then(resume, (late) => {
+						this.emit("state.write_error", { error: String(late) });
+						resume();
+					});
 				}
 				throw error;
 			}
