@@ -17,8 +17,8 @@ const make = (cfg: Partial<Parameters<typeof createWallet>[0]> = {}) =>
 	createWallet({
 		initialCash: Cash.of(1000),
 		initialPrice: Price.of(50),
-		feeRate: Percentage.zero(),
-		executionCostRate: Percentage.zero(),
+		feeRate: Percentage.of(0),
+		executionCostRate: Percentage.of(0),
 		...cfg,
 	});
 

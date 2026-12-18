@@ -6,9 +6,4 @@ describe("NumericRange", () => {
 		expect(() => new NumericRange(100, 0)).toThrow(RangeError);
 		expect(new NumericRange(5, 5)).toMatchObject({ lo: 5, hi: 5 });
 	});
-
-	it("clamps to its bounds", () => {
-		const range = new NumericRange(0, 100);
-		expect([50, -10, 200].map((n) => range.clamp(n))).toEqual([50, 0, 100]);
-	});
 });

@@ -114,8 +114,8 @@ describe("TradingAgent", () => {
 				wallet: {
 					initialCash: Cash.of(1000),
 					initialPrice: Price.of(100),
-					feeRate: Percentage.zero(),
-					executionCostRate: Percentage.zero(),
+					feeRate: Percentage.of(0),
+					executionCostRate: Percentage.of(0),
 					maxExposureFraction: 0.5,
 				},
 				stateManagerCfg: { epsilonStart: 0, epsilonMin: 0 },

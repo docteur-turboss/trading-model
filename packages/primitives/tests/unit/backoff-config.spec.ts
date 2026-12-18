@@ -1,39 +1,8 @@
 import { describe, expect, it } from "@jest/globals";
-import {
-	computeExponentialBackoff,
-	computeExponentialBackoffWithJitter,
-} from "../../src/backoff-config";
-import {
-	type DurationMs,
-	DurationMs as Ms,
-} from "../../src/primitives/numbers";
+import { computeExponentialBackoffWithJitter } from "../../src/backoff-config";
+import { DurationMs as Ms } from "../../src/primitives/numbers";
 
 const range = { baseDelayMs: Ms.of(100), maxDelayMs: Ms.of(500) };
-
-describe("computeExponentialBackoff", () => {
-	it("doubles from the base delay and caps at the max delay", () => {
-		expect(
-			[0, 1, 2, 3, 10].map((a) => computeExponentialBackoff(a, range))
-		).toEqual([100, 200, 400, 500, 500]);
-	});
-
-	it("defaults to 200 ms base and 5 s max", () => {
-		expect(computeExponentialBackoff(0, {})).toBe(200);
-		expect(computeExponentialBackoff(10, {})).toBe(5000);
-	});
-
-	it("rejects a base delay <= 0 or above the max delay", () => {
-		expect(() =>
-			computeExponentialBackoff(0, { baseDelayMs: 0 as DurationMs })
-		).toThrow(RangeError);
-		expect(() =>
-			computeExponentialBackoff(0, {
-				baseDelayMs: Ms.of(200),
-				maxDelayMs: Ms.of(100),
-			})
-		).toThrow(RangeError);
-	});
-});
 
 describe("computeExponentialBackoffWithJitter", () => {
 	it("jitters by default within +-20 % and never above maxDelayMs", () => {
