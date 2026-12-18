@@ -1,3 +1,7 @@
+import type {
+	MarketType,
+	SourceType,
+} from "@trading-model/contracts/market-data.types";
 import type { Pool, RowDataPacket } from "mysql2";
 import type { MarketDataPage } from "../../../../domain/market-data.types";
 
@@ -30,6 +34,16 @@ export function defineUpsert<Item>(spec: {
 			.promise()
 			.query({ sql, timeout: UPSERT_TIMEOUT_MS }, [data.map(spec.mapRow)]);
 	};
+}
+
+/** A `[from, to)` (ms) read of one series, at most `limit` rows. */
+export interface SeriesWindow {
+	symbol: string;
+	market: MarketType;
+	source: SourceType;
+	from: number;
+	to: number;
+	limit: number;
 }
 
 /** Row of a paged read: `id` breaks ties of `timestamp` (ADR-0054). */
