@@ -36,7 +36,7 @@ Services, topics and calls: [container diagram](system-overview.md#2-c4-level-2-
 - **Core entities:** SVID, SPIFFE CA
 - **Responsibilities:** X.509 SVID issuance/rotation, SPIFFE identity
 
-### 5. Observability Context
+### 5. Audit Context
 
 - **Owner:** `audit-logger`
 - **Core entities:** AuditEvent
