@@ -29,14 +29,10 @@ export const TRAINING_EVENT_VALIDATORS = {
 		/** Segment the metrics were measured on; "test" since metricsVersion 6 (ADR-0068). */
 		evaluatedOn: z.enum(["validation", "test"]),
 		agentId: z.string(),
-		// Optional: a trader-trainer of the previous release (3.1.0-rc.1) publishes without them (expand, ADR-0061).
 		/** `<UTC stamp>-<12 hex of sha256>`; with `symbol` the idempotency key of consumers (ADR-0049 §1.1). */
-		version: z.string().min(1).optional(),
+		version: z.string().min(1),
 		/** sha256 of the stored weights, to verify them on download (ADR-0049 §1.2). */
-		sha256: z
-			.string()
-			.regex(/^[0-9a-f]{64}$/)
-			.optional(),
+		sha256: z.string().regex(/^[0-9a-f]{64}$/),
 		/** Meets the ADR-0030 criteria on the test segment (ADR-0069): eligible, not promoted. */
 		admissible: z.boolean().optional(),
 		/** Sharpe threshold that verdict was held to, attempt penalty included (ADR-0030). */

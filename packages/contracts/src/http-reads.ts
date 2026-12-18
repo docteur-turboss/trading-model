@@ -73,12 +73,12 @@ export const CandlesLatest = z.object({
 	),
 });
 
-/** risk-execution `GET /positions/:symbol`; open quantities default to 0: a risk-execution of the previous release does not send them. */
+/** risk-execution `GET /positions/:symbol` */
 export const PositionRead = z.object({
 	symbol: z.string(),
 	quantity: z.number().min(-POSITION_EPSILON),
-	openBuy: z.number().default(0),
-	openSell: z.number().default(0),
+	openBuy: z.number(),
+	openSell: z.number(),
 });
 
 /** Snapshot entries of `contracts:check`, keyed `<route>`. */

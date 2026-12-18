@@ -1,5 +1,12 @@
-import { PerOrderLimits } from "@trading-model/contracts/order-intent";
-import { KEY_PART } from "@trading-model/model-runtime/model-manifest";
+import {
+	PerOrderLimits,
+	worstPriceFactor,
+} from "@trading-model/contracts/order-intent";
+import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
+import {
+	KEY_PART,
+	type ModelManifest,
+} from "@trading-model/model-runtime/model-manifest";
 
 /** A model the owner promoted by hand (ADR-0049 §1.4, ADR-0087 §2). */
 export interface PromotedModel {
@@ -58,4 +65,50 @@ export function orderLimitsFromEnv(env: {
 			])
 		),
 	};
+}
+
+/** Smallest order notional, as a fraction of the allocated capital: below it the gap is rounding dust. */
+export const MIN_GAP_FRACTION = 0.0001;
+
+export const floor8 = (value: number): number =>
+	Math.floor(value * 1e8 + 1e-8) / 1e8;
+
+/** Executed position, and the quantities its open orders may still fill. */
+export interface Held {
+	quantity: number;
+	openBuy: number;
+	openSell: number;
+}
+
+/**
+ * Order quantity bounded by the real position net of open sells (sale) or the room left under the exposure cap,
+ * open buys included (buy), 8 decimals.
+ * A buy is valued at the worst price risk-execution can check: market up to reference / (1 - band), limit band above it.
+ */
+export function sized(
+	order: { side: string; quantity: number },
+	{ quantity: held, openBuy, openSell }: Held,
+	price: number,
+	manifest: ModelManifest,
+	capital: number,
+	bandPct: number
+): number {
+	const cap =
+		capital *
+		(manifest.riskLimits?.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION);
+	const room =
+		order.side === "buy"
+			? Math.max(0, cap / (price * worstPriceFactor(bandPct)) - held - openBuy)
+			: held - openSell;
+	return floor8(Math.min(order.quantity, room));
+}
+
+export function holdReason(gap: number, minQuantity: number): string {
+	if (gap === 0) {
+		return "";
+	}
+	// 1e-8: the order precision, the only floor of a close (float residue of the ledger).
+	return Math.abs(gap) < Math.max(minQuantity, 1e-8)
+		? "below-min-gap"
+		: "no-room";
 }

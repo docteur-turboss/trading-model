@@ -11,17 +11,17 @@
 				"minimum": -1e-12
 			},
 			"openBuy": {
-				"default": 0,
 				"type": "number"
 			},
 			"openSell": {
-				"default": 0,
 				"type": "number"
 			}
 		},
 		"required": [
 			"symbol",
-			"quantity"
+			"quantity",
+			"openBuy",
+			"openSell"
 		]
 	},
 	"GET /v2/candles/latest": {
@@ -785,6 +785,8 @@
 			"maxDrawdown",
 			"evaluatedOn",
 			"agentId",
+			"version",
+			"sha256",
 			"gaControl",
 			"network",
 			"rl"
