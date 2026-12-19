@@ -1,14 +1,21 @@
 import { createHash } from "node:crypto";
 import type { AgentExperienceHandler } from "../neural-network/agent-experience-handler";
+import { encoderLayout } from "../neural-network/encoder-policy";
 import type { LamarckGenome } from "./genome";
 import type { DeepReadonly } from "./shared-types";
 
 type Genome = DeepReadonly<LamarckGenome>;
 
-/** Parameters of the output layer, the last block of the flat weights: one head. */
+/** Parameters of the head, the last block of the flat weights: the output layer, or with encoder genes the whole head network (the encoders are the trunk). */
 function headLength(genome: Genome): number {
 	const { hiddenLayers, outputDim } = genome.network;
-	return (hiddenLayers[hiddenLayers.length - 1].neurons + 1) * outputDim;
+	const sizes = encoderLayout(genome)?.head.neuronsByLayer ?? [
+		hiddenLayers[hiddenLayers.length - 1].neurons,
+		outputDim,
+	];
+	return sizes
+		.slice(1)
+		.reduce((total, size, at) => total + (sizes[at] + 1) * size, 0);
 }
 
 /** The genome ready to train on `symbol`: its own head when it has one, else the trunk's current one. */

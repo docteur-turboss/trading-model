@@ -77,8 +77,8 @@ export class HttpStatusError extends Error {
 /** Resolved by a worker when the source answered 304: nothing changed since the last 200. */
 export const NOT_MODIFIED = Symbol("not_modified");
 
-/** Fetches one request with its source's protocol; rejects on a transport or HTTP error, or with `InvalidPayloadError`. */
-export interface ProtocolWorker {
+/** Fetches one request of a source; rejects on a transport or HTTP error, or with `InvalidPayloadError`. */
+export interface SourceWorker {
 	(
 		request: SourceRequest,
 		auth: Source["accessPolicy"]["auth"],

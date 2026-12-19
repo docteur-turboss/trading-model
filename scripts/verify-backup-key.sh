@@ -76,17 +76,17 @@ fi
 # shellcheck disable=SC2034 # read by backup-lib.sh functions
 BACKUP_DIR="$DIR"
 
-# The run: --timestamp, or else the newest run of DIR, a checkpoints-only one
+# The run: --timestamp, or else the newest run of DIR, a half-hourly one
 # only when nothing else is asked.
 if [ -n "$TIMESTAMP" ]; then
 	MANIFEST="$(manifest_of "$TIMESTAMP")"
 elif $OFFSITE; then
-	# fetch-offsite.sh only adds newer checkpoints runs to the run it selected.
+	# fetch-offsite.sh only adds newer checkpoints/risk runs to the run it selected.
 	MANIFEST="$(manifests_newest_first | tail -1)"
 else
 	KEYS=()
-	for part in "${PARTS[@]}"; do [ "$part" = checkpoints ] || KEYS+=("$part"); done
-	[ "${#KEYS[@]}" -gt 0 ] || KEYS=(checkpoints)
+	for part in "${PARTS[@]}"; do [[ "$part" == @(checkpoints|risk) ]] || KEYS+=("$part"); done
+	[ "${#KEYS[@]}" -gt 0 ] || KEYS=("${PARTS[@]}")
 	MANIFEST="$(newest_manifest_holding "${KEYS[@]}")"
 fi
 if [ -z "$MANIFEST" ]; then

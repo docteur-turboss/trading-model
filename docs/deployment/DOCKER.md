@@ -16,7 +16,7 @@ Every TypeScript service is built by the root [`Dockerfile`](../../Dockerfile) (
 
 ## Edge proxy
 
-`edge-proxy` is the external entry point ([ADR-0018](../adr/0018-temporary-frontend-removal.md)): the official nginx image with `deploy/helm/trading-model/files/edge-proxy/default.conf` mounted, run as uid 101 on a read-only filesystem. It answers `/ping` and `/health/ready` itself and forwards `/v<major>/*` (`/v1`, `/v2`) to `https://api-gateway:3000` with its own SVID (volume `svid-edge`), read on each handshake so a renewal needs no reload.
+`edge-proxy` is the external entry point ([ADR-0018](../adr/0018-temporary-frontend-removal.md)): the official nginx image (digest-pinned) with `deploy/helm/trading-model/files/edge-proxy/default.conf` mounted (shared with K8s, ConfigMap of the chart), run as uid 101 on a read-only filesystem. It answers `/ping` and `/health/ready` itself and forwards `/v<major>/*` (`/v1`, `/v2`) to `https://api-gateway:3000` with its own SVID (volume `svid-edge`), read on each handshake so a renewal needs no reload.
 
 ```bash
 curl -s http://localhost:8449/v1/trader-trainer/training-status -H "x-api-key: <secret of a GATEWAY_AUTH_TOKENS entry>"
@@ -26,7 +26,7 @@ curl -s http://localhost:8449/v1/trader-trainer/training-status -H "x-api-key: <
 
 ## Images and registry
 
-The release workflow publishes the service and tool images as `<registry>/<image>`, where `<registry>` is the repository variable `IMAGE_REGISTRY` (default `ghcr.io/<owner>`), tagged `X.Y.Z` and `latest` when it is the highest stable tag ([release.md](../contributing/release.md)). `docker-compose.yml` defaults to `ghcr.io/docteur-turboss` (this repository's releases); from a fork, set `IMAGE_REGISTRY` in `.env`. To build from sources instead, use `-f docker-compose.yml -f docker-compose.build.yml`.
+Published tags and registry: [release.md](../contributing/release.md#2-workflow-release). `docker-compose.yml` defaults to `ghcr.io/docteur-turboss` (this repository's releases); from a fork, set `IMAGE_REGISTRY` in `.env`. To build from sources instead, use `-f docker-compose.yml -f docker-compose.build.yml`.
 
 ---
 

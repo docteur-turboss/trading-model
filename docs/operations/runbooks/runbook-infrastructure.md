@@ -145,7 +145,7 @@ old logs. Then grow the disk if the usage is real.
 
 `mysql_global_variables_require_secure_transport == 0` for 15 minutes: someone
 set it OFF by hand or `mysql.cnf` was not applied. Redeploy with `deploy.yml`:
-`db-migrate-user` sets `ON` on every member again.
+`db-migrate-user` sets `ON` again.
 
 ## RedisDown
 
@@ -170,15 +170,18 @@ Otherwise raise the `redis` container memory limit and `--maxmemory` (75 % of it
 
 ## EventLoopLagHigh
 
-A blocked loop delays heartbeats (15 s) and deliveries (10 s timeout). Find the
+A blocked loop delays bus deliveries (90 s timeout). Find the
 service in the alert's `job` label, then its CPU throttling, GC and logs.
 
 ```bash
 kubectl -n $NS top pod -l app.kubernetes.io/component=<job>
 ```
 
-Causes: CPU limit, JSON parsing, GC, memory pressure. Trainer: see
-[runbook-trainer](runbook-trainer.md#eventlooplaghigh-trainer).
+Causes: CPU limit, JSON parsing, GC, memory pressure.
+
+Trainer: the DQN step is another cause (the GA runs in a worker thread and does not
+block the loop). Above 10 s, `ServiceDown` and `BusDeadLetters` follow. Raise the CPU
+limit, lower `TRAINER_POPULATION_SIZE`. Peak lag: `kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- 'http://localhost:9090/api/v1/query?query=max_over_time(nodejs_eventloop_lag_max_seconds{job="trader-trainer"}[1h])'`.
 
 ## DbIndexBuildFailed
 
@@ -190,8 +193,8 @@ kubectl -n $NS logs job/db-index-build
 ```
 
 The build is idempotent: fix the cause (error 1205 lock wait, disk), delete the
-failed Job and rerun `bun scripts/migrate.mjs index-build` through
-`deploy/k8s/jobs/index-build-job.yaml`.
+failed Job and rerun `bun scripts/migrate.mjs index-build` with
+`deploy/k8s/scripts/release.sh index-build $NS <db-migrate image@digest>`.
 
 ## StatefulSetStuckOnOldRevision
 

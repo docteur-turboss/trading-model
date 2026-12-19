@@ -819,6 +819,8 @@ tests:
         values: '0+600x200'
       - series: 'backup_last_success_timestamp{job="backup-metrics",component="checkpoints"}'
         values: '0+600x200'
+      - series: 'backup_last_success_timestamp{job="backup-metrics",component="risk",run="incremental"}'
+        values: '0+600x200'
 
       # Only the incremental job has ever reported: its series must not hide that
       # the daily job never did.

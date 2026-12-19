@@ -26,16 +26,12 @@ All access to platform resources is authenticated, authorised and audited: **zer
 | Layer | Mechanism | Implementation |
 |---|---|---|
 | **Service-level ACL** | `mtls-authorization.ts` — maps caller SPIFFE ID → permitted targets | `@trading-model/runtime-http/mtls-authorization.ts` |
-| **Rate limiting** | Rate limits on external calls | `express-rate-limit`, api-gateway only |
+| **Rate limiting** | Rate limits on external calls | `limit_req` / `limit_conn` at edge-proxy, `express-rate-limit` in api-gateway |
 | **Network policy** | K8s NetworkPolicies / Docker Compose network isolation | `deploy/` manifests, `docker-compose.yml` networks |
 
 ## 3. Service Identity Management
 
-### 3.1 SPIFFE-Based Identities
-
-Every service instance is provisioned with an X.509 SVID issued by cert-manager through its CSI driver from the pod spec, which only the deploy identities write. The SVID Subject Alternative Name (SAN) carries the SPIFFE ID `spiffe://trading-model.local/ns/<namespace>/sa/<service>`.
-
-**Enforcement:** `@trading-model/runtime-http/mtls-auth.ts` extracts the client identity from the SVID's verified SPIFFE ID SAN. Requests without a valid SVID are rejected at the TLS handshake level (all environments).
+SVID issuance, SAN and files: [Security Standards](../security/practices.md#mtls-mutual-tls).
 
 ## 4. ACL Definition
 

@@ -1,4 +1,280 @@
 {
+	"GET /positions/:symbol": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"symbol": {
+				"type": "string"
+			},
+			"quantity": {
+				"type": "number",
+				"minimum": -1e-12
+			},
+			"openBuy": {
+				"type": "number"
+			},
+			"openSell": {
+				"type": "number"
+			}
+		},
+		"required": [
+			"symbol",
+			"quantity",
+			"openBuy",
+			"openSell"
+		]
+	},
+	"GET /v2/candles/latest": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"rows": {
+				"type": "array",
+				"items": {
+					"type": "object",
+					"properties": {
+						"symbol": {
+							"type": "string"
+						},
+						"close": {
+							"type": "number",
+							"exclusiveMinimum": 0
+						},
+						"closeTimestamp": {
+							"type": "string",
+							"format": "date-time",
+							"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+						}
+					},
+					"required": [
+						"symbol",
+						"close",
+						"closeTimestamp"
+					]
+				}
+			}
+		},
+		"required": [
+			"rows"
+		]
+	},
+	"GET /v2/candles/symbols/:symbol": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"rows": {
+				"type": "array",
+				"items": {
+					"type": "object",
+					"properties": {
+						"symbol": {
+							"type": "string"
+						},
+						"market": {
+							"type": "string"
+						},
+						"source": {
+							"type": "string"
+						},
+						"interval": {
+							"type": "string"
+						},
+						"open": {
+							"type": "number"
+						},
+						"high": {
+							"type": "number"
+						},
+						"low": {
+							"type": "number"
+						},
+						"close": {
+							"type": "number"
+						},
+						"volume": {
+							"type": "number"
+						},
+						"trades": {
+							"type": "integer",
+							"minimum": -9007199254740991,
+							"maximum": 9007199254740991
+						},
+						"timestamp": {
+							"type": "string",
+							"format": "date-time",
+							"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+						},
+						"closeTimestamp": {
+							"type": "string",
+							"format": "date-time",
+							"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+						}
+					},
+					"required": [
+						"symbol",
+						"market",
+						"source",
+						"interval",
+						"open",
+						"high",
+						"low",
+						"close",
+						"volume",
+						"timestamp",
+						"closeTimestamp"
+					]
+				}
+			},
+			"nextCursor": {
+				"type": [
+					"string",
+					"null"
+				]
+			},
+			"truncated": {
+				"type": "boolean"
+			}
+		},
+		"required": [
+			"rows",
+			"nextCursor",
+			"truncated"
+		]
+	},
+	"GET /v2/order-books/symbols/:symbol": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"rows": {
+				"type": "array",
+				"items": {
+					"type": "object",
+					"properties": {
+						"symbol": {
+							"type": "string"
+						},
+						"market": {
+							"type": "string"
+						},
+						"source": {
+							"type": "string"
+						},
+						"timestamp": {
+							"type": "string",
+							"format": "date-time",
+							"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+						},
+						"bids": {
+							"type": "array",
+							"items": {
+								"type": "array",
+								"prefixItems": [
+									{
+										"type": "number"
+									},
+									{
+										"type": "number"
+									}
+								],
+								"items": false,
+								"minItems": 2,
+								"maxItems": 2
+							}
+						},
+						"asks": {
+							"type": "array",
+							"items": {
+								"type": "array",
+								"prefixItems": [
+									{
+										"type": "number"
+									},
+									{
+										"type": "number"
+									}
+								],
+								"items": false,
+								"minItems": 2,
+								"maxItems": 2
+							}
+						}
+					},
+					"required": [
+						"symbol",
+						"market",
+						"source",
+						"timestamp",
+						"bids",
+						"asks"
+					]
+				}
+			},
+			"truncated": {
+				"type": "boolean"
+			}
+		},
+		"required": [
+			"rows",
+			"truncated"
+		]
+	},
+	"GET /v2/trade-bars/symbols/:symbol": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"rows": {
+				"type": "array",
+				"items": {
+					"type": "object",
+					"properties": {
+						"symbol": {
+							"type": "string"
+						},
+						"market": {
+							"type": "string"
+						},
+						"source": {
+							"type": "string"
+						},
+						"timestamp": {
+							"type": "string",
+							"format": "date-time",
+							"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+						},
+						"tradeCount": {
+							"type": "number"
+						},
+						"volume": {
+							"type": "number"
+						},
+						"buyVolume": {
+							"type": "number"
+						},
+						"maxTradeQuantity": {
+							"type": "number"
+						}
+					},
+					"required": [
+						"symbol",
+						"market",
+						"source",
+						"timestamp",
+						"tradeCount",
+						"volume",
+						"buyVolume",
+						"maxTradeQuantity"
+					]
+				}
+			},
+			"truncated": {
+				"type": "boolean"
+			}
+		},
+		"required": [
+			"rows",
+			"truncated"
+		]
+	},
 	"decision.promotion.loaded": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",
@@ -509,6 +785,8 @@
 			"maxDrawdown",
 			"evaluatedOn",
 			"agentId",
+			"version",
+			"sha256",
 			"gaControl",
 			"network",
 			"rl"

@@ -13,11 +13,11 @@ import {
 	type ExperiencePoolPort,
 	type PrioritizedExperiencePoolPort,
 } from "./experience-pool";
-import type { NeuralNetwork } from "./neural-network";
+import type { QNetwork } from "./neural-network";
 import { computeReplayTarget } from "./q-value-computer";
 
 function _trainReplayed(
-	nn: NeuralNetwork,
+	nn: QNetwork,
 	exp: Experience,
 	discount: number,
 	weight: number,
@@ -72,7 +72,7 @@ export class AgentExperienceHandler {
 	 * full batch. Returns the number of transitions trained on.
 	 */
 	replay(
-		nn: NeuralNetwork,
+		nn: QNetwork,
 		batchSize: number,
 		discount: number,
 		wearHead?: (symbol: string) => void

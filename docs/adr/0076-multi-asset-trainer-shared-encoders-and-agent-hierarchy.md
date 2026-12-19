@@ -7,6 +7,8 @@
 
 **Decision (owner, issue #1306, 2026-11-20):** accepted with the recommended answers. **Q1**: mean pooling first; attention is written only if the step 4 ablation shows pooling is the limit (step 6 stays conditional). **Q2**: the scraper registry entry (`signal-registry.json`, its `sector` and `assetType` fields; `assetType` replaces `assetClass`, owner decision on #3171) is the authoritative source of an asset's sector and class; no separate table. **Q3**: the allocator learns the limits as inputs in training, and production clips to them; the risk context of ADR-0064 still enforces them. **Q4**: the first target is 100 assets: hierarchy by sector, attention optional inside groups. Accepting this ADR added no code by itself (ADR-0029); #1306 is split into one issue per step of section 9 once its other resumption conditions (#1298, #1300) are met.
 
+**Amended 2026-12-17** (owner decision, #4330): step 6 (attention in the manager) is removed. No service ever produced `pooling: "attention"` and no stored manifest carried it; the code and the manifest value are gone. Sections 2 and 8 keep the comparison that led to mean pooling.
+
 ## Context
 
 The trainer evolves one independent network per symbol: a GA population and a DQN per symbol, `NETWORK_INPUT_LAYOUT.dim` = 33 inputs (32 features + agent exposure), hidden layers 64 and 32, 3 outputs (4 355 weights in a plain dense net), one decision per bar. `TrainingSession` runs one symbol at a time (`trader-trainer` is a singleton, ADR-0044). Three limits follow:
@@ -85,7 +87,7 @@ Implementation of #1301 (owner decision, option 1): with `FEATURE_EVENT_DRIVEN_D
 
 ### 6. Feasibility in this repository
 
-The network is hand-written TypeScript (`packages/model-runtime/src/neural-network`, backpropagation in `services/trader-trainer/src/domain/neural-network`, 1 499 lines in total): dense layers, no attention, no convolution, CPU, `Float32Array`.
+The network is hand-written TypeScript (`packages/model-runtime/src/neural-network`, backpropagation included): dense layers, no attention, no convolution, CPU, `Float32Array`.
 
 | Option | Cost to write | Cost to run | Risk |
 | --- | --- | --- | --- |
@@ -131,11 +133,10 @@ Each step sits behind a flag (ADR-0039), has its measure on the test segment (AD
 | --- | --- | --- | --- | --- |
 | 0 (open) | signal window #1297, signal inputs #1298, mask gene #1299, daily bars #1300, event trigger #1301 | one flag each | manifest `features.fields` (existing field) | each already defined in its issue |
 | 1 (cheapest proof) | shared trunk trained on N symbols, per-asset head, existing dense code | `FEATURE_SHARED_TRUNK` | manifest optional `components` | on 10 symbols: median test-segment fitness within 5 % of the per-symbol models, session time at most one third of 10 sessions (about 6 to 11 min against 17 to 33 min) |
-| 2 | one encoder per data type, evolved apart (reopened 2026-12-13) | `FEATURE_SHARED_ENCODERS` | manifest `role`, event `role`; group ids as symbol in the model routes | step 1 fitness kept at equal or lower cost; mask (step 0) removes a group without loss. Built (#4304): genome encoder genes, `encoder-genes.spec.ts`; encoder weights, token head and the measure follow (#4184 B to D) |
+| 2 | one encoder per data type, evolved apart (reopened 2026-12-13) | `FEATURE_SHARED_ENCODERS` | manifest `role`, event `role`; group ids as symbol in the model routes | step 1 fitness kept at equal or lower cost; mask (step 0) removes a group without loss. Built (#4304): genome encoder genes, `encoder-genes.spec.ts`; encoder weights trained (#4411); published as `encoder.<group>` components of the asset model under the flag (#4412, `encoder-policy.spec.ts`); the measure follows (#4303) |
 | 3 | per-asset action space plus topology genes (depth and layer width of the per-symbol network; owner decision 2026-11-26: no shared trunk, so no encoder vector size; cancelled 2026-12-13, see step 2) | `FEATURE_TOPOLOGY_GENES` | genome inside the manifest (free-form record) | genomes with different topologies cross without error (homologous crossover spec); fitness not below step 2 |
 | 4 | sector manager with mean pooling, then ablate attention | `FEATURE_SECTOR_MANAGER` | `role: sector`, evaluator replays a sector | sector portfolio beats the equal-weight mix of its analysts on the test segment (Sharpe and drawdown, ADR-0030 criteria) |
 | 5 | allocator and portfolio replay | `FEATURE_ALLOCATOR` | evaluator multi-asset replay, ADR-0064 intent input | portfolio beats equal-weight across classes at the same drawdown cap; no limit breach in replay |
-| 6 (conditional) | attention in the manager | `FEATURE_ATTENTION` | none new | only if the step 4 ablation shows pooling is the limit: fitness gain over pooling larger than seed spread |
 
 **Amended 2026-12-13** (owner decision, #4179): step 2 (#1898, dropped after step 1 failed its criterion) is reopened as #4184, whatever the step 1 result. The encoder vector size is a gene again, which cancels the 2026-11-26 note of step 3.
 

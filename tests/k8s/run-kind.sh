@@ -551,13 +551,12 @@ upgrade() {
 	journal_before="$(journal_len)" || return 1
 	log "upgrade N-1 → N, availability probed through edge-proxy"
 	verify_collection_gap "upgrade N-1 → N" release_under_probe "upgrade to N" release "$WORK/digests-current" || fail "the upgrade to release N failed, dropped requests, or stopped the market data 120 s or more" || return
-	# One pod each (Recreate, no Lease); the collector and Leases of N-1 are gone (release.sh app).
+	# One pod each (Recreate, no Lease).
 	local one
 	for one in financial-scraper trader-trainer; do
 		wait_for 120 "[ \"\$(\$KN get pods -l app.kubernetes.io/component=$one -o name | wc -l)\" -eq 1 ]" || fail "not one $one pod after the upgrade: $($KN get pods -l app.kubernetes.io/component=$one -o name | tr '\n' ' ')" || return
 	done
-	[ -z "$($KN get deployment/financial-scraper-collector lease/financial-scraper-collector lease/trader-trainer --ignore-not-found -o name)" ] || fail "the collector or a Lease of N-1 is still there" || return
-	log "  one financial-scraper pod, one trader-trainer pod, no collector Deployment nor Lease"
+	log "  one financial-scraper pod, one trader-trainer pod"
 	[ "$($KN get pod redis-0 -o jsonpath='{.metadata.labels.controller-revision-hash}')" = \
 		"$($KN get statefulset redis -o jsonpath='{.status.updateRevision}')" ] &&
 		journal_after="$(journal_len)" && [ "$journal_after" -ge "$journal_before" ] &&
@@ -565,8 +564,7 @@ upgrade() {
 			log "redis-0 not on the template of N, journal entries lost (${journal_after:-?} after $journal_before) or risk-execution outbox not drained"
 			return 1
 		}
-	[ -z "$($KN get statefulset redis-sentinel --ignore-not-found -o name)" ] || fail "the sentinels of N-1 are still there" || return
-	log "  redis-0 on the template of N, sentinels gone, journal $journal_before entries before, $journal_after after, risk-execution outbox empty"
+	log "  redis-0 on the template of N, journal $journal_before entries before, $journal_after after, risk-execution outbox empty"
 	# Issue #2057 (ADR-0088): the db-index-build Job reaches MySQL (NetworkPolicy) and builds the indexes; deploy does not wait for it.
 	log "db-index-build: idx_*_symbol_ts built, idx_*_symbol dropped"
 	wait_for 600 '[ "$(symbol_ts_indexes)" = "2 0" ]' || {
@@ -1182,6 +1180,7 @@ verify_backup() {
 		}
 	done
 	inspector "grep -qx 'backup_last_status{component=\"checkpoints\",run=\"incremental\"} 1' /backups/metrics/backup-incremental.prom"
+	inspector "grep -qx 'backup_last_status{component=\"risk\",run=\"incremental\"} 1' /backups/metrics/backup-incremental.prom"
 	inspector "grep -qx 'backup_last_status{component=\"offsite\",run=\"incremental\"} 1' /backups/metrics/backup-incremental.prom"
 	log "  archives encrypted and off-site"
 	# From here on, the backup-data volume counts as lost with the cluster.
@@ -1209,11 +1208,12 @@ verify_backup() {
 	fetch_seconds=$((SECONDS - started))
 	drill_record fetch_offsite "$fetch_seconds"
 	# The daily run: 3 dumps + 1 PITR starting point + the run manifest, plus the
-	# checkpoints run of db-backup-incremental and its manifest, which
-	# restore-k8s.sh selects and verifies with; then the archives replayed.
+	# checkpoints and risk dumps of the db-backup-incremental run and its
+	# manifest (the same staged risk dump, kill switch engaged; taken after
+	# the --until instant below, so restore-k8s.sh takes the daily run's).
 	fetched="$(runner "find /restore -type f \( -name 'financial_scraper_*.sql.gz.age' -o -name 'checkpoints_*.age' -o -name 'risk_*.age' -o -name '*.pitr.age' -o -name 'manifest_*.json.age' \) | wc -l")"
-	[ "$fetched" -eq 7 ] || {
-		log "fetch-offsite.sh fetched $fetched file(s) of the run instead of 7 (3 dumps, 1 PITR starting point, run manifest, 1 newer checkpoints run)"
+	[ "$fetched" -eq 8 ] || {
+		log "fetch-offsite.sh fetched $fetched file(s) of the run instead of 8 (3 dumps, 1 PITR starting point, run manifest, 1 newer checkpoints/risk run)"
 		return 1
 	}
 	for dir in mysql/binlog; do

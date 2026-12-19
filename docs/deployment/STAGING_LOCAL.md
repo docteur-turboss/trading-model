@@ -155,13 +155,6 @@ must print `kubectl -n "$NS" get sts <x> -o jsonpath='{.status.updateRevision}'`
 If the restarted pod never turns ready, fix the template and delete the pod
 (`OrderedReady`).
 
-## Recreate pause (risk-execution, financial-scraper, trader-trainer)
-
-They run one pod with `strategy: Recreate` (ADR-0064, ADR-0044), so their API and
-bus consumption pause during a rollout. `release.sh app` pulls the images first
-(DaemonSet `image-prepull`): the node pulls one image at a time, which held them
-down 3 min (issue #4261).
-
 ## Between deploys
 
 The cluster may be stopped between two deploys. Nothing runs and no alert fires
@@ -208,7 +201,5 @@ start it before a deploy: `deploy.yml` fails otherwise.
   `deploy/k8s/overlays/staging-local/secrets.enc.yaml` too (`sops edit`,
   [secrets.md](secrets.md)); never draw new values for existing keys: they
   would no longer match the initialized databases.
-- The first deploy of v3.7.0 (SPIRE to `spiffe-ca`) drops a few requests for a
-  few seconds ([DEPLOY.md](DEPLOY.md)).
 - Teardown (why: [AGENTS.md](../../AGENTS.md)): `kind delete cluster --name trading-staging` and
   `docker compose -p trading-staging -f deploy/staging-local/docker-compose.yml down` (`-v` drops MinIO's data).

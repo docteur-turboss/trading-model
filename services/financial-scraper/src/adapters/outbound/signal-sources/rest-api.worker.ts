@@ -3,7 +3,7 @@ import {
 	HttpStatusError,
 	InvalidPayloadError,
 	NOT_MODIFIED,
-	type ProtocolWorker,
+	type SourceWorker,
 } from "../../../domain/ports/signal-source.port";
 
 const TIMEOUT_MS = 30_000;
@@ -97,7 +97,7 @@ function remember(
 }
 
 /**
- * `rest_api` protocol: GET of the request URL, JSON body (or CSV / text, as
+ * GET of the request URL, JSON body (or CSV / text, as
  * the source declares), 5 MB at most, JSON included. Rejects on a network
  * error, after 3 attempts of 30 s each (only a timeout is retried, at once: the
  * ECB API is slow when it publishes), or on a non-2xx status; no other retry
@@ -114,10 +114,10 @@ function remember(
 export function createRestApiWorker(
 	userAgent: string,
 	maxValidators: number
-): ProtocolWorker {
+): SourceWorker {
 	const validators = new Map<string, Record<string, string>>();
 	const pending = new Map<string, Record<string, string>>();
-	const worker: ProtocolWorker = async (request, auth, body, signal) => {
+	const worker: SourceWorker = async (request, auth, body, signal) => {
 		const url = new URL(request.url);
 		const format = body?.format ?? "json";
 		const headers: Record<string, string> = {

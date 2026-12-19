@@ -39,13 +39,8 @@ export class RiskOutbox {
 	 * file cannot be read: starting on an empty queue would overwrite it.
 	 */
 	async init(): Promise<void> {
-		// A file of the previous version has no messageId.
-		this._pending = ((await this._deps.store.load()) ?? []).map((entry) => ({
-			messageId: MessageId.of(randomUUID()),
-			...entry,
-		}));
+		this._pending = (await this._deps.store.load()) ?? [];
 		this._deps.setPending(this._pending.length);
-		void this._save();
 		await this.replay();
 	}
 

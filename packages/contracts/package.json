@@ -11,6 +11,7 @@
     "./errors": "./dist/errors.js",
     "./event-map": "./dist/event-map.js",
     "./event-routes": "./dist/event-routes.js",
+    "./http-reads": "./dist/http-reads.js",
     "./http-headers": "./dist/http-headers.js",
     "./http-status": "./dist/http-status.js",
     "./logger-registry": "./dist/logger-registry.js",

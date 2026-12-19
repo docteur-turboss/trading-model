@@ -2,7 +2,6 @@ import type { ObjectiveVector } from "./domination";
 import { buildDominationMatrix } from "./domination";
 
 export interface PopulationMeta {
-	objectives: ObjectiveVector[];
 	paretoRank: number[];
 	crowdingDist: number[];
 }
@@ -76,5 +75,5 @@ export function buildPopulationMeta(
 			assignCrowding(front, objectives, crowdingDist);
 		}
 	}
-	return { objectives, paretoRank, crowdingDist };
+	return { paretoRank, crowdingDist };
 }

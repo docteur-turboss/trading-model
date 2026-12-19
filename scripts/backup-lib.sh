@@ -205,10 +205,6 @@ adopt_dump() {
   local key="$1" max_age="$2" rel staged epoch sum
   rel=$(volume_file "$1")
   local file="${BACKUP_DIR}/${rel}"
-  if $DRY_RUN; then
-    warn "[DRY-RUN] Would adopt the staged ${key} dump"
-    return
-  fi
   staged=$(echo "${BACKUP_DIR}/staging/${key}_"*)
   IFS='_.' read -r epoch sum _ <<<"${staged##*/"${key}"_}"
   mkdir -p "$(dirname "$file")"
@@ -356,7 +352,7 @@ newest_run() {
 		for key in "$@"; do
 			read_manifest_entry "$key" "$manifest" || return 1
 			if [ -z "$MANIFEST_ENTRY" ]; then
-				log "run ${stamp} skipped: ${key} is not in its manifest (checkpoints-only run, or that dump failed)"
+				log "run ${stamp} skipped: ${key} is not in its manifest (checkpoints/risk-only run, or that dump failed)"
 				complete=false
 				break
 			fi

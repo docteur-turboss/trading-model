@@ -99,43 +99,34 @@ write_dump risk "$BACKUP_DIR/risk/risk_${TIMESTAMP}.tar.gz.age" printf 'risk 2' 
 write_dump mysql "$BACKUP_DIR/mysql/financial_scraper_${TIMESTAMP}.sql.gz.age" dump_cut 2>/dev/null || true
 write_manifest 2>/dev/null
 (printf 'DROP TABLE IF EXISTS t;\nCREATE TABLE t' | gzip | seal) >"$BACKUP_DIR/mysql/financial_scraper_2026-11-02_020000.sql.gz.age"
-# Issue #330: MySQL and risk come from the same run, the last one that holds
-# both (11-01), not risk of 11-02 next to MySQL of 11-01.
+# Issue #330: the stores come from the same run; the volume states (checkpoints,
+# risk) take their own newest one (#4402).
 script=restore-k8s.sh
-out="$(restore_dry "$script" --components mysql,risk || true)"
-same_run() {
-	out_lines 'Restoring run 2026-11-01_020000' \
-		'Restoring mysql from: .*financial_scraper_2026-11-01_020000' \
-		'Restoring risk from: .*risk_2026-11-01_020000' &&
-		! out_lines '2026-11-02_020000.tar.gz.age|financial_scraper_2026-11-02'
-}
-check "$script: MySQL and risk both from the last complete run (11-01), 11-02 skipped" same_run
-# One component alone still takes the newest run that has it.
-out="$(restore_dry "$script" --components risk || true)"
-check "$script: risk alone from its newest run (11-02)" out_lines 'Restoring risk from: .*risk_2026-11-02_020000'
-# No run holds every component: refused, nothing touched.
-if out="$(restore_dry "$script" --components mysql,risk,checkpoints)"; then
+# No run holds both MySQL dumps: refused, nothing touched.
+if out="$(restore_dry "$script" --components mysql,mysql-core)"; then
 	failed "$script accepted components no single run holds"
 else
 	check "$script exits 1 when no run holds every component" out_lines 'no single run holds every requested component'
 fi
-# Explicit opt-in: the old per-component rule, one warning per component.
-out="$(restore_dry "$script" --allow-mixed-runs --components mysql,risk || true)"
-check "$script --allow-mixed-runs: per-component runs, one warning each" out_lines \
-	'Restoring mysql from: .*financial_scraper_2026-11-01_020000' \
-	'Restoring risk from: .*risk_2026-11-02_020000' \
-	'mysql: taken from run 2026-11-01_020000 on its own' \
-	'risk: taken from run 2026-11-02_020000 on its own'
 
-# A run of db-backup-incremental holds checkpoints only (#4164).
-new_run 2026-11-02_031500
+# Runs of db-backup-incremental hold checkpoints and risk only (#4164, #4402).
 mkdir -p "$BACKUP_DIR/checkpoints"
-write_dump checkpoints "$BACKUP_DIR/checkpoints/checkpoints_${TIMESTAMP}.tar.gz.age" printf 'ckpt' 2>/dev/null
-write_manifest 2>/dev/null
-out="$(restore_dry "$script" --components mysql,checkpoints || true)"
-check "$script: checkpoints from their newest run, MySQL from the common one" out_lines \
+for ts in 2026-11-02_031500 2026-11-02_034500; do
+	new_run "$ts"
+	write_dump checkpoints "$BACKUP_DIR/checkpoints/checkpoints_${ts}.tar.gz.age" printf 'ckpt' 2>/dev/null
+	write_dump risk "$BACKUP_DIR/risk/risk_${ts}.tar.gz.age" printf 'risk' 2>/dev/null
+	write_manifest 2>/dev/null
+done
+out="$(restore_dry "$script" --components mysql,checkpoints,risk || true)"
+check "$script: checkpoints and risk from their newest run, MySQL from the last run holding it" out_lines \
 	'Restoring mysql from: .*financial_scraper_2026-11-01_020000' \
-	'Restoring checkpoints from: .*checkpoints_2026-11-02_031500'
+	'Restoring checkpoints from: .*checkpoints_2026-11-02_034500' \
+	'Restoring risk from: .*risk_2026-11-02_034500'
+# MySQL has no binlog coordinates here (refused), the selection still shows.
+out="$(restore_dry "$script" --components mysql,risk --until 2026-11-02T03:30:00Z || true)"
+check "$script --until: risk from the newest run before the instant" out_lines \
+	'Restoring mysql from: .*financial_scraper_2026-11-01_020000' \
+	'Restoring risk from: .*risk_2026-11-02_031500'
 
 echo "--timestamp refuses a component the run did not back up"
 if out="$(restore_dry "$script" --components mysql --timestamp 2026-11-02_020000)"; then

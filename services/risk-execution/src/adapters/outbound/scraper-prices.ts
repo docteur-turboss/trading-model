@@ -1,3 +1,4 @@
+import { CandlesLatest } from "@trading-model/contracts/http-reads";
 import {
 	CandleInterval,
 	SourceType,
@@ -9,7 +10,6 @@ import {
 	HttpClient,
 	serviceUrl,
 } from "@trading-model/runtime-http/http-client";
-import { z } from "zod";
 import { HARD_CEILINGS } from "../../domain/limits";
 import type { MarketPrice, PricePort } from "../../domain/ports";
 
@@ -23,16 +23,6 @@ const PRICE_RETRY_COUNT = 1;
 
 /** The source the models train on (the manifest carries none; Binance is the only candle source). */
 const MODEL_SOURCE = SourceType.Binance;
-
-const Page = z.object({
-	rows: z.array(
-		z.object({
-			symbol: z.string(),
-			close: z.number().positive(),
-			closeTimestamp: z.iso.datetime(),
-		})
-	),
-});
 
 /**
  * Last closed candle of each symbol from financial-scraper
@@ -76,7 +66,7 @@ export class ScraperPrices implements PricePort {
 				`/v2/candles/latest?symbols=${encodeURIComponent(symbols.join(","))}&source=${MODEL_SOURCE}${interval ? `&interval=${interval}` : ""}`
 			),
 			options,
-			Page
+			CandlesLatest
 		);
 		for (const { symbol, close, closeTimestamp } of page?.rows ?? []) {
 			const at = Date.parse(closeTimestamp);

@@ -1,9 +1,5 @@
 import { EpisodeScores } from "@trading-model/model-runtime/episode-scores";
-import {
-	DurationMs,
-	PositiveInt,
-	Ratio,
-} from "@trading-model/primitives/primitives";
+import { Ratio } from "@trading-model/primitives/primitives";
 import type { EvaluationPnl } from "./evaluation-phase";
 import type { GenomeFitnessMeta, LamarckGenome } from "./genome";
 import { FitnessType } from "./genome-control";
@@ -56,7 +52,6 @@ interface ComputeAllResultsContext extends EvaluationPnl {
 	barsPerYear?: number;
 	/** An evaluation threw: the genome gets {@link FAILED_FITNESS}. */
 	failed: boolean;
-	t0: number;
 }
 
 export function computeAllResults(ctx: ComputeAllResultsContext): {
@@ -64,7 +59,7 @@ export function computeAllResults(ctx: ComputeAllResultsContext): {
 	meta: GenomeFitnessMeta;
 	objectives: { avgPnl: number; sharpe: number; negFlops: number };
 } {
-	const { currentGenome, failed, t0 } = ctx;
+	const { currentGenome, failed } = ctx;
 	const complexity = estimateComplexity(currentGenome);
 	const adjFitness = failed
 		? FAILED_FITNESS
@@ -79,10 +74,7 @@ export function computeAllResults(ctx: ComputeAllResultsContext): {
 	return {
 		updatedGenome: currentGenome,
 		meta: {
-			episodesRun: PositiveInt.of(Math.max(1, scores.length)),
-			computeMs: DurationMs.of(Date.now() - t0),
 			efficiencyScore: Ratio.of(Number.isFinite(adjFitness) ? adjFitness : 0),
-			variance: scores.variance(),
 			rawScores: scores,
 			pnlCurve: curve,
 			...(ctx.trades === undefined ? {} : { trades: ctx.trades }),

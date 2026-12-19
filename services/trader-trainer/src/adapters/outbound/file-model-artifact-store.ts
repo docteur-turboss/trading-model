@@ -179,9 +179,7 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 	private async _cited(symbol: string): Promise<Set<string>> {
 		const cited = new Set<string>();
 		const dirs = await readdir(this._options.root, { withFileTypes: true });
-		for (const dir of dirs.filter(
-			(entry) => entry.isDirectory() && entry.name.startsWith("sector.")
-		)) {
+		for (const dir of dirs.filter((entry) => entry.isDirectory())) {
 			const versions = await this._versions(join(this._options.root, dir.name));
 			const manifests = await Promise.all(
 				versions.map((version) => this.manifest(dir.name, version))
@@ -199,7 +197,7 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 
 	/**
 	 * Keeps the newest versions, and removes what a crash mid-write left. A
-	 * version of an analyst a stored sector manager names in its `components`, and a promoted version, are kept (ADR-0022).
+	 * version of an analyst or encoder a stored model names in its `components`, and a promoted version, are kept (ADR-0022).
 	 */
 	private async _prune(symbolDir: string): Promise<void> {
 		const symbol = basename(symbolDir);
@@ -207,7 +205,7 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 			this._options.retention
 		);
 		const cited =
-			old.length && symbol.startsWith("analyst.")
+			old.length && /^(analyst|encoder)\./.test(symbol)
 				? await this._cited(symbol)
 				: new Set<string>();
 		const kept = (item: string) =>

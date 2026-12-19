@@ -11,11 +11,7 @@ import type {
 	PositiveInt,
 	Ratio,
 } from "@trading-model/primitives/primitives";
-import {
-	CorrelationId,
-	DurationMs,
-	Price,
-} from "@trading-model/primitives/primitives";
+import { CorrelationId, Price } from "@trading-model/primitives/primitives";
 import { runWithCorrelationId } from "@trading-model/runtime-http/correlation-id";
 import { ModelPublisher } from "../../../../src/adapters/outbound/model-publisher";
 import { NETWORK_INPUT_LAYOUT } from "../../../../src/domain/agent/agent-state";
@@ -45,10 +41,7 @@ const makeGenome = () =>
 	createDefaultGenome("g-1", 4 as PositiveInt) as DeepReadonly<LamarckGenome>;
 
 const metaOf = (scores: number[]) => ({
-	episodesRun: scores.length as PositiveInt,
-	computeMs: DurationMs.of(1000),
 	efficiencyScore: 1 as Ratio,
-	variance: 0,
 	rawScores: new EpisodeScores(scores),
 });
 

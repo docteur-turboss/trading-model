@@ -21,7 +21,7 @@ The platform's two outputs, trained models (ADR-0022) and collected signals (ADR
 
 Whatever option is chosen, the downstream context depends on the existing, versioned surface and nothing else:
 
-1. **Trigger:** subscribe to `training.model.published` through message-manager (ADR-0019, superseded by ADR-0073). The event is a notification; the consumer treats a delivery as at-least-once, `(symbol, version)` carried by the event with the weights `sha256` (published only once the artifact is stored; the deduplication id derives from `(symbol, version)`).
+1. **Trigger:** subscribe to `training.model.published` on the Redis Streams bus (ADR-0073). The event is a notification; the consumer treats a delivery as at-least-once, `(symbol, version)` carried by the event with the weights `sha256` (published only once the artifact is stored; the deduplication id derives from `(symbol, version)`).
    *Amended 2026-12-11 (#3962):* model-evaluator keeps no durable record; idempotence comes from the bus only (`messageId`, ADR-0073), so a redelivery after a restart evaluates the model again (CPU cost, counter incremented twice, gauge unchanged).
 2. **Read:** `GET /models/:symbol/:version` (manifest, public) then `GET /models/:symbol/:version/weights` (service-to-service). The consumer verifies the weights against `x-model-sha256` and the manifest. The manifest carries the topology, the feature layout and the normalization statistics: the consumer rebuilds the agent from it and never from trainer code (ADR-0022).
 3. **Caller identity:** the consumer gets its own SPIFFE identity (ADR-0011), an ACL entry on trader-trainer, and its service name added to `MODEL_DOWNLOAD_CALLERS` in the trader-trainer config of the Helm chart values and in the compose environment. These changes ship with the consumer, not before.
@@ -46,6 +46,8 @@ Whatever option is chosen, the downstream context depends on the existing, versi
 | Keep, with the reason recorded | History accumulates for the future consumer; the cost is small (requests rate-limited per source). |
 
 **Chosen: keep collecting**, because a future consumer needs point-in-time history that cannot be rebuilt (ADR-0030), the sources are free for any use (ADR-0036, decision 2), and the load is bounded by `maxRequestsPerMinute`. Revisit if MySQL growth or a source's terms change. Freezing is one flag away (ADR-0039) and needs the owner's decision: this ADR changes no manifest.
+
+**Separate process kept (owner, issue #4490, 2026-12-19):** the replay of option B runs in its own process, the `model-evaluator` service, and is not folded into a Job or into the trainer worker. This independence is a requirement: a published model is replayed by a process that did not train it, from the manifest and the artifact alone (section 1, item 2), with its own identity and Redis user. Turning it into a Job or moving it into trader-trainer needs a new owner decision.
 
 ## Consequences
 

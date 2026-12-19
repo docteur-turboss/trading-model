@@ -1,4 +1,5 @@
 import { agentError } from "@trading-model/model-runtime/errors";
+import { BackpropEngine } from "@trading-model/model-runtime/neural-network/backprop-engine";
 import { FeedForwardEngine } from "@trading-model/model-runtime/neural-network/feed-forward-engine";
 import {
 	getWeights as getWeightsFn,
@@ -10,13 +11,21 @@ import type {
 	LayerMemory,
 	NeuralNetworkConfig,
 } from "@trading-model/model-runtime/neural-network/type";
-import { BackpropEngine } from "./backprop-engine";
 import { NeuralNetworkBuilder } from "./neural-network-builder";
 
 function _validateSize(kind: string, actual: number, expected: number): void {
 	if (actual !== expected) {
 		throw agentError(`Expected ${kind} size ${expected}, got ${actual}`);
 	}
+}
+
+/** What the agent and the replay need of a Q-network: one MLP or encoders and a head. */
+export interface QNetwork {
+	forward(input: Float32Array, slot?: 0 | 1): { output: Float32Array };
+	trainFrom(context: { output: Float32Array }, targets: Float32Array): void;
+	getWeights(): Float32Array;
+	setWeights(buffer: Float32Array): void;
+	parameterCount(): number;
 }
 
 export class NeuralNetwork {

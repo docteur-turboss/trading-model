@@ -332,7 +332,6 @@
 	"sources": [
 		{
 			"id": "ecb-aaa-yield-10y",
-			"protocol": "rest_api",
 			"adapter": "ecb-sdmx-series",
 			"schedule": "7 15 * * 1-5",
 			"reliabilityScore": 0.95,
@@ -374,7 +373,6 @@
 		},
 		{
 			"id": "treasury-par-yield-curve",
-			"protocol": "rest_api",
 			"format": "csv",
 			"adapter": "treasury-par-yield-curve",
 			"schedule": "17 21-23 * * 1-5",
@@ -410,7 +408,6 @@
 		},
 		{
 			"id": "ecb-hicp-annual-rate",
-			"protocol": "rest_api",
 			"adapter": "ecb-sdmx-series",
 			"schedule": "17 11 * * *",
 			"reliabilityScore": 0.95,
@@ -443,7 +440,6 @@
 		},
 		{
 			"id": "ecb-deposit-facility-rate",
-			"protocol": "rest_api",
 			"adapter": "ecb-sdmx-series",
 			"schedule": "35 15 * * 1-5",
 			"reliabilityScore": 0.95,
@@ -476,7 +472,6 @@
 		},
 		{
 			"id": "ecb-euro-reference-rates",
-			"protocol": "rest_api",
 			"adapter": "ecb-sdmx-series",
 			"schedule": "7 16 * * 1-5",
 			"reliabilityScore": 0.95,
@@ -542,7 +537,6 @@
 		},
 		{
 			"id": "sec-edgar-eps-diluted",
-			"protocol": "rest_api",
 			"adapter": "sec-edgar-company-concept",
 			"schedule": "17 6 * * *",
 			"reliabilityScore": 0.95,
@@ -572,7 +566,6 @@
 		},
 		{
 			"id": "sec-edgar-revenue",
-			"protocol": "rest_api",
 			"adapter": "sec-edgar-company-concept",
 			"schedule": "27 6 * * *",
 			"reliabilityScore": 0.95,
@@ -608,7 +601,6 @@
 		},
 		{
 			"id": "sec-edgar-core-facts",
-			"protocol": "rest_api",
 			"adapter": "sec-edgar-company-concept",
 			"schedule": "37 6 * * *",
 			"reliabilityScore": 0.95,
@@ -661,7 +653,6 @@
 		},
 		{
 			"id": "cftc-cot-legacy",
-			"protocol": "rest_api",
 			"adapter": "cftc-cot-legacy",
 			"schedule": "45 15-23 * * 1,5",
 			"reliabilityScore": 0.95,
@@ -690,7 +681,6 @@
 		},
 		{
 			"id": "nws-kansas-wheat-belt",
-			"protocol": "rest_api",
 			"adapter": "nws-latest-observation",
 			"schedule": "5 * * * *",
 			"reliabilityScore": 0.8,
@@ -721,7 +711,6 @@
 		},
 		{
 			"id": "nasa-power-crop-regions",
-			"protocol": "rest_api",
 			"adapter": "nasa-power-daily",
 			"schedule": "17 7 * * *",
 			"reliabilityScore": 0.7,
@@ -769,7 +758,6 @@
 		},
 		{
 			"id": "twelvedata-daily-prices",
-			"protocol": "rest_api",
 			"adapter": "twelvedata-daily-prices",
 			"schedule": "30 1 * * 2-6",
 			"reliabilityScore": 0.9,
@@ -801,7 +789,6 @@
 		},
 		{
 			"id": "wikipedia-pageviews",
-			"protocol": "rest_api",
 			"adapter": "wikimedia-pageviews",
 			"schedule": "41 6 * * *",
 			"reliabilityScore": 0.3,
@@ -838,7 +825,6 @@
 		},
 		{
 			"id": "fred-us-macro",
-			"protocol": "rest_api",
 			"adapter": "fred-series-observations",
 			"schedule": "47 13 * * *",
 			"reliabilityScore": 0.95,
@@ -884,7 +870,6 @@
 		},
 		{
 			"id": "federal-register-documents",
-			"protocol": "rest_api",
 			"adapter": "federal-register-daily",
 			"schedule": "30 7 * * *",
 			"reliabilityScore": 0.9,
@@ -969,7 +954,6 @@
 		},
 		{
 			"id": "eurostat-house-price-index",
-			"protocol": "rest_api",
 			"adapter": "eurostat-jsonstat",
 			"schedule": "23 8 * * *",
 			"reliabilityScore": 0.95,
@@ -1024,7 +1008,6 @@
 		},
 		{
 			"id": "eurostat-hicp-inflation",
-			"protocol": "rest_api",
 			"adapter": "eurostat-jsonstat",
 			"schedule": "29 8 * * *",
 			"reliabilityScore": 0.95,
@@ -1079,7 +1062,6 @@
 		},
 		{
 			"id": "eurostat-unemployment",
-			"protocol": "rest_api",
 			"adapter": "eurostat-jsonstat",
 			"schedule": "37 8 * * *",
 			"reliabilityScore": 0.95,
@@ -1134,7 +1116,6 @@
 		},
 		{
 			"id": "dvf-commune-sales",
-			"protocol": "rest_api",
 			"format": "csv",
 			"adapter": "dvf-commune-sales",
 			"schedule": "17 6 * * 1",
@@ -1173,7 +1154,6 @@
 		},
 		{
 			"id": "eia-weekly-energy",
-			"protocol": "rest_api",
 			"adapter": "eia-open-data",
 			"schedule": "35 14-22 * * 3,4",
 			"reliabilityScore": 0.95,
@@ -1215,7 +1195,6 @@
 		},
 		{
 			"id": "federal-reserve-press-releases",
-			"protocol": "rest_api",
 			"format": "text",
 			"adapter": "rss",
 			"schedule": "23 */6 * * *",
@@ -1243,7 +1222,6 @@
 		{
 			"id": "sec-litigation-releases",
 			"allLitigation": true,
-			"protocol": "rest_api",
 			"format": "text",
 			"adapter": "rss",
 			"schedule": "37 */6 * * *",
@@ -1269,7 +1247,6 @@
 		},
 		{
 			"id": "courtlistener-dockets",
-			"protocol": "rest_api",
 			"adapter": "courtlistener-dockets",
 			"schedule": "41 */6 * * *",
 			"reliabilityScore": 0.9,
@@ -1293,7 +1270,6 @@
 		},
 		{
 			"id": "gdelt-legal-news",
-			"protocol": "rest_api",
 			"format": "text",
 			"adapter": "rss",
 			"schedule": "43 */6 * * *",
@@ -1319,7 +1295,6 @@
 		},
 		{
 			"id": "eur-lex",
-			"protocol": "rest_api",
 			"format": "text",
 			"adapter": "rss",
 			"schedule": "47 */6 * * *",

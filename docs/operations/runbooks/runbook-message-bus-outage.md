@@ -8,7 +8,7 @@ NS=trading-model-staging
 
 ## Architecture Context
 
-The bus is a library in each service over the shared Redis ([ADR-0073](../../adr/0073-message-bus-as-a-redis-streams-library.md)); there is no broker service to restart. Journal key: `trading-model:message-manager:journal:<topic>`, one consumer group per subscriber service. Inspect a backlog with `XPENDING <journal key> <service>`; never `KEYS`. Messages for a service that is down wait up to the 24 h trim of the journal.
+The bus is a library in the 5 bus services over the shared Redis ([ADR-0073](../../adr/0073-message-bus-as-a-redis-streams-library.md)); there is no broker service to restart. Journal key: `trading-model:message-manager:journal:<topic>`, one consumer group per subscriber service. Inspect a backlog with `XPENDING <journal key> <service>`; never `KEYS`. Messages for a service that is down wait up to the 24 h trim of the journal.
 
 ## Initial Triage
 
@@ -64,12 +64,12 @@ node services/audit-logger/dist/application/dlq-cli.js <operator> delete <topic>
 
 **Symptoms:** `JournalEntriesTrimmed` (critical) with `topic` and `service`; the subscriber logs `Journal entry trimmed before delivery: message lost` with the entry id.
 **Cause:** `service` did not receive its messages for more than 24 h (ADR-0073). They are gone from the journal and not dead-lettered. Only the named `service` is affected: the other groups of the topic keep their own entries.
-**Fix:** bring `service` back up. Then recover what it missed from the source: re-scrape the candles for `market.*` topics; for `audit-logger`, accept the gap and run `chain-cli.js acknowledge-loss` if its chain reports a loss (runbook-audit-chain-broken).
+**Fix:** bring `service` back up. For `audit-logger`, accept the gap and run `chain-cli.js acknowledge-loss` if its chain reports a loss (runbook-audit-chain-broken).
 
 ### 6. No subscriber on a topic
 
 **Symptoms:** `MessagesUnrouted` (warning) with `topic`: publishers drop the messages of a topic no service subscribed to (log `Message dropped: no subscriber for its topic`).
-**Fix:** check that the subscribing service is up and that its logs show no subscription or Redis error. audit-logger subscribes to the training, dlq and risk topics: if all of them are unrouted, look at audit-logger and Redis first.
+**Fix:** check that the subscribing service is up and that its logs show no subscription or Redis error. audit-logger subscribes to the training, dlq, risk and decision topics: if all of them are unrouted, look at audit-logger and Redis first.
 
 ### 7. Entries dropped: unreadable or publisher rejected
 

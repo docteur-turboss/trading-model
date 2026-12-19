@@ -16,7 +16,7 @@ export const createMockMessage = <T = unknown>(
 ): Message<T> => ({
 	metadata: {
 		messageId: "msg-123" as MessageId,
-		emittedAt: UnixTimestamp.add(UnixTimestamp.now(), 86400000),
+		emittedAt: UnixTimestamp.of(Date.now() + 86400000),
 		schemaVersion: "1.0.0",
 		eventType: "training.model.published",
 		topic: "test.topic" as Topic,
