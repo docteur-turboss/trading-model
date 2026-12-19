@@ -416,7 +416,8 @@ async function decideHierarchy(
 							symbol,
 							bar - ctx.deps.windowBars * intervalMs,
 							bar + intervalMs,
-							intervalMs
+							intervalMs,
+							AbortSignal.timeout(SCRAPER_READ_TIMEOUT_MS)
 						),
 					] as const
 			)

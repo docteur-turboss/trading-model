@@ -184,8 +184,18 @@ function build(
 		scraper: {
 			marketRecords: jest.fn<(...args: any[]) => any>(),
 			candles: jest.fn<(...args: any[]) => any>(
-				async (symbol: string, from: number, to: number) =>
-					CANDLES[symbol].filter((c) => c.timestamp >= from && c.timestamp < to)
+				async (
+					symbol: string,
+					from: number,
+					to: number,
+					_intervalMs?: number,
+					signal?: AbortSignal
+				) => {
+					signal?.throwIfAborted();
+					return CANDLES[symbol].filter(
+						(c) => c.timestamp >= from && c.timestamp < to
+					);
+				}
 			),
 		},
 		risk,
@@ -316,6 +326,18 @@ describe("hierarchy decisions (ADR-0076 §8)", () => {
 		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
 			expect.objectContaining({ labels: { reason: "high-water-lost" } }),
 		]);
+	});
+
+	it("aborts a hierarchy candle read at the scraper timeout and decides nothing", async () => {
+		const timeout = jest
+			.spyOn(AbortSignal, "timeout")
+			.mockReturnValue(AbortSignal.abort());
+		const { tick, risk, highWater } = build();
+		await tick().catch(() => undefined);
+		expect(timeout).toHaveBeenCalledWith(10_000);
+		expect(risk.send).not.toHaveBeenCalled();
+		expect(highWater.update).not.toHaveBeenCalled();
+		timeout.mockRestore();
 	});
 
 	it("never decides an asset twice on a bar: its own model stays out", async () => {
