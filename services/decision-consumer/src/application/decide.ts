@@ -5,11 +5,8 @@ import {
 	type Intent,
 	worstPriceFactor,
 } from "@trading-model/contracts/order-intent";
-import { marketInputDim } from "@trading-model/model-runtime/agent/decision-events";
-import {
-	MARKET_GROUP_FIELDS,
-	MARKET_LOOKBACK_BARS,
-} from "@trading-model/model-runtime/features/market-groups";
+import { expectedInputDim } from "@trading-model/model-runtime/agent/decision-events";
+import { MARKET_LOOKBACK_BARS } from "@trading-model/model-runtime/features/market-groups";
 import type { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
 import type { ModelArtifactReader } from "@trading-model/model-runtime/model-artifact-reader";
 import {
@@ -158,10 +155,11 @@ async function load(
 	}
 	// The decider feeds market inputs, the agent state and the event input, no signal inputs (a signal-trained model has more).
 	const { network } = manifest.genome;
-	const fields = new Set(manifest.features?.fields);
-	const marketGroups = MARKET_GROUP_FIELDS.every((field) => fields.has(field));
-	const extra = marketGroups ? MARKET_GROUP_FIELDS.length : 0;
-	if (network.inputDim !== marketInputDim(manifest.genome.rl.horizon) + extra) {
+	const { dim, marketGroups } = expectedInputDim(
+		manifest.genome.rl.horizon,
+		manifest.features?.fields
+	);
+	if (network.inputDim !== dim) {
 		refuse("incompatible-features");
 		return undefined;
 	}

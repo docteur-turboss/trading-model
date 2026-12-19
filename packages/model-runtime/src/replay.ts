@@ -198,9 +198,17 @@ export function replayModel(input: {
 	testFrom: number;
 	simulator: SimulatorParams;
 	candles: CandleData[];
+	/** Set for a model that reads the market groups (ADR-0099), with the records of the window. */
+	records?: MarketRecords;
 }): SegmentRatios & { feesPaid: number; executionCostPaid: number } {
 	const { genome } = input;
-	const test = candleSteps(cleanCandles(input.candles), input.testFrom);
+	const cleaned = cleanCandles(input.candles);
+	let test = candleSteps(cleaned, input.records ? undefined : input.testFrom);
+	if (input.records) {
+		// The groups read the steps of the whole window (step i is candle i + 1): cut after.
+		addMarketGroups(test, cleaned, input.records);
+		test = test.filter((step) => step.timestamp >= input.testFrom);
+	}
 	const agent = greedyAgent(genome, input.weights, input.simulator);
 	const curve: number[] = [];
 	playEpisode(
