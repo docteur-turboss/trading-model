@@ -15,6 +15,11 @@ services:
     pdb: {minAvailable: null, maxUnavailable: 1}
   risk-execution:
     pdb: {maxUnavailable: 1}
+  # Issue #4381: event-driven decisions, market input groups and extra detectors (ADR-0076 par.5, ADR-0099).
+  trader-trainer:
+    config: {FEATURE_EVENT_DRIVEN_DECISIONS: "true", FEATURE_MARKET_INPUT_GROUPS: "true", FEATURE_EXTRA_EVENT_DETECTORS: "true"}
+  decision-consumer:
+    config: {FEATURE_TRAINED_DECISION_BARS: "true"}
 
 persistentVolumeClaims:
   trainer-checkpoints-pvc:
