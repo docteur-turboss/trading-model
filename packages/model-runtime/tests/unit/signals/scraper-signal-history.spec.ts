@@ -36,6 +36,22 @@ describe("ScraperSignalHistory", () => {
 		expect(get.mock.calls[1][0]).toContain("from=2026-01-01T00:10:00.000Z");
 	});
 
+	it("pages signals sharing one instant by their id", async () => {
+		const t = "2026-01-01T00:10:00.000Z";
+		get
+			.mockResolvedValueOnce({
+				signals: [signal("a", t), signal("b", t)],
+				truncated: true,
+			})
+			.mockResolvedValueOnce({ signals: [signal("c", t)], truncated: false });
+
+		const signals = await history.loadWindow("BTC", AT - 3_600_000, AT);
+
+		expect(signals.map((s) => s.id)).toEqual(["a", "b", "c"]);
+		expect(get.mock.lastCall?.[0]).toContain(`from=${t}&to=`);
+		expect(get.mock.lastCall?.[0]).toContain("&afterId=b");
+	});
+
 	it("reads the registry assets, and refuses an empty answer", async () => {
 		get.mockResolvedValueOnce({ assets: [{ id: "BTC" }] });
 		get.mockResolvedValueOnce(undefined);

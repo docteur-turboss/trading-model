@@ -3,15 +3,13 @@ import {
 	type TradingAgentConfig as PolicyAgentConfig,
 } from "@trading-model/model-runtime/agent/trading-agent";
 import { agentError } from "@trading-model/model-runtime/errors";
+import type { EncoderLayout } from "@trading-model/model-runtime/neural-network/encoder-layout";
 import type {
 	NeuralNetworkConfig,
 	QLearningExperience,
 } from "@trading-model/model-runtime/neural-network/type";
 import { AgentExperienceHandler } from "../neural-network/agent-experience-handler";
-import {
-	type EncoderLayout,
-	EncoderPolicy,
-} from "../neural-network/encoder-policy";
+import { EncoderPolicy } from "../neural-network/encoder-policy";
 import { NeuralNetwork, type QNetwork } from "../neural-network/neural-network";
 
 export interface TradingAgentConfig extends Omit<PolicyAgentConfig, "rng"> {

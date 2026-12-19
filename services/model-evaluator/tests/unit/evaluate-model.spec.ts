@@ -5,6 +5,7 @@ import { deliverToHandler } from "@trading-model/messaging-client/messages.contr
 import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
 import { DAY_MS } from "@trading-model/model-runtime/features/feature-builder";
+import { MARKET_GROUP_FIELDS } from "@trading-model/model-runtime/features/market-groups";
 import { ModelManifest } from "@trading-model/model-runtime/model-manifest";
 import { replayModel } from "@trading-model/model-runtime/replay";
 import { createMessageHandler } from "../../src/adapters/inbound/evaluation-subscriber";
@@ -100,6 +101,7 @@ const candle = (index: number, ms = 60_000) =>
 	}) as CandleData;
 
 type Deps = Parameters<typeof createEvaluateModel>[0];
+const RECORDS = { books: [], trades: [] };
 
 describe("evaluate a published model", () => {
 	const twoBars = async () => [candle(0), candle(1)];
@@ -114,7 +116,7 @@ describe("evaluate a published model", () => {
 		candles?: Deps["scraper"]["candles"];
 	} = {}) =>
 		createEvaluateModel({
-			scraper: { candles },
+			scraper: { candles, marketRecords: async () => RECORDS },
 			trainer: { manifest, weights: async () => ({ bytes }) },
 		});
 	/** An in-memory run of `symbol`: its record. */
@@ -361,6 +363,27 @@ describe("evaluate a published model", () => {
 			expect(await record(twoBars, WINDOW, SIGNAL_GENOME)).toMatchObject(
 				failed("signals-unsupported")
 			);
+		});
+
+		it("replays a model with market groups on their records, and still refuses signal inputs", async () => {
+			const groups = {
+				...GENOME,
+				network: {
+					...GENOME.network,
+					inputDim: FEATURE_DIM + AGENT_STATE_DIM + MARKET_GROUP_FIELDS.length,
+				},
+			};
+			const manifest = async () =>
+				windowed({ genome: groups, features: { fields: MARKET_GROUP_FIELDS } });
+			expect(await run(manifest, twoBars)).toMatchObject({ replay: "done" });
+			expect(jest.mocked(replayModel).mock.lastCall?.[0]).toMatchObject({
+				records: RECORDS,
+			});
+			// Same dimension without the fields in the manifest: signal inputs.
+			expect(await record(twoBars, WINDOW, groups)).toMatchObject({
+				replay: "failed",
+				reason: "signals-unsupported",
+			});
 		});
 
 		it("replays a daily model on the daily bars of its interval, and refuses an unknown interval with its reason", async () => {

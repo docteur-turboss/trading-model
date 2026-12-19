@@ -104,9 +104,9 @@ describe("signal-backfill", () => {
 		const t = setup(SOURCE);
 		expect(await runBackfill(ARGS, t.deps)).toBe(0);
 		expect(t.urls).toEqual([
-			"https://a.test/AAPL?2026-01-01&2026-01-10",
-			"https://a.test/AAPL?2026-01-11&2026-01-20",
-			"https://a.test/AAPL?2026-01-21&2026-01-25",
+			"https://a.test/AAPL?2026-01-01&2026-01-11",
+			"https://a.test/AAPL?2026-01-11&2026-01-21",
+			"https://a.test/AAPL?2026-01-21&2026-01-26",
 		]);
 		expect(t.sleeps).toEqual([2000, 2000]);
 		expect(t.saved[0]?.[0]?.id).toBe(
@@ -131,7 +131,7 @@ describe("signal-backfill", () => {
 	});
 
 	it("keeps stored pages on failure and resumes after them", async () => {
-		const t = setup(SOURCE, true, "2026-01-11");
+		const t = setup(SOURCE, true, "&2026-01-21");
 		expect(await runBackfill(ARGS, t.deps)).toBe(1);
 		expect(t.saved).toHaveLength(1);
 		const resumed = setup(SOURCE);

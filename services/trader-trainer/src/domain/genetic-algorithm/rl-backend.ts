@@ -5,6 +5,7 @@ import {
 	DEFAULT_FEE_RATE,
 } from "@trading-model/model-runtime/env/wallet-config";
 import type { FeatureVector } from "@trading-model/model-runtime/feature-vector";
+import { encoderLayout } from "@trading-model/model-runtime/neural-network/encoder-layout";
 import { ExperienceKind } from "@trading-model/model-runtime/neural-network/type";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import {
@@ -15,7 +16,6 @@ import type { Cash, Price } from "@trading-model/primitives/primitives";
 import { Reward } from "@trading-model/primitives/primitives";
 import { TradingAgent, type TradingAgentConfig } from "../agent/trading-agent";
 import { AgentExperienceHandler } from "../neural-network/agent-experience-handler";
-import { encoderLayout } from "../neural-network/encoder-policy";
 import type { LamarckGenome } from "./genome";
 import { type PooledReplay, switchHead } from "./shared-trunk";
 import type { DeepReadonly } from "./shared-types";
