@@ -13,6 +13,8 @@ interface AssetSignalsQuery {
 	metric?: string;
 	/** Epoch milliseconds, inclusive. */
 	from: number;
+	/** Skips the signals at `from` whose id is not after it: the cursor of a window cut at one instant. */
+	afterId?: string;
 	/** Epoch milliseconds, exclusive. */
 	to: number;
 	limit: number;
