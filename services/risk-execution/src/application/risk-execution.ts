@@ -276,8 +276,14 @@ export class RiskExecution {
 
 	tick(): Promise<void> {
 		// One tick at a time: the timer never stacks entries behind a slow one.
+		// The price read stays out of the queue: a slow scraper must not hold intents behind it.
 		this._ticking ??= this._ctx
-			.run(() => runTick(this._ctx, this._orders, this._kill))
+			.fetchPrices(Object.keys(this._ctx.deps.limits.instruments))
+			.then((prices) =>
+				this._ctx.run(() =>
+					runTick(this._ctx, this._orders, this._kill, prices)
+				)
+			)
 			.finally(() => {
 				this._ticking = undefined;
 			});
