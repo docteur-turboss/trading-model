@@ -126,6 +126,19 @@ describe("RedisMessageJournal", () => {
 		]);
 	});
 
+	it("should log the entries its length guard trimmed", async () => {
+		const { journal } = setup(async (name) =>
+			name === "XTRIM" ? 7 : name === "EXISTS" ? 1 : "OK"
+		);
+		const warn = jest.spyOn(logger, "warn").mockImplementation(() => logger);
+
+		await journal.append(createMockMessage("payload"), ["trader-trainer"]);
+
+		expect(warn).toHaveBeenCalledWith("Journal length guard trimmed entries", {
+			context: { topic: "test.topic", trimmed: 7 },
+		});
+	});
+
 	it("should write on a connection of its own, apart from XACK", async () => {
 		const writer = {
 			call: jest.fn(async (_command: string, ..._args: any[]) => "9-0"),

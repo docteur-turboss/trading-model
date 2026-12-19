@@ -1,4 +1,5 @@
 import type { Message } from "@trading-model/contracts/message-types";
+import { logger } from "@trading-model/runtime-http/logger";
 import { messageManagerError } from "../shared/errors";
 import type { JournalGroup } from "./journal.port";
 import type { RedisMessageJournal } from "./redis-journal";
@@ -15,14 +16,15 @@ export interface DeadLetter {
 	deadAt: number;
 }
 
+/** Guard length of a dead stream (`XTRIM MAXLEN ~`), beside the age cap. */
+const DEAD_LETTER_MAX_LEN = 50_000;
+
 /**
  * Age kept in a dead stream (ADR-0073 §4, issue #2195): each new dead letter trims the
  * entries older than this with `MINID ~`, so a full Redis cannot stop the bus. Seven days
  * let an operator replay or delete after `BusDeadLetters`; the `dlq.entry.added` audit
  * event outlives the purge.
  */
-/** Guard length of a dead stream (`XTRIM MAXLEN ~`), beside the age cap. */
-const DEAD_LETTER_MAX_LEN = 50_000;
 const DEAD_LETTER_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
@@ -77,6 +79,12 @@ export class DeadStreams {
 		if (!results || failed) {
 			throw messageManagerError("Dead letter not stored", {
 				cause: failed ?? undefined,
+			});
+		}
+		const cut = Number(results[1]?.[1]);
+		if (cut > 0) {
+			logger.warn("Dead stream length guard trimmed entries", {
+				context: { topic: group.topic, trimmed: cut },
 			});
 		}
 		return results[0]?.[1] as string;
