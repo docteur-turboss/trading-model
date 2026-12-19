@@ -79,6 +79,8 @@ export class StreamRedis implements BusRedis {
 				return rest.length - 1;
 			case "XRANGE":
 				return this._range(key, rest);
+			case "XTRIM": // length guard never reached by the unit specs
+				return 0;
 			case "XDEL":
 				return this._del(key, rest[0] as string);
 			default:

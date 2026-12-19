@@ -13,10 +13,12 @@ import {
 } from "@trading-model/contracts/logger-registry";
 import type { Message } from "@trading-model/contracts/message-types";
 import { DurationMs, ServiceId } from "@trading-model/primitives/primitives";
+import { logger } from "@trading-model/runtime-http/logger";
 import * as backoff from "../../../src/bus/backoff";
 import { BusConsumer } from "../../../src/bus/consumer";
 import { DeadStreams } from "../../../src/bus/dead-streams";
 import {
+	BUS_DEAD_LETTERS,
 	HANDLER_DURATION_SECONDS,
 	JOURNAL_PENDING_ENTRIES,
 	MESSAGES_DELIVERED_TOTAL,
@@ -601,6 +603,49 @@ describe("BusConsumer", () => {
 		const series = (await JOURNAL_PENDING_ENTRIES.get()).values;
 		expect(series.map((value) => value.labels.topic)).toEqual([TOPIC]);
 	});
+
+	it("should read lag and dead letters before the gauges, with no await from reset to the last set", async () => {
+		const { consumer: c, journal, streams } = consumer(async () => undefined);
+		const order: string[] = [];
+		jest.spyOn(journal, "lag").mockImplementation(async () => {
+			await Promise.resolve();
+			order.push("lag");
+			return [{ ...GROUP, pending: 1, oldestPendingAgeMs: 1000 }] as never;
+		});
+		jest.spyOn(streams, "length").mockImplementation(async () => {
+			order.push("length");
+			return 0;
+		});
+		for (const gauge of [JOURNAL_PENDING_ENTRIES, BUS_DEAD_LETTERS]) {
+			jest
+				.spyOn(gauge, "reset")
+				.mockImplementation(() => void order.push("reset"));
+			jest.spyOn(gauge, "set").mockImplementation(() => void order.push("set"));
+		}
+		const done = (
+			c as unknown as { _publishLag(topics: string[]): Promise<void> }
+		)._publishLag([TOPIC]);
+		order.push("started");
+		await done;
+		jest.restoreAllMocks();
+
+		expect(order.slice(0, 3).sort()).toEqual(["lag", "length", "started"]);
+		// Everything after the first reset is synchronous: nothing else interleaves.
+		expect(order.slice(3)).toEqual(["reset", "reset", "set", "set"]);
+	});
+
+	it("should keep the backlog gauges when the dead stream read fails", async () => {
+		const { consumer: c, journal, streams } = consumer(async () => undefined);
+		await journal.register(GROUP);
+		jest.spyOn(streams, "length").mockRejectedValue(new Error("NOPERM"));
+
+		await (
+			c as unknown as { _publishLag(topics: string[]): Promise<void> }
+		)._publishLag([TOPIC]);
+
+		expect((await JOURNAL_PENDING_ENTRIES.get()).values).toHaveLength(1);
+		expect((await BUS_DEAD_LETTERS.get()).values).toHaveLength(0);
+	});
 });
 
 describe("DeadStreams", () => {
@@ -632,6 +677,24 @@ describe("DeadStreams", () => {
 		const other = { ...GROUP, service: "other" };
 		expect(await journal.readNew(other, "c", 10)).toHaveLength(1);
 		expect(await journal.readNew(GROUP, "c", 10)).toHaveLength(1);
+	});
+
+	it("should log the entries its length guard trimmed", async () => {
+		const { streams, redis } = bus();
+		const call = redis.call.bind(redis);
+		jest
+			.spyOn(redis, "call")
+			.mockImplementation((name, ...args) =>
+				name === "XTRIM" ? Promise.resolve(3) : call(name, ...args)
+			);
+		const warn = jest.spyOn(logger, "warn").mockImplementation(() => logger);
+
+		await streams.deadLetter(GROUP, "1-0", createMockMessage("x"), "R", 1);
+
+		expect(warn).toHaveBeenCalledWith(
+			"Dead stream length guard trimmed entries",
+			{ context: { topic: TOPIC, trimmed: 3 } }
+		);
 	});
 
 	it("should refuse to replay a letter whose metadata names another topic", async () => {
