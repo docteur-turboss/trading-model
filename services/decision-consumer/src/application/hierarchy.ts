@@ -32,6 +32,9 @@ export interface Hierarchy {
 const marketSymbol = (analyst: string): string =>
 	analyst.replace(/^analyst\./, "");
 
+/** A weights file that fails verifyModel (sha256, length, manifest): refused, not retried. */
+export class WeightsRefusedError extends Error {}
+
 /** Reads a model and checks its weights against its manifest and the version asked (sha256). */
 async function read(
 	trainer: Trainer,
@@ -41,7 +44,11 @@ async function read(
 		trainer.manifest(ref.symbol, ref.version),
 		trainer.weights(ref.symbol, ref.version),
 	]);
-	verifyModel({ model: ref, manifest, weights: weights.bytes });
+	try {
+		verifyModel({ model: ref, manifest, weights: weights.bytes });
+	} catch (error) {
+		throw new WeightsRefusedError((error as Error).message);
+	}
 	return {
 		manifest,
 		network: {
@@ -65,7 +72,7 @@ const components = (manifest: ModelManifest) =>
  * Loads the promoted allocator and the exact versions of its components, every
  * weights file verified. Answers the reason when the hierarchy must not decide:
  * allocator not admissible (ADR-0069), unsupported interval, or a component
- * the decider cannot run. A weights file that fails its sha256 throws.
+ * the decider cannot run. A weights file that fails its sha256 throws WeightsRefusedError.
  */
 export async function loadHierarchy(
 	trainer: Trainer,
@@ -80,10 +87,12 @@ export async function loadHierarchy(
 	}
 	const intervalMs = manifest.replay?.intervalMs;
 	const refs = components(manifest);
+	if (refs.length === 0) {
+		return "no-components";
+	}
 	if (
 		intervalMs === undefined ||
 		!isSupportedInterval(intervalMs) ||
-		refs.length === 0 ||
 		refs.length !== (manifest.components ?? []).length
 	) {
 		return "unsupported-interval";

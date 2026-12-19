@@ -164,6 +164,20 @@ describe("decision tick", () => {
 		]);
 	});
 
+	it("refuses once a model whose weights fail sha256", async () => {
+		const { tick, trainer, risk } = build({ bytes: new Uint8Array(8).fill(9) });
+		await tick();
+		await tick();
+		expect(trainer.weights).toHaveBeenCalledTimes(1);
+		expect(risk.send).not.toHaveBeenCalled();
+		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
+			expect.objectContaining({
+				labels: { reason: "weights-refused" },
+				value: 1,
+			}),
+		]);
+	});
+
 	it("reads a refused model again when a new version is promoted", async () => {
 		const promoted = [MODEL];
 		const { tick, trainer } = build({ promoted });
@@ -196,12 +210,6 @@ describe("decision tick", () => {
 		expect(risk.send).not.toHaveBeenCalled();
 		await tick();
 		expect(risk.send).toHaveBeenCalledTimes(1);
-	});
-
-	it("refuses weights that differ from the manifest", async () => {
-		const { tick, risk } = build({ bytes: new Uint8Array(8).fill(9) });
-		await tick();
-		expect(risk.send).not.toHaveBeenCalled();
 	});
 
 	// Exposure cap: 1_000_000 of allocated capital x 0.1 / (60_000 x 1.01 / 0.99, worst market within the band, then the band) = 1.63366336 coin.

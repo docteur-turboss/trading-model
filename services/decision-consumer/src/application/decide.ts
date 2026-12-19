@@ -41,6 +41,7 @@ import {
 	hierarchySymbols,
 	loadHierarchy,
 	targetShares,
+	WeightsRefusedError,
 } from "./hierarchy";
 
 type Trainer = Pick<ModelArtifactReader<ModelManifest>, "manifest" | "weights">;
@@ -167,11 +168,13 @@ async function load(
 		return undefined;
 	}
 	const weights = await ctx.deps.trainer.weights(model.symbol, model.version);
-	verifyModel({
-		model,
-		manifest,
-		weights: weights.bytes,
-	});
+	try {
+		verifyModel({ model, manifest, weights: weights.bytes });
+	} catch (error) {
+		getLogger().error("Promoted model weights refused", { ...model, error });
+		refuse("weights-refused");
+		return undefined;
+	}
 	const value = {
 		manifest,
 		// A copy: float32 needs 4-byte alignment, a Buffer slice may not have it.
@@ -483,7 +486,18 @@ async function runAllocator(
 		if (ctx.refused.get(model.symbol) === model.version) {
 			return [];
 		}
-		const result = await loadHierarchy(ctx.deps.trainer, model);
+		const result = await loadHierarchy(ctx.deps.trainer, model).catch(
+			(error: unknown) => {
+				if (!(error instanceof WeightsRefusedError)) {
+					throw error;
+				}
+				getLogger().error("Promoted model weights refused", {
+					...model,
+					error,
+				});
+				return "weights-refused";
+			}
+		);
 		if (typeof result === "string") {
 			ctx.refused.set(model.symbol, model.version);
 			skip(ctx, model, result);
