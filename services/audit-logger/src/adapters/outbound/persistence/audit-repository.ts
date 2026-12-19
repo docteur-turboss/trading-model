@@ -44,6 +44,8 @@ export class AuditRepository {
 	/** Events of this instance waiting for the next batch. */
 	private _pending: PendingWrite[] = [];
 	private _draining = false;
+	/** Writes left to do one by one after a failed batch. */
+	private _solo = 0;
 
 	constructor(private readonly _pool: Pool) {
 		this._querier = new AuditQuerier(_pool);
@@ -74,6 +76,12 @@ export class AuditRepository {
 			try {
 				await this._writeBatch(batch);
 			} catch (cause) {
+				if (batch.length > 1) {
+					// One bad row must not fail the others: retry them one by one.
+					this._solo = batch.length;
+					this._pending.unshift(...batch);
+					continue;
+				}
 				const err = agentError("Failed to persist audit event", { cause });
 				// Failed before taking its batch: the oldest events fail, the bus retries them.
 				const failed =
@@ -98,7 +106,9 @@ export class AuditRepository {
 				throw new Error("Audit chain lock not acquired in time");
 			}
 			try {
-				batch.push(...this._pending.splice(0, MAX_BATCH));
+				const size = this._solo > 0 ? 1 : MAX_BATCH;
+				this._solo = Math.max(0, this._solo - 1);
+				batch.push(...this._pending.splice(0, size));
 				await this._chain(connection, batch);
 			} finally {
 				await connection.query("DO RELEASE_LOCK(?)", [HEAD_LOCK]);
