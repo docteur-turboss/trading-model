@@ -39,7 +39,10 @@ export class OrderTracking {
 
 	cancel(clientOrderId: string): Promise<Order["status"] | "not_found"> {
 		return this._ctx.run(async () => {
-			const order = this._ctx.state.orders[clientOrderId];
+			const { orders } = this._ctx.state;
+			const order = Object.hasOwn(orders, clientOrderId)
+				? orders[clientOrderId]
+				: undefined;
 			if (!order) {
 				return "not_found";
 			}
