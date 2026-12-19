@@ -52,11 +52,11 @@ bus_user() {
 	print_args --user "$1" on ">$2" -@all "~$prefix:journal-groups" +ping +info +role "+client|setname" "+client|setinfo" +multi +exec +sadd +smembers
 	[ -z "${5:-}" ] || print_args "$5"
 	for topic in $3; do
-		print_args "(%RW~$prefix:journal:$topic +xadd +xdel +xgroup|create +xinfo)"
+		print_args "(%RW~$prefix:journal:$topic +xadd +xtrim +xdel +xgroup|create +xinfo)"
 	done
 	for topic in $4; do
 		print_args "(%RW~$prefix:journal:$topic +xreadgroup +xpending +xclaim +xack +xgroup|create +xgroup|delconsumer +xinfo +xrange +xlen)"
-		print_args "(%RW~$prefix:dead:$topic +xadd +xdel +xinfo +xrange +xlen)"
+		print_args "(%RW~$prefix:dead:$topic +xadd +xtrim +xdel +xinfo +xrange +xlen)"
 	done
 }
 

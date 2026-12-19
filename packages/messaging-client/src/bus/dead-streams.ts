@@ -21,6 +21,8 @@ export interface DeadLetter {
  * let an operator replay or delete after `BusDeadLetters`; the `dlq.entry.added` audit
  * event outlives the purge.
  */
+/** Guard length of a dead stream (`XTRIM MAXLEN ~`), beside the age cap. */
+const DEAD_LETTER_MAX_LEN = 50_000;
 const DEAD_LETTER_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
@@ -61,6 +63,13 @@ export class DeadStreams {
 			String(now),
 			"message",
 			JSON.stringify(message)
+		);
+		tx.call(
+			"XTRIM",
+			this._dead(group.topic),
+			"MAXLEN",
+			"~",
+			String(DEAD_LETTER_MAX_LEN)
 		);
 		tx.call("XACK", this._journal.stream(group.topic), group.service, entryId);
 		const results = await tx.exec();

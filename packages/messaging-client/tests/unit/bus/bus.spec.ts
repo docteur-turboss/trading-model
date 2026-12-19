@@ -601,6 +601,23 @@ describe("BusConsumer", () => {
 		const series = (await JOURNAL_PENDING_ENTRIES.get()).values;
 		expect(series.map((value) => value.labels.topic)).toEqual([TOPIC]);
 	});
+
+	it("should read the lag before it resets the gauges", async () => {
+		const { consumer: c, journal } = consumer(async () => undefined);
+		const order: string[] = [];
+		jest.spyOn(journal, "lag").mockImplementation(async () => {
+			order.push("lag");
+			return [];
+		});
+		jest
+			.spyOn(JOURNAL_PENDING_ENTRIES, "reset")
+			.mockImplementation(() => void order.push("reset"));
+		await (
+			c as unknown as { _publishLag(topics: string[]): Promise<void> }
+		)._publishLag([TOPIC]);
+
+		expect(order).toEqual(["lag", "reset"]);
+	});
 });
 
 describe("DeadStreams", () => {

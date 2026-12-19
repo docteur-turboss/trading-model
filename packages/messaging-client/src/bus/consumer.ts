@@ -118,11 +118,16 @@ export class BusConsumer {
 	/** Sets the backlog and dead-letter gauges of this service's groups; a failed read drops the series (a stale value would fake or hide a backlog). */
 	private async _publishLag(topics: readonly string[]): Promise<void> {
 		const { journal, deadStreams, service } = this._options;
-		JOURNAL_PENDING_ENTRIES.reset();
-		JOURNAL_OLDEST_PENDING_AGE_SECONDS.reset();
 		try {
 			// Only the consumed topics: a dropped one keeps its group (issue #2479) but may have left the ACL.
-			for (const lag of await journal.lag(service, topics)) {
+			const lags = await journal.lag(service, topics);
+			const dead = await Promise.all(
+				topics.map((topic) => deadStreams.length(topic))
+			);
+			// Reset and set in one turn, no await between: a scrape never sees the gauges empty.
+			JOURNAL_PENDING_ENTRIES.reset();
+			JOURNAL_OLDEST_PENDING_AGE_SECONDS.reset();
+			for (const lag of lags) {
 				const labels = { topic: lag.topic, service };
 				JOURNAL_PENDING_ENTRIES.set(labels, lag.pending);
 				JOURNAL_OLDEST_PENDING_AGE_SECONDS.set(
@@ -130,10 +135,12 @@ export class BusConsumer {
 					lag.oldestPendingAgeMs / 1000
 				);
 			}
-			for (const topic of topics) {
-				BUS_DEAD_LETTERS.set({ topic }, await deadStreams.length(topic));
+			for (const [index, topic] of topics.entries()) {
+				BUS_DEAD_LETTERS.set({ topic }, dead[index] ?? 0);
 			}
 		} catch (err) {
+			JOURNAL_PENDING_ENTRIES.reset();
+			JOURNAL_OLDEST_PENDING_AGE_SECONDS.reset();
 			getLogger().error("Bus lag not published", {
 				context: { service },
 				error: normalizeError(err),

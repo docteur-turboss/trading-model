@@ -24,3 +24,6 @@ export interface JournalGroupLag extends JournalGroup {
 
 /** Entries older than this are trimmed, delivered or not: a subscriber gone longer misses them. */
 export const JOURNAL_RETENTION_MS = 24 * 60 * 60 * 1000;
+
+/** Guard length of a stream (`XTRIM MAXLEN ~`): far above a normal backlog, it only bounds a burst that would fill Redis (`noeviction`). Entries beyond it are trimmed, delivered or not. */
+export const JOURNAL_MAX_LEN = 500_000;

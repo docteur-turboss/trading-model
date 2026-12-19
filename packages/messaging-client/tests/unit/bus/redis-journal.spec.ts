@@ -1,7 +1,10 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import type { Message } from "@trading-model/contracts/message-types";
 import { logger } from "@trading-model/runtime-http/logger";
-import { JOURNAL_RETENTION_MS } from "../../../src/bus/journal.port";
+import {
+	JOURNAL_MAX_LEN,
+	JOURNAL_RETENTION_MS,
+} from "../../../src/bus/journal.port";
 import { JOURNAL_TRIMMED_PENDING_TOTAL } from "../../../src/bus/metrics";
 import {
 	JOURNAL_WRITE_OPTIONS,
@@ -83,8 +86,9 @@ describe("RedisMessageJournal", () => {
 			"XGROUP",
 			"XGROUP",
 			"XADD",
+			"XTRIM",
 		]);
-		expect(redis.call).toHaveBeenLastCalledWith(
+		expect(redis.call).toHaveBeenCalledWith(
 			"XADD",
 			"p:journal:test.topic",
 			"MINID",
@@ -93,6 +97,13 @@ describe("RedisMessageJournal", () => {
 			"*",
 			"message",
 			JSON.stringify(message)
+		);
+		expect(redis.call).toHaveBeenLastCalledWith(
+			"XTRIM",
+			"p:journal:test.topic",
+			"MAXLEN",
+			"~",
+			String(JOURNAL_MAX_LEN)
 		);
 		expect(redis.sadd).toHaveBeenCalledWith(
 			"p:journal-groups",
@@ -107,7 +118,7 @@ describe("RedisMessageJournal", () => {
 		expect(
 			redis.call.mock.calls.filter(([name]) => name === "XGROUP")
 		).toHaveLength(4);
-		expect(redis.call.mock.lastCall?.slice(-4)).toEqual([
+		expect(redis.call.mock.calls.at(-2)?.slice(-4)).toEqual([
 			"message",
 			JSON.stringify(message),
 			"only",
@@ -135,8 +146,10 @@ describe("RedisMessageJournal", () => {
 		expect(writer.call.mock.calls.map(([name]) => name)).toEqual([
 			"XGROUP",
 			"XADD",
+			"XTRIM",
 			"XGROUP",
 			"XADD",
+			"XTRIM",
 		]);
 		expect(writer.sadd).toHaveBeenCalledTimes(2);
 		expect(redis.call.mock.calls.map(([name]) => name)).toEqual(["XACK"]);
