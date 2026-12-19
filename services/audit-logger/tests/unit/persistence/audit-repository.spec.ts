@@ -204,7 +204,7 @@ describe("AuditRepository", () => {
 
 			const [sql, values] = pool.query.mock.calls[0];
 			expect(sql).toBe(
-				"SELECT * FROM audit_events WHERE topic = ? AND correlation_id = ? AND received_at >= ? AND received_at <= ? AND chain_sequence < ? ORDER BY chain_sequence DESC LIMIT ?"
+				"SELECT /*+ MAX_EXECUTION_TIME(10000) */ * FROM audit_events WHERE topic = ? AND correlation_id = ? AND received_at >= ? AND received_at <= ? AND chain_sequence < ? ORDER BY chain_sequence DESC LIMIT ?"
 			);
 			expect(values).toEqual([
 				"market.data",
@@ -215,7 +215,7 @@ describe("AuditRepository", () => {
 				3,
 			]);
 			expect(pool.query.mock.calls[1][0]).toBe(
-				"SELECT COUNT(*) AS n FROM audit_events WHERE topic = ? AND correlation_id = ? AND received_at >= ? AND received_at <= ?"
+				"SELECT /*+ MAX_EXECUTION_TIME(10000) */ COUNT(*) AS n FROM audit_events WHERE topic = ? AND correlation_id = ? AND received_at >= ? AND received_at <= ?"
 			);
 			expect(page).toMatchObject({ total: 12, nextCursor: 8, limit: 2 });
 			expect(page.docs.map((d) => d.chainSequence)).toEqual([9, 8]);
