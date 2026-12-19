@@ -22,6 +22,26 @@ export class ScraperCandleHistory implements CandleHistoryPort {
 		return candles.filter((row) => row.closeTimestamp <= at).slice(-size);
 	}
 
+	async newestClose(
+		symbol: TradingSymbol,
+		at: number,
+		maxAgeMs: number
+	): Promise<number | undefined> {
+		const candles = await this._scraper.candles(
+			symbol,
+			at - maxAgeMs,
+			at,
+			MINUTE_MS
+		);
+		return candles.reduce<number | undefined>(
+			(max, { closeTimestamp }) =>
+				closeTimestamp <= at && closeTimestamp > (max ?? 0)
+					? closeTimestamp
+					: max,
+			undefined
+		);
+	}
+
 	marketRecords(symbol: TradingSymbol, from: number, to: number) {
 		return this._scraper.marketRecords(symbol, from, to);
 	}

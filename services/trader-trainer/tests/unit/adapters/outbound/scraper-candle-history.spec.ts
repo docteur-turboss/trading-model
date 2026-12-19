@@ -57,6 +57,18 @@ describe("ScraperCandleHistory", () => {
 		expect(get.mock.calls[0][0]).toContain(`to=${new Date(AT).toISOString()}`);
 	});
 
+	it("newestClose reads one light window and gives the newest close", async () => {
+		get.mockResolvedValueOnce({
+			rows: [row("2026-01-01T00:58:00.000Z", "2026-01-01T00:58:59.999Z")],
+			nextCursor: null,
+		});
+		expect(await history.newestClose(BTC, AT, 900_000)).toBe(
+			Date.parse("2026-01-01T00:58:59.999Z")
+		);
+		get.mockResolvedValueOnce({ rows: [], nextCursor: null });
+		expect(await history.newestClose(BTC, AT, 900_000)).toBeUndefined();
+	});
+
 	it("rejects a page holding a negative price", async () => {
 		get.mockImplementationOnce(async (_u, _h, schema) =>
 			schema.parse({
