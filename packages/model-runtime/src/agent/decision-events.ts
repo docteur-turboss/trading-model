@@ -294,7 +294,8 @@ export function barsSinceInput(barsSince?: number): number | undefined {
  * One episode over all the bars: the agent plays on its decision bars, and
  * every bar adds its PnL change to `pnlCurve` (0 on a bar it skips: the move
  * lands on the next decision). Shared by the trainer's evaluation and the
- * replay of a published model (ADR-0079 §3).
+ * replay of a published model (ADR-0079 §3). `bars` is the decision bars of
+ * the same steps, horizon and mask, to compute once for many episodes.
  */
 export function playEpisode<Step extends MarketStep>(
 	steps: readonly Step[],
@@ -305,10 +306,10 @@ export function playEpisode<Step extends MarketStep>(
 		pnl(mark?: Step): number;
 	},
 	pnlCurve: number[],
-	inputMask?: readonly boolean[]
+	inputMask?: readonly boolean[],
+	bars = decisionBars(steps, horizon, inputMask)
 ): { pnl: number; bars: number[] } {
 	const eventDriven = isEventDriven(horizon);
-	const bars = decisionBars(steps, horizon, inputMask);
 	let rank = 0;
 	const startPnl = agent.pnl();
 	let lastPnl = startPnl;
