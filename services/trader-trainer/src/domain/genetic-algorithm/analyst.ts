@@ -11,7 +11,7 @@ import { NeuralNetwork } from "../neural-network/neural-network";
 import { sequentialEval } from "./evaluation-pipeline";
 import { createDefaultGenome } from "./factory";
 import type { WindowSet } from "./generation-types";
-import type { LamarckGenome, MarketStep } from "./genome";
+import type { GenomeFitnessMeta, LamarckGenome, MarketStep } from "./genome";
 import { clamp } from "./utils";
 
 /** GA bounds of the analyst genes (ADR-0076 §3, owner decision B.3 on #3171). */
@@ -300,6 +300,7 @@ export interface SessionSettings {
 export interface SessionResult<TGenome> {
 	bestGenome: TGenome;
 	bestFitness: number;
+	bestFitnessMeta?: GenomeFitnessMeta;
 	generation: number;
 }
 

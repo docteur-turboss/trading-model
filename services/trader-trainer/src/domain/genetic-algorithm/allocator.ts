@@ -3,7 +3,9 @@ import {
 	strongestEvents,
 } from "@trading-model/model-runtime/agent/decision-events";
 import { FINANCING_RATE_PER_YEAR } from "@trading-model/model-runtime/env/wallet-config";
+import { EpisodeScores } from "@trading-model/model-runtime/episode-scores";
 import { makePRNG } from "@trading-model/model-runtime/prng";
+import { barsPerYear } from "@trading-model/model-runtime/replay-metrics";
 import {
 	type AllocatorLimits,
 	allocate,
@@ -14,7 +16,7 @@ import {
 	sectorDecision,
 	signalWidth,
 } from "@trading-model/model-runtime/sector-replay";
-import { PositiveInt } from "@trading-model/primitives/primitives";
+import { PositiveInt, Ratio } from "@trading-model/primitives/primitives";
 import { DAY_MS } from "../market-data-types";
 import {
 	evolve,
@@ -25,8 +27,9 @@ import {
 	sizedGenome,
 } from "./analyst";
 import type { WindowSet } from "./generation-types";
-import type { LamarckGenome } from "./genome";
+import type { GenomeFitnessMeta, LamarckGenome } from "./genome";
 import { createDecisionGenome, mutateDecision } from "./genome-rl/decision";
+import { SIMULATOR_PARAMS } from "./rl-backend";
 import { mutatedChild, sectorBars, weightedReturn } from "./sector-manager";
 import type { DeepReadonly } from "./shared-types";
 
@@ -111,12 +114,12 @@ export function allocatorBars(
 		});
 }
 
-/** Compounded portfolio return, the clipped sector shares times each sector's return, minus the limit breaches. */
-export function allocatorFitness(
+/** Replays the allocator over `bars`: final equity, limit penalty, equity change of each bar and bars where the shares moved. */
+function simulate(
 	genome: LamarckGenome,
 	bars: readonly AllocatorBar[],
 	limits: AllocatorLimits
-): number {
+) {
 	const nn = network(genome);
 	const meter = riskMeter(1, limits);
 	const history: number[][][] = [];
@@ -128,7 +131,10 @@ export function allocatorFitness(
 	let kept: number[] = [];
 	let equity = 1;
 	let previous = bars[0].timestamp;
+	const curve: number[] = [];
+	let trades = 0;
 	for (const bar of bars) {
+		const before = held;
 		held = allocate({
 			forward: (inputs) => nn.forward(inputs).output,
 			view: bar.view,
@@ -138,6 +144,7 @@ export function allocatorFitness(
 			held,
 			drawdown: meter.drawdown,
 		});
+		trades += Number(held.some((share, idx) => share !== before[idx]));
 		// Borrowed cash and the short pay the financing rate, as in the replay.
 		const short = hedged ? held[bar.returns.length] : 0;
 		let long = held.reduce((sum, share) => sum + share, 0) - short;
@@ -167,6 +174,7 @@ export function allocatorFitness(
 				(bar.timestamp - previous)) /
 			(365 * DAY_MS);
 		previous = bar.timestamp;
+		const previousEquity = equity;
 		equity *=
 			1 +
 			(gene && eventK
@@ -176,10 +184,51 @@ export function allocatorFitness(
 						hedged ? [...bar.returns, -bar.assetReturns[0][0]] : bar.returns
 					)) -
 			financing;
+		curve.push(equity - previousEquity);
 		meter.record(equity);
 		history.push(bar.assetReturns);
 	}
-	return equity - 1 - meter.penalty;
+	return { equity, penalty: meter.penalty, curve, trades };
+}
+
+/** Compounded portfolio return, the clipped sector shares times each sector's return, minus the limit breaches. */
+export function allocatorFitness(
+	genome: LamarckGenome,
+	bars: readonly AllocatorBar[],
+	limits: AllocatorLimits
+): number {
+	const { equity, penalty } = simulate(genome, bars, limits);
+	return equity - 1 - penalty;
+}
+
+/**
+ * Test-segment meta for the admission verdict (ADR-0069): the allocator's
+ * equity change per bar in the simulator's cash units, benchmarked against the
+ * equal-weight portfolio of the sectors (cumulative mean sector return).
+ */
+function allocatorMeta(
+	genome: LamarckGenome,
+	bars: readonly AllocatorBar[],
+	limits: AllocatorLimits
+): GenomeFitnessMeta {
+	const { curve, trades } = simulate(genome, bars, limits);
+	let level = 0;
+	const benchmark = bars.map((bar) => {
+		level +=
+			bar.returns.reduce((sum, ret) => sum + ret, 0) / bar.returns.length;
+		return { timestamp: bar.timestamp, price: level };
+	});
+	return {
+		efficiencyScore: Ratio.of(0),
+		rawScores: new EpisodeScores([]),
+		pnlCurve: new EpisodeScores(
+			curve.map((change) => change * SIMULATOR_PARAMS.initialCash)
+		),
+		barsPerYear: barsPerYear(benchmark),
+		trades,
+		evaluatedOn: "test",
+		benchmark,
+	};
 }
 
 /** Child allocator: weights perturbed, and with the event genes their mutation. */
@@ -270,6 +319,8 @@ export async function runAllocatorSession(
 		bestGenome: best,
 		bestFitness:
 			test.length > 0 ? allocatorFitness(best, test, limits) : fitness,
+		bestFitnessMeta:
+			test.length > 0 ? allocatorMeta(best, test, limits) : undefined,
 		generation,
 	};
 }

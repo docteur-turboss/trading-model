@@ -26,6 +26,8 @@ export interface GenomeFitnessMeta {
 	trades?: number;
 	/** Segment the scores come from; absent: validation, the selection data. */
 	evaluatedOn?: "validation" | "test";
+	/** Allocator (ADR-0069): the equal-weight sector portfolio as a cumulative price per bar, read instead of the market bars of the test segment. */
+	benchmark?: { price: number; timestamp: number }[];
 }
 
 export interface Genome {
