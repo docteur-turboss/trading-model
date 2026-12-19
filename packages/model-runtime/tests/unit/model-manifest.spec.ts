@@ -78,3 +78,9 @@ test("an asset manifest names its encoders by version and sha256", () => {
 	expect(ModelManifestSchema.shape.components.parse([part])).toEqual([part]);
 	expect(ModelManifestSchema.shape.role.parse("encoder")).toBe("encoder");
 });
+
+test("riskLimits.maxExposureFraction refuses 0, accepts a positive value", () => {
+	const limits = ModelManifestSchema.shape.riskLimits.unwrap();
+	expect(limits.safeParse({ maxExposureFraction: 0 }).success).toBe(false);
+	expect(limits.safeParse({ maxExposureFraction: 0.5 }).success).toBe(true);
+});
