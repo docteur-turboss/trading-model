@@ -232,6 +232,8 @@ export const SCRAPER_API = {
 				dimension: Dimension.optional(),
 				metric: z.string().min(1).optional(),
 				sourceId: z.string().min(1).optional(),
+				/** `id` of the last signal read at `from`: the next page starts after it. */
+				afterId: z.string().min(1).optional(),
 			})
 			.refine(...FROM_BEFORE_TO),
 		responses: {

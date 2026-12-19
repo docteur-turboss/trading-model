@@ -187,8 +187,8 @@ value stays, unless the source is `restated`: the new value replaces it; after a
 gateway: `/v2/financial-scraper/signals/assets/:assetId`). `from` and `to` are
 ISO dates or date-times, the window is `[from, to)`. The answer holds the asset,
 then its own, its sector's and its areas' signals of its applicable dimensions in the
-window, oldest first, at most 5000 (`truncated: true` beyond: narrow the
-window); an asset the registry does not know answers 404.
+window, oldest first, at most 5000 (`truncated: true` beyond: ask again with `from` = the last `observedAt` and
+`afterId` = its `id`); an asset the registry does not know answers 404.
 
 **Attribution**: the answer carries `sourceId`, not the credit of the
 `attribution` sources; `GET /v2/signals/sources` does. Its clients are internal

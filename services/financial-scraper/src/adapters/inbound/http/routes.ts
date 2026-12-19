@@ -148,6 +148,7 @@ export const FINANCIAL_ROUTES = (
 			sourceId: query.sourceId,
 			metric: query.metric,
 			from: query.from,
+			afterId: query.afterId,
 			to: query.to,
 			limit: MAX_SIGNALS_PER_ANSWER + 1,
 		});

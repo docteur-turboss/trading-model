@@ -36,7 +36,7 @@ const forSubject = (subject: string) =>
 		AND dimension IN (?)
 		AND (? IS NULL OR source_id = ?)
 		AND (? IS NULL OR JSON_UNQUOTE(JSON_EXTRACT(payload, '$.metric')) = ?)
-		AND observed_at >= ? AND observed_at < ?
+		AND observed_at >= ? AND (observed_at > ? OR id > ?) AND observed_at < ?
 	ORDER BY observed_at, id
 	LIMIT ?)`;
 
@@ -129,6 +129,7 @@ export const createMySqlSignalStore = (db: Pool): SignalStorePort => ({
 		sourceId = null,
 		metric = null,
 		from,
+		afterId = "",
 		to,
 		limit,
 	}) {
@@ -143,6 +144,8 @@ export const createMySqlSignalStore = (db: Pool): SignalStorePort => ({
 			metric,
 			metric,
 			new Date(from),
+			new Date(from),
+			afterId,
 			new Date(to),
 			limit,
 		];
