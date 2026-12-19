@@ -1,7 +1,6 @@
 import type { FeatureVector } from "../feature-vector";
 import { FEATURE_DIM } from "../feature-vector-codec";
 import { MARKET_GROUP_FIELDS, MARKET_GROUPS } from "../features/market-groups";
-import { NormalizationStats } from "../features/normalization-stats";
 import { AGENT_STATE_DIM } from "./agent-state";
 
 /** What the event detectors read of a bar. */
@@ -80,7 +79,8 @@ export function expectedInputDim(
 function fires(
 	steps: readonly MarketStep[],
 	index: number,
-	gene: DecisionGenome
+	gene: DecisionGenome,
+	sums: Sums
 ): boolean {
 	const input = (field: string) => {
 		const { signals } = steps[index].features;
@@ -94,32 +94,56 @@ function fires(
 	};
 	return (
 		barMove(steps, index) >= gene.priceMove ||
-		volumeRatio(steps, index, gene) >= gene.volumeMultiple ||
+		volumeRatio(steps, index, gene, sums) >= gene.volumeMultiple ||
 		(gene.bookImbalance !== undefined &&
 			Math.abs(input("OrderBook:Imbalance10")) >= gene.bookImbalance) ||
 		(gene.tradeMultiple !== undefined &&
 			input("Trades:MaxSize") >= gene.tradeMultiple) ||
-		crossed(steps, index, gene)
+		crossed(index, gene, sums)
 	);
+}
+
+/** Prefix sums: `at(i)` is the sum of the first `i` values, so a window sum costs O(1). */
+type Prefix = (end: number) => number;
+interface Sums {
+	price: Prefix;
+	volume: Prefix;
+	volumeSquare: Prefix;
+}
+
+function prefix(values: readonly number[]): Prefix {
+	const sums = [0];
+	for (const value of values) {
+		sums.push(sums[sums.length - 1] + value);
+	}
+	return (end) => sums[end];
+}
+
+function buildSums(steps: readonly MarketStep[]): Sums {
+	const volumes = steps.map((step) => Number(step.volume));
+	const volumeShift =
+		volumes.reduce((sum, value) => sum + value, 0) / (volumes.length || 1);
+	// Mean removed before squaring keeps the variance stable.
+	const shifted = volumes.map((volume) => volume - volumeShift);
+	return {
+		price: prefix(steps.map((step) => Number(step.price))),
+		volume: prefix(shifted),
+		volumeSquare: prefix(shifted.map((volume) => volume * volume)),
+	};
 }
 
 /** The fast average of the close moved to the other side of the slow one on this bar. */
 function crossed(
-	steps: readonly MarketStep[],
 	index: number,
-	{ maFast, maSlow }: DecisionGenome
+	{ maFast, maSlow }: DecisionGenome,
+	{ price }: Sums
 ): boolean {
 	if (maFast === undefined || maSlow === undefined || index < maSlow) {
 		return false;
 	}
 	const gap = (end: number) => {
-		const mean = (bars: number) => {
-			let sum = 0;
-			for (let at = end - bars + 1; at <= end; at++) {
-				sum += Number(steps[at].price);
-			}
-			return sum / bars;
-		};
+		const mean = (bars: number) =>
+			(price(end + 1) - price(end + 1 - bars)) / bars;
 		return Math.sign(mean(maFast) - mean(maSlow));
 	};
 	const before = gap(index - 1);
@@ -188,16 +212,17 @@ export function strongestEvents(
 function volumeRatio(
 	steps: readonly MarketStep[],
 	index: number,
-	{ anchorBars }: DecisionGenome
+	{ anchorBars }: DecisionGenome,
+	sums: Sums
 ): number {
 	if (!anchorBars) {
 		return Number(steps[index].features.candle.volumeRatio);
 	}
-	const stats = new NormalizationStats();
-	for (let at = index - anchorBars + 1; at <= index; at++) {
-		stats.update(Number(steps[at].volume));
-	}
-	const std = stats.getStd();
+	const from = index + 1 - anchorBars;
+	const sum = sums.volume(index + 1) - sums.volume(from);
+	const square = sums.volumeSquare(index + 1) - sums.volumeSquare(from);
+	const variance = (square - (sum * sum) / anchorBars) / (anchorBars - 1);
+	const std = anchorBars < 2 || variance <= 0 ? 0 : Math.sqrt(variance);
 	return std > 1e-10 ? Number(steps[index].volume) / std : 0;
 }
 
@@ -258,6 +283,7 @@ export function decisionBars(
 	const numbers = anchorBars ? barNumbers(steps) : [];
 	const segmentOf = (index: number) =>
 		anchorBars ? Math.floor(numbers[index] / anchorBars) : 0;
+	const sums = buildSums(steps);
 	let last = Number.NEGATIVE_INFINITY;
 	let ready = !anchorBars;
 	for (let index = 0; index < steps.length; index++) {
@@ -265,7 +291,11 @@ export function decisionBars(
 			last = Number.NEGATIVE_INFINITY;
 			ready = index >= anchorBars;
 		}
-		if (ready && index - last >= gene.minGap && fires(steps, index, gene)) {
+		if (
+			ready &&
+			index - last >= gene.minGap &&
+			fires(steps, index, gene, sums)
+		) {
 			bars.push(index);
 			last = index;
 		}
