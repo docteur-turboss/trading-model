@@ -130,7 +130,9 @@ export class OrderTracking {
 	/** Policy §4.1: closes the positions, sells and short covers (net of the open closing orders) at the far end of the price band; one failure does not stop the others. */
 	async exitPositions(symbol: string | null): Promise<void> {
 		const { state, deps } = this._ctx;
-		for (const [sym, held] of Object.entries(state.positions)) {
+		for (const sym of Object.keys(state.positions)) {
+			// Read at each turn: a nested kill-switch exit may already have closed it.
+			const held = state.positions[sym];
 			const price = state.marks[sym]?.price;
 			const side = held < 0 ? "buy" : "sell";
 			const closing = Object.values(state.orders)

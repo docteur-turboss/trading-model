@@ -146,6 +146,25 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(ctx.svc.status().positions.BTCUSDT).toBeCloseTo(0);
 	});
 
+	it("drawdown stop closes each of two held symbols once", async () => {
+		const ctx = await started({
+			limits: RiskLimits.parse({ ...LIMITS, drawdownPct: 0.005 }),
+		});
+		await ctx.submit();
+		await ctx.svc.submitIntent(eth({ quantity: 0.1 }));
+		world.market.BTCUSDT = 48_000;
+		await ctx.svc.tick();
+		world.clock += 1;
+		await ctx.svc.tick();
+		expect(ctx.global()).toBe("drawdown");
+		const exits = Object.values(ctx.state().orders).filter((o) =>
+			o.clientOrderId.startsWith("exit-")
+		);
+		expect(exits.map((o) => o.symbol).sort()).toEqual(["BTCUSDT", "ETHUSDT"]);
+		expect(ctx.svc.status().positions.BTCUSDT).toBeCloseTo(0);
+		expect(ctx.svc.status().positions.ETHUSDT).toBeCloseTo(0);
+	});
+
 	it("an operator reduction covers a short under the kill switch, never past it", async () => {
 		const ctx = await started({
 			limits: RiskLimits.parse({
