@@ -152,7 +152,7 @@ payload format also needs an adapter in `src/adapters/outbound/signal-sources/`
 observations) and its line in `SOURCE_ADAPTERS`. Nothing else changes.
 
 **Collection** runs in the single financial-scraper pod (Deployment strategy
-`Recreate`) when `SIGNAL_COLLECTION_ENABLED` is not `false` (CI turns it off): one cron
+`Recreate`) only when `SIGNAL_COLLECTION_ENABLED` is `true` or `1` (default `true`) (CI turns it off): one cron
 task per source, requests one after the other, an overlapping tick skipped.
 Each request is fetched (GET; JSON, CSV or text as the source declares; 30 s timeout,
 3 attempts on a timeout only: otherwise the next tick is the retry). A source is
@@ -183,7 +183,7 @@ the observation key, so a replayed collection stores nothing twice (the first
 value stays, unless the source is `restated`: the new value replaces it; after a split, or when no received session is stored, the whole history is read again, [ADR-0093](../adr/0093-split-rewrites-the-stored-price-history.md)). A sector signal is stored once, with `sector` set and
 `asset_id` null.
 
-**Query**: `GET /v2/signals/assets/:assetId?from=<date>&to=<date>` (through the
+**Query**: `GET /v2/signals/assets/:assetId?from=<date>&to=<date>[&dimension=][&metric=][&sourceId=]` (through the
 gateway: `/v2/financial-scraper/signals/assets/:assetId`). `from` and `to` are
 ISO dates or date-times, the window is `[from, to)`. The answer holds the asset,
 then its own, its sector's and its areas' signals of its applicable dimensions in the
