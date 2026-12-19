@@ -45,7 +45,8 @@ const FINANCIAL_SCRAPER_ENV_SCHEMA = BaseEnvSchema.extend({
 			"SCRAPE_INTERVAL is not a valid cron expression"
 		)
 		.refine(
-			(value) => !cron.validate(value) || longestGapMs(value) <= TRADE_WINDOW_MS,
+			(value) =>
+				!cron.validate(value) || longestGapMs(value) <= TRADE_WINDOW_MS,
 			`SCRAPE_INTERVAL must fire at least every ${TRADE_WINDOW_MINUTES} minutes: the trade window is fixed, a longer gap leaves minutes without trade bars`
 		),
 	SIGNAL_COLLECTION_ENABLED: z
