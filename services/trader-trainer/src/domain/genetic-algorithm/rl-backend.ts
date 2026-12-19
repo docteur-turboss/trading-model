@@ -149,7 +149,7 @@ export function setEncoded(features: FeatureVector, data: Float32Array): void {
 	ENCODED.set(features, data);
 }
 
-function encoded(features: FeatureVector): Float32Array {
+export function encoded(features: FeatureVector): Float32Array {
 	let data = ENCODED.get(features);
 	if (!data) {
 		data = features.toFloat32Array();
