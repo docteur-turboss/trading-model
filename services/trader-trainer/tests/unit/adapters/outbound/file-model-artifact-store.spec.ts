@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
 import { FEATURE_LAYOUT } from "@trading-model/model-runtime/feature-vector-codec";
 import { MODEL_VERSION_PATTERN } from "@trading-model/model-runtime/model-artifact-reader";
 import { FileModelArtifactStore } from "../../../../src/adapters/outbound/file-model-artifact-store";
+import { MODEL_ARTIFACTS_TOTAL } from "../../../../src/config/metrics";
 import type { NewModelArtifact } from "../../../../src/domain/model-artifact";
 import { AGENT } from "../../../support/app-fixtures";
 
@@ -101,6 +102,22 @@ describe("FileModelArtifactStore", () => {
 		expect(await store.manifest("BTCUSDT", versions[0])).toBeUndefined();
 		expect((await store.latest("BTCUSDT"))?.version).toBe(versions[2]);
 		expect(await store.latest("ETHUSDT")).toBeUndefined();
+	});
+
+	it("skips an unreadable newest manifest and serves the previous version", async () => {
+		const older = await store.save(artifact([1]));
+		clock = new Date("2026-10-29T10:15:31.000Z");
+		const newest = await store.save(artifact([2]));
+		await writeFile(
+			join(root, "BTCUSDT", newest.version, "manifest.json"),
+			"{"
+		);
+
+		expect((await store.latest("BTCUSDT"))?.version).toBe(older.version);
+		const metric = await MODEL_ARTIFACTS_TOTAL.get();
+		expect(
+			metric.values.find((v) => v.labels.result === "unreadable")?.value
+		).toBe(1);
 	});
 
 	it("keeps an analyst version a stored sector manager names beyond the retention (ADR-0022)", async () => {

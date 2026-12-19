@@ -1,7 +1,7 @@
 import { metricsHandler } from "@trading-model/runtime-http/metrics-handler";
 import promClient from "prom-client";
 
-/** Model artifacts written after a training (ADR-0022): stored, skipped or error. */
+/** Model artifacts written after a training (ADR-0022): stored, skipped, error or unreadable (manifest skipped when reading). */
 export const MODEL_ARTIFACTS_TOTAL = new promClient.Counter({
 	name: "tt_model_artifacts_total",
 	help: "Model artifacts written after a successful training, by result",
@@ -9,7 +9,7 @@ export const MODEL_ARTIFACTS_TOTAL = new promClient.Counter({
 });
 // Every result exists at 0 from startup: the first error is then an increase
 // for the ModelArtifactWriteFailing alert, not a new series it cannot see.
-for (const result of ["stored", "skipped", "error"] as const) {
+for (const result of ["stored", "skipped", "error", "unreadable"] as const) {
 	MODEL_ARTIFACTS_TOTAL.inc({ result }, 0);
 }
 

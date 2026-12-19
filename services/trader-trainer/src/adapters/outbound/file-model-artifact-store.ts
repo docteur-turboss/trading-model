@@ -9,6 +9,8 @@ import {
 	writeFile,
 } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { normalizeError } from "@trading-model/contracts/errors";
+import { getLogger } from "@trading-model/contracts/logger-registry";
 import {
 	MANIFEST_FILE,
 	MODEL_SYMBOL_PATTERN,
@@ -16,6 +18,7 @@ import {
 	readModelFile,
 	WEIGHTS_FILE,
 } from "@trading-model/model-runtime/model-artifact-reader";
+import { MODEL_ARTIFACTS_TOTAL } from "../../config/metrics";
 import {
 	buildModelManifest,
 	type ModelManifest,
@@ -129,9 +132,17 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 			return;
 		}
 		for (const version of await this._versions(symbolDir)) {
-			const manifest = await this.manifest(symbol, version);
-			if (manifest) {
-				return manifest;
+			try {
+				const manifest = await this.manifest(symbol, version);
+				if (manifest) {
+					return manifest;
+				}
+			} catch (err) {
+				// Manifests are immutable: an unreadable one never heals, so serve the previous version.
+				MODEL_ARTIFACTS_TOTAL.inc({ result: "unreadable" });
+				getLogger().warn("Unreadable model manifest skipped", {
+					context: { symbol, version, err: normalizeError(err).message },
+				});
 			}
 		}
 	}
