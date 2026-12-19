@@ -21,7 +21,10 @@ function _validateSize(kind: string, actual: number, expected: number): void {
 
 /** What the agent and the replay need of a Q-network: one MLP or encoders and a head. */
 export interface QNetwork {
-	forward(input: Float32Array, slot?: 0 | 1): { output: Float32Array };
+	forward(
+		input: Float32Array,
+		slot?: 0 | 1 | { output: Float32Array }
+	): { output: Float32Array };
 	trainFrom(context: { output: Float32Array }, targets: Float32Array): void;
 	getWeights(): Float32Array;
 	setWeights(buffer: Float32Array): void;
@@ -43,10 +46,16 @@ export class NeuralNetwork {
 		this._backprop = new BackpropEngine({ config, layers });
 	}
 
-	/** With `slot`, the result lives in that slot's buffers until its next use: never keep it. */
-	public forward(input: Float32Array, slot?: 0 | 1): ForwardContext {
+	/** With `slot`, the result lives in that slot's buffers until its next use: never keep it. An object slot is a previous result of this network, its buffers to overwrite. */
+	public forward(
+		input: Float32Array,
+		slot?: 0 | 1 | { output: Float32Array }
+	): ForwardContext {
 		if (slot === undefined) {
 			return this._feedForward.forward(input);
+		}
+		if (typeof slot === "object") {
+			return this._feedForward.forward(input, slot as ForwardContext);
 		}
 		this._scratch[slot] = this._feedForward.forward(input, this._scratch[slot]);
 		return this._scratch[slot];

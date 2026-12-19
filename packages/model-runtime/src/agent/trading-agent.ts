@@ -20,9 +20,16 @@ export interface StateManagerConfig {
 	epsilonDecay?: number;
 }
 
-/** The network the agent decides with: its Q-values for an input. */
+/**
+ * The network the agent decides with: its Q-values for an input. `reuse` is
+ * a previous result of this network the caller no longer reads: a network
+ * that can may overwrite its arrays instead of allocating new ones.
+ */
 export interface PolicyNetwork {
-	forward(input: Float32Array): { output: Float32Array };
+	forward(
+		input: Float32Array,
+		reuse?: { output: Float32Array }
+	): { output: Float32Array };
 }
 
 export interface TradingAgentConfig {
@@ -73,6 +80,8 @@ export class TradingAgent {
 	private readonly _actionMapper: ActionMapper;
 	private readonly _epsilonCfg: StateManagerConfig;
 	private _epsilon: number;
+	/** Last `step` pass: its arrays are overwritten by the next one, `output` is read before. */
+	private _pass: { output: Float32Array } | undefined;
 	public readonly wallet: WalletAPI;
 
 	constructor(
@@ -117,7 +126,8 @@ export class TradingAgent {
 				: markedPnl - this._pnlBeforeLastTrade;
 
 		const state = this._observe(input, barsSince);
-		const { output } = this._network.forward(state);
+		this._pass = this._network.forward(state, this._pass);
+		const { output } = this._pass;
 		const { action, amount, share, outputIndex } = this._actionMapper.map(
 			output,
 			this._epsilon
