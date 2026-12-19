@@ -4,6 +4,7 @@ import {
 	type TlsEnvVars,
 } from "@trading-model/runtime-http/config/tls-paths";
 import { buildHttpsAgentOptions } from "@trading-model/runtime-http/http-tls-loader";
+import { getKeepAliveAgent } from "@trading-model/runtime-http/http-utils";
 import type {
 	GatewaySettings as Env,
 	ProxyRequestOptions,
@@ -32,6 +33,7 @@ export function buildProxyOptions(
 		method: req.method,
 		headers: safeHeaders(req),
 		rejectUnauthorized: true,
+		agent: getKeepAliveAgent(),
 		...(buildHttpsAgentOptions(
 			buildTlsFromEnv(env as TlsEnvVars),
 			serviceName
