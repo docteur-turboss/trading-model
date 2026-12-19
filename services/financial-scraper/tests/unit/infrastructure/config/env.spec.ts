@@ -67,6 +67,7 @@ describe("env", () => {
 	it.each([
 		["INSTANCE_ID", undefined],
 		["SCRAPE_INTERVAL", "bad"],
+		["SCRAPE_INTERVAL", "*/5 * * * *"],
 		["BINANCE_BASE_URL", "not-a-url"],
 		["SYMBOLS_TO_TRACK", '["BTCUSDT","ETHUSDT"]'],
 		["SYMBOLS_TO_TRACK", "BTCUSDT,eth-usdt"],

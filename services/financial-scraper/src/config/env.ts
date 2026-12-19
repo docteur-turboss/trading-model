@@ -3,7 +3,17 @@ import { BaseEnvSchema } from "@trading-model/runtime-http/config/env";
 import { validateEnv } from "@trading-model/runtime-http/config/validate-env";
 import cron from "node-cron";
 import { z } from "zod";
+import { TRADE_WINDOW_MINUTES } from "../adapters/outbound/binance/binance-data-fetcher";
 import { SYMBOL_PATTERN } from "../domain/market-data.types";
+
+const TRADE_WINDOW_MS = TRADE_WINDOW_MINUTES * 60_000;
+
+/** Longest gap between the next 10 runs of a cron expression. */
+function longestGapMs(expression: string): number {
+	const task = cron.createTask(expression, () => undefined);
+	const runs = task.getNextRuns(10).map((date) => date.getTime());
+	return Math.max(...runs.slice(1).map((time, i) => time - runs[i]));
+}
 
 /** Each variable is documented in docs/deployment/ENV.md. */
 const FINANCIAL_SCRAPER_ENV_SCHEMA = BaseEnvSchema.extend({
@@ -33,6 +43,10 @@ const FINANCIAL_SCRAPER_ENV_SCHEMA = BaseEnvSchema.extend({
 		.refine(
 			(value) => cron.validate(value),
 			"SCRAPE_INTERVAL is not a valid cron expression"
+		)
+		.refine(
+			(value) => !cron.validate(value) || longestGapMs(value) <= TRADE_WINDOW_MS,
+			`SCRAPE_INTERVAL must fire at least every ${TRADE_WINDOW_MINUTES} minutes: the trade window is fixed, a longer gap leaves minutes without trade bars`
 		),
 	SIGNAL_COLLECTION_ENABLED: z
 		.string()
