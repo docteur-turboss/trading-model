@@ -8,6 +8,7 @@ import axios, {
 	type AxiosResponse,
 } from "axios";
 
+import { MAX_BODY_BYTES } from "../domain/ports/signal-source.port";
 import { ENV } from "./env";
 import {
 	BINANCE_REQUEST_DURATION_SECONDS,
@@ -75,6 +76,7 @@ export function createHttpClient(baseURL: string): AxiosInstance {
 	const instance = axios.create({
 		baseURL,
 		timeout: DEFAULT_TIMEOUT,
+		maxContentLength: MAX_BODY_BYTES,
 	});
 
 	// Added first: request interceptors run last-added first (timer starts after the token wait),

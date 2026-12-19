@@ -88,3 +88,6 @@ export interface SourceWorker {
 	/** Called with the request URL once its body is stored: only then may a 304 stand for it. */
 	confirm?: (url: string) => void;
 }
+
+/** Largest response body accepted from an external source (REST worker, Binance client). */
+export const MAX_BODY_BYTES = 5 * 1024 * 1024;
