@@ -53,6 +53,21 @@ export function marketInputDim(horizon: HorizonGenome): number {
 }
 
 /**
+ * Network inputs of a replayed genome: {@link marketInputDim}, plus the market
+ * groups (ADR-0099) when the manifest `fields` carry them. More inputs than
+ * that are signal inputs, which no replay feeds.
+ */
+export function expectedInputDim(
+	horizon: HorizonGenome,
+	fields: readonly string[] | undefined
+): { dim: number; marketGroups: boolean } {
+	const known = new Set(fields);
+	const marketGroups = MARKET_GROUP_FIELDS.every((field) => known.has(field));
+	const extra = marketGroups ? MARKET_GROUP_FIELDS.length : 0;
+	return { dim: marketInputDim(horizon) + extra, marketGroups };
+}
+
+/**
  * Detectors on bar `index`, from the bars closed up to and including it (the
  * decision is taken on its close): the close moved by `priceMove` over the
  * last EVENT_WINDOW bars, or the volume / its standard deviation (`volumeRatio`) reached `volumeMultiple`.
