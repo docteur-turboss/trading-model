@@ -164,7 +164,12 @@ export async function withEncoderComponents(
 	const merged = weights.slice();
 	let at = 0;
 	for (const [index, ref] of refs.entries()) {
-		const symbol = ref.symbol ?? ref.id ?? "";
+		const symbol = ref.symbol ?? ref.id;
+		if (!symbol) {
+			throw new Error(
+				`Encoder component ${index} of ${manifest.symbol} has no id`
+			);
+		}
 		const [encoder, part] = await Promise.all([
 			trainer.manifest(symbol, ref.version),
 			trainer.weights(symbol, ref.version),

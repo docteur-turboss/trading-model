@@ -77,13 +77,27 @@ async function loadSector(
 			const { genome } = analyst.manifest;
 			return {
 				symbol,
-				analyst: { genome, weights: toFloats(analyst.weights) },
+				analyst: {
+					genome,
+					weights: await withEncoderComponents(
+						deps.trainer,
+						analyst.manifest,
+						toFloats(analyst.weights)
+					),
+				},
 				candles,
 			};
 		})
 	);
 	return {
-		manager: { genome: manifest.genome, weights: toFloats(weights) },
+		manager: {
+			genome: manifest.genome,
+			weights: await withEncoderComponents(
+				deps.trainer,
+				manifest,
+				toFloats(weights)
+			),
+		},
 		pooling: manifest.pooling ?? "mean+max",
 		assets,
 	};
