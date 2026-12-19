@@ -197,7 +197,7 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 
 	/**
 	 * Keeps the newest versions, and removes what a crash mid-write left. A
-	 * version of an analyst or encoder a stored model names in its `components`, and a promoted version, are kept (ADR-0022).
+	 * version of an analyst, encoder or sector a stored model names in its `components`, and a promoted version, are kept (ADR-0022).
 	 */
 	private async _prune(symbolDir: string): Promise<void> {
 		const symbol = basename(symbolDir);
@@ -205,7 +205,7 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 			this._options.retention
 		);
 		const cited =
-			old.length && /^(analyst|encoder)\./.test(symbol)
+			old.length && /^(analyst|encoder|sector)\./.test(symbol)
 				? await this._cited(symbol)
 				: new Set<string>();
 		const kept = (item: string) =>
