@@ -409,6 +409,25 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect((await pending).reason).toBe("stale_price");
 	});
 
+	it("a tick's slow price read does not hold the queue", async () => {
+		let release: (() => void) | undefined;
+		const { svc, state } = build({
+			prices: {
+				latest: () =>
+					new Promise((resolve) => {
+						release = () =>
+							resolve({ BTCUSDT: { price: 61_000, at: world.clock } });
+					}),
+			},
+		});
+		await svc.start();
+		const ticking = svc.tick();
+		await svc.idle(); // would never resolve if the read ran inside the queue
+		release?.();
+		await ticking;
+		expect(state().marks.BTCUSDT?.price).toBe(61_000);
+	});
+
 	it("a rearm queued before an engage does not clear it", async () => {
 		const ctx = await started();
 		const rearmed = ctx.svc.rearm(GLOBAL, "ok", "ops");
