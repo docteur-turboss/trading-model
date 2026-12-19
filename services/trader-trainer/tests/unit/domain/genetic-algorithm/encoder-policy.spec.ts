@@ -1,4 +1,9 @@
 import { describe, expect, test } from "@jest/globals";
+import {
+	encoderInference,
+	encoderLayout,
+	encoderWeights,
+} from "@trading-model/model-runtime/neural-network/encoder-layout";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
 import type { LamarckGenome } from "../../../../src/domain/genetic-algorithm/genome";
@@ -7,10 +12,7 @@ import {
 	keepHead,
 	weightsOf,
 } from "../../../../src/domain/genetic-algorithm/shared-trunk";
-import {
-	encoderLayout,
-	encoderWeights,
-} from "../../../../src/domain/neural-network/encoder-policy";
+import { EncoderPolicy } from "../../../../src/domain/neural-network/encoder-policy";
 
 const plain = createDefaultGenome("t") as LamarckGenome;
 const layer = plain.network.hiddenLayers[0];
@@ -70,5 +72,15 @@ describe("encoder network backend (FEATURE_SHARED_ENCODERS)", () => {
 		const joined = [...slices.values()].flatMap((item) => [...item]);
 		expect(joined).toEqual([...weights.subarray(0, joined.length)]);
 		expect(joined.length).toBeLessThan(weights.length);
+	});
+
+	test("a reader replays the trainer's weights through the encoder network", () => {
+		const backend = makeTradingAgentBackend(withEncoders, makePRNG(3));
+		const input = new Float32Array(withEncoders.network.inputDim).fill(0.3);
+		const layout = encoderLayout(withEncoders)!;
+		const trained = new EncoderPolicy(layout);
+		trained.setWeights(backend.getWeights());
+		const read = encoderInference(layout, backend.getWeights());
+		expect(read.forward(input).output).toEqual(trained.forward(input).output);
 	});
 });

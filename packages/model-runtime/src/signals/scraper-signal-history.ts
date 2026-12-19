@@ -63,8 +63,9 @@ export class ScraperSignalHistory implements SignalHistoryPort {
 		const seen = new Set<string>();
 		const signals: Signal[] = [];
 		let cursor = from;
+		let afterId = "";
 		while (cursor < end) {
-			const query = `from=${new Date(cursor).toISOString()}&to=${new Date(end).toISOString()}`;
+			const query = `from=${new Date(cursor).toISOString()}&to=${new Date(end).toISOString()}${afterId && `&afterId=${encodeURIComponent(afterId)}`}`;
 			const answer = await this._http.get(
 				URLString.of(`${base}?${query}`),
 				{ serviceName: ServiceId.of("financial-scraper") },
@@ -85,9 +86,9 @@ export class ScraperSignalHistory implements SignalHistoryPort {
 			if (!(answer.truncated && last)) {
 				break;
 			}
-			// shortcut: a page of one instant only moves past it, so signals of that
-			// instant beyond the page cap are lost; upgrade with a cursor on the route.
+			// A route without `afterId` (N-1) ignores it: a page of one instant then moves past it.
 			cursor = Date.parse(last.observedAt) + (added === 0 ? 1 : 0);
+			afterId = added === 0 ? "" : last.id;
 		}
 		return signals;
 	}

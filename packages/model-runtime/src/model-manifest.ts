@@ -53,6 +53,20 @@ const ManifestGenome = z.looseObject({
 		normalization: z.enum(NormalisationType),
 		actionSet: z.enum(ACTION_SET_IDS).optional(),
 		inputMask: z.array(z.boolean()).optional(),
+		encoders: z
+			.record(
+				z.string(),
+				z.looseObject({
+					vectorSize: z.number().int(),
+					hiddenLayers: z.array(
+						z.looseObject({
+							neurons: z.number().int(),
+							activation: z.enum(ActivationType),
+						})
+					),
+				})
+			)
+			.optional(),
 	}),
 	/** `role: analyst`: N classes, horizon in bars, the `N - 1` class bounds of future return. */
 	analyst: z

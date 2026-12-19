@@ -106,6 +106,8 @@ describe("MySqlSignalStore", () => {
 			"cpi",
 			"cpi",
 			new Date(from),
+			new Date(from),
+			"",
 			new Date(to),
 			10,
 		];
