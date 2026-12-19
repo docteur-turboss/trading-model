@@ -205,6 +205,8 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(state.hwm).toBe(equity(state));
 		expect(emitted[0]).toMatchObject({ hwm: state.hwm });
 		expect(emitted[0].previousHwm).toBeGreaterThan(state.hwm);
+		await ctx.svc.rearm(GLOBAL, "again", "owner"); // not engaged any more
+		expect(emitted).toHaveLength(1);
 		await ctx.svc.tick();
 		expect(ctx.global()).toBeNull();
 	});

@@ -58,6 +58,9 @@ export class KillSwitch {
 			const { state, deps } = this._ctx;
 			const ks = state.killSwitch;
 			const current = symbol === undefined ? ks.global : ks.symbols[symbol];
+			if (!current) {
+				return; // nothing engaged: no state change, no `rearmed` audit event
+			}
 			const { allocatedCapital, cumulativeLossPct } = deps.limits;
 			if (
 				symbol === undefined &&
