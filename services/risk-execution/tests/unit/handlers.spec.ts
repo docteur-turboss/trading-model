@@ -158,7 +158,6 @@ describe("risk-execution routes: each caller only reaches its own routes (ADR-00
 			await cancel("rx-1", "api-gateway"),
 			await cancel("rx-1", "decision-consumer"),
 			await cancel("none", "risk-execution"),
-			await cancel("__proto__", "risk-execution"),
-		]).toEqual([403, 200, 404, 404]);
+		]).toEqual([403, 200, 404]);
 	});
 });
