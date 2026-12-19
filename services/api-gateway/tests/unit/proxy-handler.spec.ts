@@ -83,6 +83,7 @@ describe("proxy-handler", () => {
 		expect(result.body).toBe('{"data":"ok"}');
 		expect(sent.headers["x-api-key"]).toBeUndefined();
 		expect(sent).toMatchObject({ cert: "cert-pem", rejectUnauthorized: true });
+		expect(sent.agent).toMatchObject({ keepAlive: true, maxSockets: 64 });
 	});
 
 	it("falls back to 503 when statusCode is null", async () => {
