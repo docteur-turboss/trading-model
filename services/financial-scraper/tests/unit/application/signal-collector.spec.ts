@@ -267,6 +267,21 @@ describe("SignalCollector", () => {
 		).rejects.toThrow("no backfill");
 	});
 
+	it("recounts the day once per collection, not once per feed", async () => {
+		const findSince = jest.fn<(...args: any[]) => any>(async () => []);
+		const source = {
+			...ONE_REQUEST,
+			adapter: "test-documents",
+			requests: [ONE_REQUEST.requests[0], ONE_REQUEST.requests[0]],
+		};
+
+		await collector({ documents: { save: saveDocuments, findSince } }).collect(
+			source
+		);
+
+		expect(findSince).toHaveBeenCalledTimes(1);
+	});
+
 	it("classes every document of an all-litigation source as litigation", async () => {
 		const adapters = new Map<string, DocumentAdapter>([
 			[

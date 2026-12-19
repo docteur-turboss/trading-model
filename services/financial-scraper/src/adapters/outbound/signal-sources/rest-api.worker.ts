@@ -2,13 +2,13 @@ import { normalizeError } from "@trading-model/contracts/errors";
 import {
 	HttpStatusError,
 	InvalidPayloadError,
+	MAX_BODY_BYTES,
 	NOT_MODIFIED,
 	type SourceWorker,
 } from "../../../domain/ports/signal-source.port";
 
 const TIMEOUT_MS = 30_000;
 const MAX_ATTEMPTS = 3;
-const MAX_BODY_BYTES = 5 * 1024 * 1024;
 const ACCEPT = {
 	json: "application/json",
 	csv: "text/csv",
