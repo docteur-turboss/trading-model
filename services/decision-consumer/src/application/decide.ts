@@ -6,6 +6,7 @@ import {
 	worstPriceFactor,
 } from "@trading-model/contracts/order-intent";
 import { marketInputDim } from "@trading-model/model-runtime/agent/decision-events";
+import { isConsistentCandle } from "@trading-model/model-runtime/features/feature-builder";
 import {
 	MARKET_GROUP_FIELDS,
 	MARKET_LOOKBACK_BARS,
@@ -357,9 +358,13 @@ async function decide(
 			candles,
 			records,
 		});
-	// A gap left too few bars, or the bar is not usable: try again on the next pass.
+	// Too few bars after the last gap, or the bar is not usable: try again on the next pass.
 	if (!decision || decision.barTimestamp !== bar) {
-		skip(ctx, model, "missing-bar");
+		skip(
+			ctx,
+			model,
+			candles.every(isConsistentCandle) ? "gap" : "inconsistent-bar"
+		);
 		return;
 	}
 	if (ctx.deps.trainedBarsOnly && !decision.decisionBar) {

@@ -77,7 +77,9 @@ function build(
 	};
 	// One bar, so the probe finds it; decideOnLastBar is mocked.
 	const scraper = {
-		candles: jest.fn<(...args: any[]) => any>(async () => [{}]),
+		candles: jest.fn<(...args: any[]) => any>(async () => [
+			{ open: 1, high: 1, low: 1, close: 1 },
+		]),
 		marketRecords: jest.fn<(...args: any[]) => any>(async () => "records"),
 	};
 	let now = NOW;
@@ -426,6 +428,16 @@ describe("decision tick", () => {
 		expect(risk.send).not.toHaveBeenCalled();
 	});
 
+	it("names an inconsistent candle apart from a gap when the window is too short", async () => {
+		const { tick, scraper } = build();
+		scraper.candles.mockResolvedValue([{ open: 1, high: 1, low: 2, close: 1 }]);
+		decideOnLastBar.mockReturnValue(undefined);
+		await tick();
+		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
+			expect.objectContaining({ labels: { reason: "inconsistent-bar" } }),
+		]);
+	});
+
 	it("counts every skip and logs it only when it changes", async () => {
 		const { tick, risk, nextBar } = build();
 		decideOnLastBar.mockReturnValue(undefined);
@@ -434,7 +446,7 @@ describe("decision tick", () => {
 		expect(risk.send).not.toHaveBeenCalled();
 		expect(warn).toHaveBeenCalledTimes(1);
 		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
-			expect.objectContaining({ labels: { reason: "missing-bar" }, value: 2 }),
+			expect.objectContaining({ labels: { reason: "gap" }, value: 2 }),
 		]);
 		const failed = (from: number) =>
 			new Error(`HTTP 503 on GET /candles?from=${from}`);
