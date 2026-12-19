@@ -42,12 +42,10 @@ TARGETS=(
 )
 
 # Prints the rows deleted by one batch.
-purge_batch() { # <table> <column> <days> <limit>
+purge_batch() { # <table> <column> <days> <limit> [<chain_sequence bound>]
   local cutoff="UTC_TIMESTAMP(3) - INTERVAL $3 DAY" extra="" order=""
   if [ "$1" = audit_events ]; then
-    # Chain order: only a prefix of chain_sequence may go (a gap breaks the
-    # verifier), and expires_at is not monotonic in chain_sequence.
-    extra="AND \`chain_sequence\` < COALESCE((SELECT m FROM (SELECT MIN(\`chain_sequence\`) AS m FROM \`$1\` WHERE \`$2\` >= $cutoff) t), 18446744073709551615)"
+    extra="AND \`chain_sequence\` < $5"
     order="ORDER BY \`chain_sequence\`"
   fi
   mysql -h "$MYSQL_HOST" -P "$MYSQL_PORT" -u "$MYSQL_USER" -N -B "$MYSQL_DATABASE" -e \
@@ -61,11 +59,24 @@ declare -A deleted
 for target in "${TARGETS[@]}"; do
   read -r table column days <<<"$target"
   total=0
+  bound=""
   batch=$RETENTION_BATCH_SIZE
   # An order book row is ~5 KB: keep each transaction to a few MB.
   if [ "$table" = market_order_books ] && [ "$batch" -gt 1000 ]; then batch=1000; fi
+  if [ "$table" = audit_events ]; then
+    # Chain order: only a prefix of chain_sequence may go (a gap breaks the
+    # verifier), and expires_at is not monotonic in chain_sequence. A row not
+    # expired now stays so during the run: one scan, not one per batch.
+    if ! bound=$(mysql -h "$MYSQL_HOST" -P "$MYSQL_PORT" -u "$MYSQL_USER" -N -B "$MYSQL_DATABASE" -e \
+      "SELECT COALESCE(MIN(\`chain_sequence\`), 18446744073709551615) FROM \`$table\` WHERE \`$column\` >= UTC_TIMESTAMP(3) - INTERVAL $days DAY"); then
+      log "ERROR ${table}: bound query failed" >&2
+      failures=$((failures + 1))
+      deleted[$table]=0
+      continue
+    fi
+  fi
   while true; do
-    if ! rows=$(purge_batch "$table" "$column" "$days" "$batch"); then
+    if ! rows=$(purge_batch "$table" "$column" "$days" "$batch" "$bound"); then
       log "ERROR ${table}: batch failed after ${total} rows" >&2
       failures=$((failures + 1))
       break
