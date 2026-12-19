@@ -43,8 +43,15 @@ TARGETS=(
 
 # Prints the rows deleted by one batch.
 purge_batch() { # <table> <column> <days> <limit>
+  local cutoff="UTC_TIMESTAMP(3) - INTERVAL $3 DAY" extra="" order=""
+  if [ "$1" = audit_events ]; then
+    # Chain order: only a prefix of chain_sequence may go (a gap breaks the
+    # verifier), and expires_at is not monotonic in chain_sequence.
+    extra="AND \`chain_sequence\` < COALESCE((SELECT m FROM (SELECT MIN(\`chain_sequence\`) AS m FROM \`$1\` WHERE \`$2\` >= $cutoff) t), 18446744073709551615)"
+    order="ORDER BY \`chain_sequence\`"
+  fi
   mysql -h "$MYSQL_HOST" -P "$MYSQL_PORT" -u "$MYSQL_USER" -N -B "$MYSQL_DATABASE" -e \
-    "DELETE FROM \`$1\` WHERE \`$2\` < UTC_TIMESTAMP(3) - INTERVAL $3 DAY LIMIT $4;
+    "DELETE FROM \`$1\` WHERE \`$2\` < $cutoff $extra $order LIMIT $4;
      SELECT ROW_COUNT();"
 }
 
