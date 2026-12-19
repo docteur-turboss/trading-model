@@ -1,3 +1,7 @@
+import {
+	encoderLayout,
+	encoderWeights,
+} from "@trading-model/model-runtime/neural-network/encoder-layout";
 import { Fitness, NonNegativeInt } from "@trading-model/primitives/primitives";
 import type { WindowSet } from "../domain/genetic-algorithm/generation-types";
 import type { LamarckGenome } from "../domain/genetic-algorithm/genome";
@@ -5,10 +9,6 @@ import type { DeepReadonly } from "../domain/genetic-algorithm/shared-types";
 import { buildSummary } from "../domain/genome-summary-builder";
 import type { TradingSymbol } from "../domain/market-data-types";
 import type { ModelComponent } from "../domain/model-artifact";
-import {
-	encoderLayout,
-	encoderWeights,
-} from "../domain/neural-network/encoder-policy";
 import type { StoredModelRef } from "../domain/ports/model-publisher.port";
 import type { BestAgentSummary } from "../domain/training-state";
 import type { ModelArtifactService } from "./model-artifact-service";
@@ -225,6 +225,7 @@ export class SectorHierarchy {
 				symbol,
 				bestGenome: result.bestGenome,
 				bestFitness: fitness,
+				bestFitnessMeta: result.bestFitnessMeta,
 				generation: NonNegativeInt.of(result.generation),
 			},
 			windowSets,

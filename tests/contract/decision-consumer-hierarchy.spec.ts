@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { EpisodeScores } from "@trading-model/model-runtime/episode-scores";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
 import {
 	ActivationType,
@@ -21,6 +22,8 @@ import { PaperBroker } from "../../services/risk-execution/src/adapters/outbound
 import { RiskExecution } from "../../services/risk-execution/src/application/risk-execution";
 import { RiskLimits } from "../../services/risk-execution/src/domain/limits";
 import { newState } from "../../services/risk-execution/src/domain/state";
+import { ModelArtifactService } from "../../services/trader-trainer/src/application/model-artifact-service";
+import { createDefaultGenome } from "../../services/trader-trainer/src/domain/genetic-algorithm/factory";
 
 /**
  * Intent contract of the hierarchy (ADR-0076 §8): decision-consumer decides with
@@ -111,11 +114,68 @@ const entry = (
 	},
 	bytes: Buffer.from(net.weights.buffer),
 });
-const ENTRIES = [
+/** Verdict the real trainer service writes for an allocator whose test curve beats its benchmark. */
+async function storedAdmission(gain: number) {
+	let saved: { admission?: unknown } = {};
+	const dataBuffer = {
+		snapshotNormalization: () => ({}),
+		signalKeys: [],
+		marketGroups: [],
+	};
+	const models = {
+		latest: async () => null,
+		list: async () => [],
+		save: async (manifest: typeof saved) => {
+			saved = manifest;
+			return {
+				version: "v1",
+				sha256: "x",
+				createdAt: new Date().toISOString(),
+			};
+		},
+	};
+	const genome = createDefaultGenome("allocator");
+	const bars = Array.from({ length: 400 }, (_, idx) => idx);
+	await new ModelArtifactService(
+		dataBuffer as never,
+		{
+			models,
+			instanceId: "trader-trainer-1",
+		} as never
+	).store(
+		{
+			success: true,
+			symbol: "BTCUSDT",
+			bestGenome: { ...genome, trainedWeights: new Float32Array([1]) },
+			bestFitness: 1,
+			bestFitnessMeta: {
+				evaluatedOn: "test",
+				trades: 5,
+				barsPerYear: 365,
+				pnlCurve: new EpisodeScores(
+					bars.map((idx) => gain + 0.1 * Math.sin(idx))
+				),
+				benchmark: bars.map((idx) => ({
+					timestamp: idx * 86_400_000,
+					price: 0.01 * Math.sin(idx),
+				})),
+			},
+			generation: 1,
+		} as never,
+		[],
+		{} as never,
+		undefined,
+		{ role: "allocator", symbol: "allocator.default" }
+	);
+	return saved.admission;
+}
+
+let ENTRIES: ReturnType<typeof entry>[];
+const buildEntries = (admission: unknown) => [
 	entry("allocator.default", "v1", allocator, {
 		role: "allocator",
 		components: [{ symbol: "sector.s", version: "s1" }],
-		admission: { admissible: true },
+		admission,
 		riskLimits: ALLOCATOR_LIMITS,
 		replay: { intervalMs: MINUTE, simulator: SIMULATOR },
 	}),
@@ -136,6 +196,7 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 	let baseUrl = "";
 
 	beforeAll(async () => {
+		ENTRIES = buildEntries(await storedAdmission(0.5));
 		const store = new Memory<never>();
 		store.value = newState(CAPITAL, NOW) as never;
 		const risk = new RiskExecution({
@@ -171,6 +232,10 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 
 	afterAll(async () => {
 		await new Promise((resolve) => server.close(resolve));
+	});
+
+	it("the trainer refuses an allocator that fails ADR-0069", async () => {
+		expect(await storedAdmission(-0.5)).toMatchObject({ admissible: false });
 	});
 
 	it("fills the orders of the allocator up to its target weight", async () => {

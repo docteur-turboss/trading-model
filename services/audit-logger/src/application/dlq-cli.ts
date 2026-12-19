@@ -92,16 +92,24 @@ export async function runDlqCli(
 			`not deleted: ${ids.filter((id) => !done.includes(id)).join(" ")}`
 		);
 	}
-	if (command === "replay") {
+	const partialDelete = command === "delete" && done.length < ids.length;
+	if (command === "replay" || partialDelete) {
 		try {
-			await deps.publish(DlqEvent.ReplayCompleted, {
-				batchId,
-				topic,
-				ids: done,
-				replayed: done.length,
-				failed: ids.length - done.length,
-				actor,
-			});
+			await (command === "replay"
+				? deps.publish(DlqEvent.ReplayCompleted, {
+						batchId,
+						topic,
+						ids: done,
+						replayed: done.length,
+						failed: ids.length - done.length,
+						actor,
+					})
+				: deps.publish(DlqEvent.EntriesDeleted, {
+						topic,
+						ids: done,
+						deleted: done.length,
+						actor,
+					}));
 		} catch (publishError) {
 			deps.err(
 				`audit event not published: ${normalizeError(publishError).message}`

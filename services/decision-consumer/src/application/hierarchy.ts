@@ -7,6 +7,7 @@ import {
 	type ModelManifest,
 	verifyModel,
 } from "@trading-model/model-runtime/model-manifest";
+import { withEncoderComponents } from "@trading-model/model-runtime/neural-network/encoder-layout";
 import {
 	replaySectors,
 	type SectorNetwork,
@@ -43,17 +44,21 @@ async function read(
 	verifyModel({ model: ref, manifest, weights: weights.bytes });
 	return {
 		manifest,
-		// A copy: float32 needs 4-byte alignment, a Buffer slice may not have it.
 		network: {
 			genome: manifest.genome,
-			weights: new Float32Array(new Uint8Array(weights.bytes).buffer),
+			// A copy: float32 needs 4-byte alignment, a Buffer slice may not have it.
+			weights: await withEncoderComponents(
+				trainer,
+				manifest,
+				new Float32Array(new Uint8Array(weights.bytes).buffer)
+			),
 		},
 	};
 }
 
 const components = (manifest: ModelManifest) =>
-	(manifest.components ?? []).flatMap(({ symbol, version }) =>
-		symbol ? [{ symbol, version }] : []
+	(manifest.components ?? []).flatMap(({ symbol, version, role }) =>
+		symbol && role !== "encoder" ? [{ symbol, version }] : []
 	);
 
 /**

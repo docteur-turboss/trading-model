@@ -8,7 +8,7 @@ export const DECISION_INTENTS_TOTAL = new promClient.Counter({
 	labelNames: ["outcome", "reason"] as const,
 });
 
-/** `reason`: not-admissible, unsupported-interval, missing-bar, covered-by-hierarchy, high-water-lost (alert), error. */
+/** `reason`: not-admissible, unsupported-interval, missing-bar, gap, inconsistent-bar, covered-by-hierarchy, high-water-lost (alert), error. */
 export const DECISION_SKIPPED_TOTAL = new promClient.Counter({
 	name: "decision_skipped_total",
 	help: "Passes of a promoted model that decided nothing, by reason",

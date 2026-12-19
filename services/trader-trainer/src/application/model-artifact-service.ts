@@ -141,7 +141,7 @@ export class ModelArtifactService {
 		windowSets: WindowSet[],
 		summary: BestAgentSummary | null,
 		components?: ModelComponent[],
-		/** Stored as `analyst.<symbol>` or `sector.<assetType>.<sector>` (ADR-0076 §7): no admission verdict, market inputs only; the window stays `result.symbol`'s. */
+		/** Stored as `analyst.<symbol>` or `sector.<assetType>.<sector>` (ADR-0076 §7): no admission verdict except the allocator's (ADR-0069), market inputs only; the window stays `result.symbol`'s. */
 		as?: { role: NonNullable<StoredModelRef["role"]>; symbol: string }
 	): Promise<{ ref: StoredModelRef; lastModel: LastModel } | undefined> {
 		const models = this._deps.models;
@@ -160,14 +160,15 @@ export class ModelArtifactService {
 		const last = windowSets[windowSets.length - 1];
 		const { role, symbol = result.symbol } = as ?? {};
 		try {
-			const attempt = role ? undefined : await nextAttempt(models, symbol);
-			if (!role && attempt === undefined) {
+			const judged = !role || role === "allocator";
+			const attempt = judged ? await nextAttempt(models, symbol) : undefined;
+			if (judged && attempt === undefined) {
 				MODEL_ARTIFACTS_TOTAL.inc({ result: "skipped" });
 				return;
 			}
-			const admission = role
-				? undefined
-				: assessAdmission(result.bestFitnessMeta, last?.test ?? [], attempt);
+			const admission = judged
+				? assessAdmission(result.bestFitnessMeta, last?.test ?? [], attempt)
+				: undefined;
 			const layout = this._layout(isEventDriven(result.bestGenome.rl.horizon));
 			const stored = await models.save({
 				symbol,
@@ -190,7 +191,7 @@ export class ModelArtifactService {
 			});
 			MODEL_ARTIFACTS_TOTAL.inc({ result: "stored" });
 			const admissible = admission?.admissible ?? false;
-			if (!role) {
+			if (judged) {
 				MODEL_ADMISSION_TOTAL.inc({
 					result: admissible ? "admissible" : "rejected",
 				});

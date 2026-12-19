@@ -6,6 +6,7 @@ import {
 	worstPriceFactor,
 } from "@trading-model/contracts/order-intent";
 import { expectedInputDim } from "@trading-model/model-runtime/agent/decision-events";
+import { isConsistentCandle } from "@trading-model/model-runtime/features/feature-builder";
 import { MARKET_LOOKBACK_BARS } from "@trading-model/model-runtime/features/market-groups";
 import type { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
 import type { ModelArtifactReader } from "@trading-model/model-runtime/model-artifact-reader";
@@ -110,6 +111,8 @@ interface Ctx {
 	refused: Map<string, string>;
 	audited: Set<string>;
 	decided: Map<string, number>;
+	/** Symbol -> slices already taken by risk-execution on a bar: a retry of the same bar goes on at the next rank. */
+	slicesSent: Map<string, { bar: number; count: number }>;
 	/** Symbol -> last skip logged, cleared by a decision. */
 	skipped: Map<string, string>;
 }
@@ -201,7 +204,8 @@ async function sendSlices(
 	);
 	// A cap rounded down to 0 sends nothing: Intent.parse would refuse a zero quantity on every pass.
 	let remaining = slice > 0 ? quantity : 0;
-	let rank = 0;
+	const done = ctx.slicesSent.get(symbol);
+	let rank = done?.bar === bar ? done.count : 0;
 	let reason = "";
 	while (remaining > 0) {
 		const part = Math.min(remaining, slice);
@@ -241,6 +245,7 @@ async function sendSlices(
 			break;
 		}
 		remaining = floor8(remaining - part);
+		ctx.slicesSent.set(symbol, { bar, count: rank });
 	}
 	return { remaining, reason };
 }
@@ -355,9 +360,13 @@ async function decide(
 			candles,
 			records,
 		});
-	// A gap left too few bars, or the bar is not usable: try again on the next pass.
+	// Too few bars after the last gap, or the bar is not usable: try again on the next pass.
 	if (!decision || decision.barTimestamp !== bar) {
-		skip(ctx, model, "missing-bar");
+		skip(
+			ctx,
+			model,
+			candles.every(isConsistentCandle) ? "gap" : "inconsistent-bar"
+		);
 		return;
 	}
 	if (ctx.deps.trainedBarsOnly && !decision.decisionBar) {
@@ -509,6 +518,7 @@ export function createDecisionTick(deps: Deps) {
 		refused: new Map(),
 		audited: new Set(),
 		decided: new Map(),
+		slicesSent: new Map(),
 		skipped: new Map(),
 	};
 	return async (): Promise<void> => {

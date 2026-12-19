@@ -6,6 +6,7 @@ import {
 	type ModelManifest,
 	verifyModel,
 } from "@trading-model/model-runtime/model-manifest";
+import { withEncoderComponents } from "@trading-model/model-runtime/neural-network/encoder-layout";
 import {
 	MODEL_EVALUATIONS_TOTAL,
 	MODEL_REPLAY_SHARPE_GAP,
@@ -56,7 +57,8 @@ async function loadSector(
 	signal: AbortSignal
 ): Promise<SectorInput | undefined> {
 	const components = (manifest.components ?? []).flatMap(
-		({ symbol, version }) => (symbol ? [{ symbol, version }] : [])
+		({ symbol, version, role }) =>
+			symbol && role !== "encoder" ? [{ symbol, version }] : []
 	);
 	if (components.length === 0) {
 		return undefined;
@@ -76,13 +78,27 @@ async function loadSector(
 			const { genome } = analyst.manifest;
 			return {
 				symbol,
-				analyst: { genome, weights: toFloats(analyst.weights) },
+				analyst: {
+					genome,
+					weights: await withEncoderComponents(
+						deps.trainer,
+						analyst.manifest,
+						toFloats(analyst.weights)
+					),
+				},
 				candles,
 			};
 		})
 	);
 	return {
-		manager: { genome: manifest.genome, weights: toFloats(weights) },
+		manager: {
+			genome: manifest.genome,
+			weights: await withEncoderComponents(
+				deps.trainer,
+				manifest,
+				toFloats(weights)
+			),
+		},
 		pooling: manifest.pooling ?? "mean+max",
 		assets,
 	};
@@ -155,7 +171,18 @@ async function replay(
 		: undefined;
 	// A late answer must not be replayed once the delivery was abandoned.
 	signal.throwIfAborted();
-	return replayOutcome(window, manifest, weights, candles, records);
+	const merged = await withEncoderComponents(
+		deps.trainer,
+		manifest,
+		toFloats(weights)
+	);
+	return replayOutcome(
+		window,
+		manifest,
+		new Uint8Array(merged.buffer),
+		candles,
+		records
+	);
 }
 
 /**

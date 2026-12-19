@@ -205,6 +205,8 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(state.hwm).toBe(equity(state));
 		expect(emitted[0]).toMatchObject({ hwm: state.hwm });
 		expect(emitted[0].previousHwm).toBeGreaterThan(state.hwm);
+		await ctx.svc.rearm(GLOBAL, "again", "owner"); // not engaged any more
+		expect(emitted).toHaveLength(1);
 		await ctx.svc.tick();
 		expect(ctx.global()).toBeNull();
 	});
@@ -401,6 +403,7 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		const pending = svc.submitIntent(intent());
 		await svc.engage(symbolTarget("ETHUSDT"), "manual", "op");
 		expect(await svc.cancel("rx-none")).toBe("not_found");
+		expect(await svc.cancel("__proto__")).toBe("not_found");
 		world.clock += 1;
 		release?.();
 		expect((await pending).reason).toBe("stale_price");

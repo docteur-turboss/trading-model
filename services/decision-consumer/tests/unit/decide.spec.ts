@@ -77,7 +77,9 @@ function build(
 	};
 	// One bar, so the probe finds it; decideOnLastBar is mocked.
 	const scraper = {
-		candles: jest.fn<(...args: any[]) => any>(async () => [{}]),
+		candles: jest.fn<(...args: any[]) => any>(async () => [
+			{ open: 1, high: 1, low: 1, close: 1 },
+		]),
 		marketRecords: jest.fn<(...args: any[]) => any>(async () => "records"),
 	};
 	let now = NOW;
@@ -220,6 +222,14 @@ describe("decision tick", () => {
 			{ openBuy: 0.5, openSell: 0.2 },
 		],
 		[
+			"a buy under the cap net of an open sell",
+			3,
+			0,
+			"buy",
+			1.43366336,
+			{ openSell: 0.2 },
+		],
+		[
 			"a buy under the cap net of open buys",
 			3,
 			0,
@@ -334,6 +344,28 @@ describe("decision tick", () => {
 		}
 	});
 
+	it("resends the remainder of a partly sent order under the next rank", async () => {
+		target(BAR, 1.5);
+		const { tick, risk } = build({ held: 0, notionalPct: 0.05 });
+		risk.send.mockResolvedValueOnce({ status: "accepted" });
+		risk.send.mockRejectedValueOnce(new Error("down"));
+		await tick();
+		risk.position.mockResolvedValue({
+			quantity: 0,
+			openBuy: 0.81683168,
+			openSell: 0,
+		});
+		risk.send.mockResolvedValue({ status: "accepted" });
+		await tick();
+		const sent = risk.send.mock.calls.map(([intent]) => intent);
+		expect(sent.map((i) => i.decisionId)).toEqual([
+			`BTCUSDT:${BAR}`,
+			`BTCUSDT:${BAR}:1`,
+			`BTCUSDT:${BAR}:1`,
+		]);
+		expect(sent[2].quantity).toBeCloseTo(0.68316832, 7);
+	});
+
 	it("sends 0.29 whole and nothing when the cap rounds to 0", async () => {
 		target(BAR, 0.29);
 		const a = build({ held: 0 });
@@ -426,6 +458,16 @@ describe("decision tick", () => {
 		expect(risk.send).not.toHaveBeenCalled();
 	});
 
+	it("names an inconsistent candle apart from a gap when the window is too short", async () => {
+		const { tick, scraper } = build();
+		scraper.candles.mockResolvedValue([{ open: 1, high: 1, low: 2, close: 1 }]);
+		decideOnLastBar.mockReturnValue(undefined);
+		await tick();
+		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
+			expect.objectContaining({ labels: { reason: "inconsistent-bar" } }),
+		]);
+	});
+
 	it("counts every skip and logs it only when it changes", async () => {
 		const { tick, risk, nextBar } = build();
 		decideOnLastBar.mockReturnValue(undefined);
@@ -434,7 +476,7 @@ describe("decision tick", () => {
 		expect(risk.send).not.toHaveBeenCalled();
 		expect(warn).toHaveBeenCalledTimes(1);
 		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
-			expect.objectContaining({ labels: { reason: "missing-bar" }, value: 2 }),
+			expect.objectContaining({ labels: { reason: "gap" }, value: 2 }),
 		]);
 		const failed = (from: number) =>
 			new Error(`HTTP 503 on GET /candles?from=${from}`);
