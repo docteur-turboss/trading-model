@@ -115,9 +115,20 @@ export class TrainingLoop {
 	 * The dataset is the stored window ending now, not what the bus delivered
 	 * since this pod started (ADR-0044). False when it cannot be read.
 	 */
-	private async _loadStoredCandles(symbol: TradingSymbol): Promise<boolean> {
+	private async _loadStoredCandles(
+		symbol: TradingSymbol,
+		maxDataAgeMs: number
+	): Promise<boolean> {
 		try {
 			const now = Date.now();
+			// A late minute symbol is left as the buffer holds it: one light read instead of the full window.
+			if (
+				!this._deps.daily?.has(symbol) &&
+				(await this._deps.history.newestClose(symbol, now, maxDataAgeMs)) ===
+					undefined
+			) {
+				return true;
+			}
 			const candles = await this._deps.history.loadWindow(
 				symbol,
 				now,
@@ -274,7 +285,7 @@ export class TrainingLoop {
 		for (let offset = 0; offset < symbols.length; offset++) {
 			const index = (this._nextIndex + offset) % symbols.length;
 			const symbol = symbols[index];
-			const loaded = await this._loadStoredCandles(symbol);
+			const loaded = await this._loadStoredCandles(symbol, maxDataAgeMs);
 			if (stopped.aborted) {
 				return false;
 			}
@@ -358,15 +369,17 @@ export class TrainingLoop {
 		const others = (this._deps.sharedTrunk ?? []).filter(
 			(member) => member !== symbol
 		);
-		const loaded = await Promise.all(
-			others.map((other) => this._loadStoredCandles(other))
-		);
-		return [
-			symbol,
-			...others.filter(
-				(other, index) => loaded[index] && this._isReady(other, maxDataAgeMs)
-			),
-		];
+		const group = [symbol];
+		// One read at a time: the group never loads several full windows at once.
+		for (const other of others) {
+			if (
+				(await this._loadStoredCandles(other, maxDataAgeMs)) &&
+				this._isReady(other, maxDataAgeMs)
+			) {
+				group.push(other);
+			}
+		}
+		return group;
 	}
 
 	/**

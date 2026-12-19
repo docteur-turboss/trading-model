@@ -54,7 +54,10 @@ describe("createTraderTrainerContainer with FEATURE_SHARED_TRUNK", () => {
 				TRAINER_TEST_SPLIT: 0.15,
 				TRAINER_WALK_FORWARD_FOLDS: 1,
 			} as never,
-			{ loadWindow: async () => candles } as never,
+			{
+				loadWindow: async () => candles,
+				newestClose: async () => Date.now(),
+			} as never,
 			{} as never
 		);
 	};
@@ -66,7 +69,7 @@ describe("createTraderTrainerContainer with FEATURE_SHARED_TRUNK", () => {
 			.mockResolvedValue({ success: true } as never);
 
 		trainingLoop.start({ symbols, intervalMs: 60_000, maxDataAgeMs: 120_000 });
-		await new Promise((resolve) => setImmediate(resolve));
+		await new Promise((resolve) => setTimeout(resolve, 20));
 		await trainingLoop.stop();
 
 		expect(trainGroup).toHaveBeenCalledWith(symbols);

@@ -50,7 +50,10 @@ describe("TrainingLoop", () => {
 	let lastClose: Map<TradingSymbol, number | undefined>;
 	let candleCount: number;
 	let gapAt: number | undefined;
-	let history: { loadWindow: jest.Mock<(...args: any[]) => any> };
+	let history: {
+		loadWindow: jest.Mock<(...args: any[]) => any>;
+		newestClose: jest.Mock<(...args: any[]) => any>;
+	};
 	let replaceCandles: jest.Mock<(...args: any[]) => any>;
 	let loop: TrainingLoop;
 
@@ -113,7 +116,10 @@ describe("TrainingLoop", () => {
 		lastClose = new Map();
 		candleCount = 1000;
 		gapAt = undefined;
-		history = { loadWindow: jest.fn(async () => [{ timestamp: 1 }]) };
+		history = {
+			loadWindow: jest.fn(async () => [{ timestamp: 1 }]),
+			newestClose: jest.fn(async () => NOW - MINUTE),
+		};
 		replaceCandles = jest.fn();
 		makeLoop();
 	});
@@ -131,6 +137,14 @@ describe("TrainingLoop", () => {
 		lastClose.set(BTC, NOW - DAY);
 		await runOnce();
 		expect(train).toHaveBeenCalledTimes(2);
+	});
+
+	it("a late symbol costs one light read, not its full window", async () => {
+		history.newestClose.mockResolvedValue(undefined);
+		await runOnce();
+		expect(history.newestClose).toHaveBeenCalledTimes(1);
+		expect(history.loadWindow).not.toHaveBeenCalled();
+		expect(train).not.toHaveBeenCalled();
 	});
 
 	it("FEATURE_SHARED_TRUNK trains the fresh symbols of the group in one session", async () => {
