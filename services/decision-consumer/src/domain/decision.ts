@@ -82,7 +82,7 @@ export interface Held {
 
 /**
  * Order quantity bounded by the real position net of open sells (sale) or the room left under the exposure cap,
- * open buys included (buy), 8 decimals.
+ * open orders included (buy), 8 decimals.
  * A buy is valued at the worst price risk-execution can check: market up to reference / (1 - band), limit band above it.
  */
 export function sized(
@@ -98,7 +98,10 @@ export function sized(
 		(manifest.riskLimits?.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION);
 	const room =
 		order.side === "buy"
-			? Math.max(0, cap / (price * worstPriceFactor(bandPct)) - held - openBuy)
+			? Math.max(
+					0,
+					cap / (price * worstPriceFactor(bandPct)) - held - openBuy - openSell
+				)
 			: held - openSell;
 	return floor8(Math.min(order.quantity, room));
 }
