@@ -141,10 +141,17 @@ describe("TrainingLoop", () => {
 
 	it("a late symbol costs one light read, not its full window", async () => {
 		history.newestClose.mockResolvedValue(undefined);
+		lastClose.set(BTC, NOW - 180 * MINUTE);
 		await runOnce();
 		expect(history.newestClose).toHaveBeenCalledTimes(1);
 		expect(history.loadWindow).not.toHaveBeenCalled();
 		expect(train).not.toHaveBeenCalled();
+	});
+
+	it("a late symbol with an empty buffer still loads its window (staleness alert)", async () => {
+		history.newestClose.mockResolvedValue(undefined);
+		await runOnce();
+		expect(history.loadWindow).toHaveBeenCalled();
 	});
 
 	it("FEATURE_SHARED_TRUNK trains the fresh symbols of the group in one session", async () => {

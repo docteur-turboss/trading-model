@@ -121,9 +121,11 @@ export class TrainingLoop {
 	): Promise<boolean> {
 		try {
 			const now = Date.now();
-			// A late minute symbol is left as the buffer holds it: one light read instead of the full window.
+			// A late minute symbol with a filled buffer is left as is: one light read instead of the full window.
+			// An empty buffer is loaded anyway, so the staleness alert still has a last candle.
 			if (
 				!this._deps.daily?.has(symbol) &&
+				this._deps.dataBuffer.getLastCandleCloseTime(symbol) !== undefined &&
 				(await this._deps.history.newestClose(symbol, now, maxDataAgeMs)) ===
 					undefined
 			) {
