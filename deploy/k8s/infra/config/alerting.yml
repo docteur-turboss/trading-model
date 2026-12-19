@@ -617,7 +617,7 @@ groups:
           severity: warning
         annotations:
           summary: 'A signal source fails to be collected'
-          description: '{{ $labels.source }} failed {{ $value | humanize }} collections in 24 hours: its signals are missing or stale (fetch_error: source down or refusing, 403 from SEC EDGAR without SIGNAL_CONTACT_EMAIL; invalid_payload: its format changed; restatement_gap: a split rewrite lacks a stored session, the asset price is frozen; store_error: MySQL).'
+          description: '{{ $labels.source }} failed {{ $value | humanize }} collections in 24 hours: its signals are missing or stale (fetch_error: source down or refusing, 403 from SEC EDGAR without SIGNAL_CONTACT_EMAIL; invalid_payload: its format changed; store_error: MySQL).'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-market-data-stale.md#signalcollectionfailing'
 
       # No successful collection past the source threshold (maxAgeSeconds, else 3 cron periods); no collecting pod, no series.
