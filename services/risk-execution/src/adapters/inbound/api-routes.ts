@@ -53,9 +53,10 @@ export const RISK_API = {
 		path: "/positions/:symbol",
 		summary:
 			"Real paper position of a symbol (0 when flat) and its open quantities: the consumer sizes orders on it",
-		params: z.object({ symbol: z.string().min(1) }),
+		params: z.object({ symbol: InstrumentSymbol }),
 		responses: {
 			200: PositionRead,
+			400: ErrorResponse,
 			403: ErrorResponse,
 		},
 	}),
