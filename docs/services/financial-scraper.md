@@ -161,7 +161,7 @@ quarantined at once on 401, 403 or `Retry-After`, after 3 failed ticks otherwise
 normalized by its adapter, checked against the schema and stored.
 `fs_signal_collections_total{source,result}` counts the requests by result:
 `success`, `not_modified` (304: nothing to store, counts as fresh), `not_found` (404 on a source with `notFoundIsEmpty`: no fact, not a failure), `fetch_error`, `invalid_payload` (the source changed its format: logged,
-nothing stored), `store_error`. Every request sends the User-Agent
+nothing stored), `restatement_gap` (a split reread lacks a stored session: nothing stored, price frozen), `store_error`. Every request sends the User-Agent
 `automated news analysis <SIGNAL_CONTACT_EMAIL>` (rules for that address: [third-party-dpas.md](../compliance/third-party-dpas.md#signal-sources-adr-0036)): SEC EDGAR answers 403
 without the e-mail; NWS and Wikimedia accept the repository URL sent when it
 is unset. A value that

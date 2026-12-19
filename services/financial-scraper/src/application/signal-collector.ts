@@ -44,6 +44,7 @@ import { type QuarantineStore, SourceQuarantine } from "./source-quarantine";
 const FAILURES = [
 	"fetch_error",
 	"invalid_payload",
+	"restatement_gap",
 	"store_error",
 	"skipped_quarantine",
 ] as const;
@@ -183,7 +184,7 @@ function _assertCovered(
 	const lost = stored.filter(({ id }) => !reread.has(id));
 	if (lost.length > 0) {
 		// A partial rewrite would mix scales, and the new window would hide the split for good.
-		throw new InvalidPayloadError(
+		throw new Error(
 			`Reread lacks stored session(s): ${lost.map(({ observedAt }) => observedAt.slice(0, 10)).join(", ")}`
 		);
 	}
@@ -360,6 +361,7 @@ export class SignalCollector {
 						),
 						...signals,
 					];
+					result = "restatement_gap";
 					_assertCovered(stale.stored, signals);
 					result = "store_error";
 				}

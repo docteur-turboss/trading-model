@@ -420,6 +420,9 @@ describe("SignalCollector", () => {
 			const values = [...stored.values()].map((row: any) => row.payload.value);
 			expect([values.at(-1), values[0]]).toEqual(closes);
 			expect(values[1]).toBe(values[0]);
+			expect((await counted())["test-source:restatement_gap"]).toBe(
+				gap ? 1 : undefined
+			);
 		}
 	);
 
@@ -492,6 +495,7 @@ describe("SignalCollector", () => {
 		expect(await counted()).toEqual({
 			[`${SOURCE.id}:fetch_error`]: 0,
 			[`${SOURCE.id}:invalid_payload`]: 0,
+			[`${SOURCE.id}:restatement_gap`]: 0,
 			[`${SOURCE.id}:store_error`]: 0,
 			[`${SOURCE.id}:skipped_quarantine`]: 0,
 		});
