@@ -1,3 +1,4 @@
+import { expectedInputDim } from "@trading-model/model-runtime/agent/decision-events";
 import type { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
 import type { ModelArtifactReader } from "@trading-model/model-runtime/model-artifact-reader";
 import {
@@ -21,7 +22,7 @@ import {
 } from "../domain/model-evaluation";
 
 type Trainer = Pick<ModelArtifactReader<ModelManifest>, "manifest" | "weights">;
-type Scraper = Pick<ScraperClient, "candles">;
+type Scraper = Pick<ScraperClient, "candles" | "marketRecords">;
 
 /** Whole evaluation, under the bus handler deadline (85 s) so it stops before its redelivery starts. */
 const EVALUATION_BUDGET_MS = 75_000;
@@ -134,6 +135,7 @@ async function replay(
 		signal.throwIfAborted();
 		return compositionOutcome(window, manifest, weights, loaded);
 	}
+	const { genome, features } = manifest;
 	// A read error propagates: the delivery fails and the bus retries it (ADR-0073).
 	const candles = await deps.scraper.candles(
 		manifest.symbol,
@@ -142,9 +144,18 @@ async function replay(
 		window.intervalMs,
 		signal
 	);
+	const records = expectedInputDim(genome.rl.horizon, features?.fields)
+		.marketGroups
+		? await deps.scraper.marketRecords(
+				manifest.symbol,
+				window.from,
+				window.to,
+				signal
+			)
+		: undefined;
 	// A late answer must not be replayed once the delivery was abandoned.
 	signal.throwIfAborted();
-	return replayOutcome(window, manifest, weights, candles);
+	return replayOutcome(window, manifest, weights, candles, records);
 }
 
 /**

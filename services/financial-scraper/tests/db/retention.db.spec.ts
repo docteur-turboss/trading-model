@@ -105,7 +105,7 @@ beforeAll(async () => {
 	for (const [table, column] of ALL) {
 		await db.query(`DROP TABLE IF EXISTS \`${table}\``);
 		await db.query(
-			`CREATE TABLE \`${table}\` (id INT AUTO_INCREMENT PRIMARY KEY, \`${column}\` DATETIME(3) NOT NULL, INDEX idx_t (\`${column}\`))`
+			`CREATE TABLE \`${table}\` (${table === AUDIT[0] ? "chain_sequence" : "id"} INT AUTO_INCREMENT PRIMARY KEY, \`${column}\` DATETIME(3) NOT NULL, INDEX idx_t (\`${column}\`))`
 		);
 	}
 });
@@ -156,6 +156,18 @@ describe("scripts/retention-mysql.sh — real MySQL", () => {
 		expect(await count("market_order_books")).toBe(0);
 		expect(await count(DOCUMENTS[0])).toBe(1);
 		expect(await count(AUDIT[0])).toBe(1);
+	});
+
+	it("should purge audit events only as a continuous chain prefix", async () => {
+		// Sequence 3 is unexpired: expired sequence 4 must stay, or the chain would have a gap.
+		await insertAged(AUDIT[0], 1, 1, -1, 1);
+
+		retention({ RETENTION_BATCH_SIZE: "1" });
+
+		const [rows] = await db.query(
+			"SELECT chain_sequence AS s FROM audit_events ORDER BY 1"
+		);
+		expect((rows as { s: number }[]).map((r) => r.s)).toEqual([3, 4]);
 	});
 
 	it("should publish metrics, keep purging the other tables and the last success time, and exit 1 when a table fails", async () => {

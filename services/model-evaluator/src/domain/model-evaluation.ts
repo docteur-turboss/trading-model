@@ -1,7 +1,8 @@
 import { normalizeError } from "@trading-model/contracts/errors";
 import type { CandleData } from "@trading-model/contracts/market-data.types";
-import { marketInputDim } from "@trading-model/model-runtime/agent/decision-events";
+import { expectedInputDim } from "@trading-model/model-runtime/agent/decision-events";
 import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
+import type { MarketRecords } from "@trading-model/model-runtime/features/market-groups";
 import {
 	KEY_PART,
 	type ModelManifest,
@@ -56,9 +57,10 @@ export type EvaluationRecord = {
 function windowBars(
 	window: ReplayWindow,
 	{ network, rl }: PolicyGenome,
-	candles: readonly CandleData[]
+	candles: readonly CandleData[],
+	fields?: readonly string[]
 ): CandleData[] | string {
-	if (network.inputDim > marketInputDim(rl.horizon)) {
+	if (network.inputDim > expectedInputDim(rl.horizon, fields).dim) {
 		return "signals-unsupported";
 	}
 	const bars = candles.filter((candle) => candle.closeTimestamp <= window.to);
@@ -148,11 +150,12 @@ function greedy(run: () => SegmentRatios & ReplayCosts): ReplayOutcome {
  */
 export function replayOutcome(
 	window: ReplayWindow,
-	{ genome, riskLimits }: ModelManifest,
+	{ genome, riskLimits, features }: ModelManifest,
 	weights: Uint8Array,
-	candles: readonly CandleData[]
+	candles: readonly CandleData[],
+	records?: MarketRecords
 ): ReplayOutcome {
-	const bars = windowBars(window, genome, candles);
+	const bars = windowBars(window, genome, candles, features?.fields);
 	if (typeof bars === "string") {
 		return { replay: "failed", reason: bars };
 	}
@@ -166,6 +169,7 @@ export function replayOutcome(
 				maxExposureFraction: riskLimits?.maxExposureFraction,
 			},
 			candles: bars,
+			records,
 		})
 	);
 }
