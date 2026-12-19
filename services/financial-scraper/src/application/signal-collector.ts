@@ -243,13 +243,18 @@ export class SignalCollector {
 		for (const [index, request] of source.requests.entries()) {
 			// One after the other, at most maxRequestsPerMinute: free sources are not to be burst.
 			if (signal?.aborted) {
-				return;
+				break;
 			}
 			if (index > 0) {
 				await this._deps.sleep(spacingMs);
 			}
 			const failure = await this._collectRequest(source, request, signal);
 			fetchFailure ??= failure;
+		}
+		const adapter = this._deps.adapters.get(source.adapter);
+		if (adapter && "normalizeDocuments" in adapter) {
+			// One recount per collection, after every feed's documents are stored: same final aggregates.
+			await this._saveAggregates(source);
 		}
 		// A cut cycle says nothing about the source: no quarantine step.
 		if (signal?.aborted) {
@@ -341,7 +346,6 @@ export class SignalCollector {
 				result = "store_error";
 				await this._deps.documents.save(documents);
 				count = documents.length;
-				await this._saveAggregates();
 			} else {
 				signals = this._toSignals(source, request, payload, ingestedAt);
 				result = "store_error";
@@ -430,17 +434,28 @@ export class SignalCollector {
 	}
 
 	/** Recounts the current day: after a failure, the next feed of the same day repairs it. */
-	private async _saveAggregates(): Promise<void> {
+	private async _saveAggregates(source: Source): Promise<void> {
 		const now = this._deps.now();
 		// The day before yesterday: 48 h before any document of today.
 		const since = now - (now % DAY_MS) - 2 * DAY_MS;
-		await this._deps.store.save(
-			dailyAggregates(
-				await this._deps.documents.findSince(since),
-				this._deps.assets,
-				now
-			)
-		);
+		try {
+			await this._deps.store.save(
+				dailyAggregates(
+					await this._deps.documents.findSince(since),
+					this._deps.assets,
+					now
+				)
+			);
+		} catch (err) {
+			SIGNAL_COLLECTIONS_TOTAL.inc({
+				source: source.id,
+				result: "store_error",
+			});
+			getLogger().error("Signal aggregates failed", {
+				context: { source: source.id },
+				error: err,
+			});
+		}
 	}
 
 	/**
