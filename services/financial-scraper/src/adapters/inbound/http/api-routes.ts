@@ -1,4 +1,14 @@
 import {
+	Candle,
+	CandlesLatest,
+	DATE_TIME,
+	keysetPage,
+	MARKET,
+	OrderBook,
+	TradeBar,
+	windowPage,
+} from "@trading-model/contracts/http-reads";
+import {
 	CandleInterval,
 	SourceType,
 } from "@trading-model/contracts/market-data.types";
@@ -110,29 +120,6 @@ const PAGE_QUERY = z
 /** Most signals one answer holds; past it the answer says `truncated`. */
 export const MAX_SIGNALS_PER_ANSWER = 5000;
 
-/** MySQL `DATETIME` columns, serialized by `Date#toJSON`. */
-const DATE_TIME = z.iso.datetime();
-
-const MARKET = {
-	symbol: z.string(),
-	market: z.string(),
-	source: z.string(),
-};
-
-const Candle = z.object({
-	...MARKET,
-	interval: z.string(),
-	open: z.number(),
-	high: z.number(),
-	low: z.number(),
-	close: z.number(),
-	volume: z.number(),
-	/** Absent when the source does not report it. */
-	trades: z.number().int().optional(),
-	timestamp: DATE_TIME,
-	closeTimestamp: DATE_TIME,
-});
-
 const Ticker = z.object({
 	...MARKET,
 	open: z.number(),
@@ -156,14 +143,27 @@ function query<
 		params,
 		query: PAGE_QUERY,
 		responses: {
-			200: z.object({
-				/** Oldest first, then by insertion order. */
-				rows: z.array(item),
-				/** Pass as `after` for the next page; null on the last page. */
-				nextCursor: z.string().nullable(),
-				/** Rows are left past this page: `nextCursor !== null`. */
-				truncated: z.boolean(),
-			}),
+			200: keysetPage(item),
+			400: ErrorResponse,
+		},
+	});
+}
+
+function window<
+	const Path extends string,
+	Limit extends z.ZodType,
+	Item extends z.ZodType,
+>(path: Path, summary: string, limit: Limit, item: Item) {
+	return defineRoute({
+		method: "GET",
+		path,
+		summary,
+		params: BY_SYMBOL,
+		query: z
+			.object({ from: ISO_DATE_MS, to: ISO_DATE_MS, limit })
+			.refine(...FROM_BEFORE_TO),
+		responses: {
+			200: windowPage(item),
 			400: ErrorResponse,
 		},
 	});
@@ -188,65 +188,18 @@ export const SCRAPER_API = {
 		BY_SYMBOL,
 		Candle
 	),
-	orderBooksBySymbol: defineRoute({
-		method: "GET",
-		path: "/v2/order-books/symbols/:symbol",
-		summary:
-			"Stored order book snapshots of a symbol taken in [from, to), oldest first",
-		params: BY_SYMBOL,
-		query: z
-			.object({
-				from: ISO_DATE_MS,
-				to: ISO_DATE_MS,
-				limit: LIMIT.pipe(z.number().max(MAX_BOOK_PAGE_LIMIT)),
-			})
-			.refine(...FROM_BEFORE_TO),
-		responses: {
-			200: z.object({
-				rows: z.array(
-					z.object({
-						...MARKET,
-						timestamp: DATE_TIME,
-						/** `[price, quantity]` pairs, best level first. */
-						bids: z.array(z.array(z.number())),
-						asks: z.array(z.array(z.number())),
-					})
-				),
-				/** Rows are left: ask again from 1 ms after the last one. */
-				truncated: z.boolean(),
-			}),
-			400: ErrorResponse,
-		},
-	}),
-	tradeBarsBySymbol: defineRoute({
-		method: "GET",
-		path: "/v2/trade-bars/symbols/:symbol",
-		summary:
-			"Per-minute trade aggregates of a symbol opened in [from, to), oldest first",
-		params: BY_SYMBOL,
-		query: z
-			.object({ from: ISO_DATE_MS, to: ISO_DATE_MS, limit: LIMIT })
-			.refine(...FROM_BEFORE_TO),
-		responses: {
-			200: z.object({
-				rows: z.array(
-					z.object({
-						...MARKET,
-						/** Minute open time. */
-						timestamp: DATE_TIME,
-						tradeCount: z.number(),
-						/** Base asset quantities; `buyVolume` is the taker buys. */
-						volume: z.number(),
-						buyVolume: z.number(),
-						maxTradeQuantity: z.number(),
-					})
-				),
-				/** Rows are left: ask again from 1 ms after the last one. */
-				truncated: z.boolean(),
-			}),
-			400: ErrorResponse,
-		},
-	}),
+	orderBooksBySymbol: window(
+		"/v2/order-books/symbols/:symbol",
+		"Stored order book snapshots of a symbol taken in [from, to), oldest first",
+		LIMIT.pipe(z.number().max(MAX_BOOK_PAGE_LIMIT)),
+		OrderBook
+	),
+	tradeBarsBySymbol: window(
+		"/v2/trade-bars/symbols/:symbol",
+		"Per-minute trade aggregates of a symbol opened in [from, to), oldest first",
+		LIMIT,
+		TradeBar
+	),
 	candlesLatest: defineRoute({
 		method: "GET",
 		path: "/v2/candles/latest",
@@ -261,15 +214,7 @@ export const SCRAPER_API = {
 			interval: z.enum(CandleInterval.values()).optional(),
 		}),
 		responses: {
-			200: z.object({
-				rows: z.array(
-					z.object({
-						symbol: z.string(),
-						close: z.number(),
-						closeTimestamp: DATE_TIME,
-					})
-				),
-			}),
+			200: CandlesLatest,
 			400: ErrorResponse,
 		},
 	}),
@@ -288,10 +233,7 @@ export const SCRAPER_API = {
 				metric: z.string().min(1).optional(),
 				sourceId: z.string().min(1).optional(),
 			})
-			.refine((window) => window.from < window.to, {
-				message: "from must be before to",
-				path: ["to"],
-			}),
+			.refine(...FROM_BEFORE_TO),
 		responses: {
 			200: AssetSignalsResponse,
 			400: ErrorResponse,

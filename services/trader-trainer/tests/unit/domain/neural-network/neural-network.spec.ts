@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
+import { mseLoss } from "@trading-model/model-runtime/neural-network/backprop-engine";
 import {
 	ActivationType,
 	InitialisationType,
@@ -9,7 +10,6 @@ import type {
 	Percentage,
 	PositiveInt,
 } from "@trading-model/primitives/primitives";
-import { mseLoss } from "../../../../src/domain/neural-network/backprop-engine";
 import { NeuralNetwork } from "../../../../src/domain/neural-network/neural-network";
 import { makeNnConfig } from "../../../support/nn-config";
 

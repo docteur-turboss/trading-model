@@ -18,9 +18,13 @@ const EXCEPTIONS = join(ROOT, "docs/services/events/breaking-exceptions.json");
 const { z } = createRequire(join(ROOT, "packages/messaging-client/package.json"))("zod");
 const { EVENT_VALIDATORS } = await import(join(ROOT, "packages/messaging-client/src/messages/schemas/message-payload.schema.ts"));
 
+const { HTTP_READ_SCHEMAS } = await import(join(ROOT, "packages/contracts/src/http-reads.ts"));
+
+// Bus messages, then the inter-service HTTP reads (keyed by route).
+const schemas = { ...EVENT_VALIDATORS, ...HTTP_READ_SCHEMAS };
 const snapshot = {};
-for (const type of Object.keys(EVENT_VALIDATORS).sort()) {
-	snapshot[type] = z.toJSONSchema(EVENT_VALIDATORS[type], { unrepresentable: "any", io: "input" });
+for (const type of Object.keys(schemas).sort()) {
+	snapshot[type] = z.toJSONSchema(schemas[type], { unrepresentable: "any", io: "input" });
 }
 const generated = `${JSON.stringify(snapshot, null, "\t")}\n`;
 const mode = process.argv[2] ?? "";
@@ -44,7 +48,7 @@ function previousSnapshot() {
 
 if (mode === "--write") {
 	writeFileSync(join(ROOT, SNAPSHOT), generated);
-	console.log(`${SNAPSHOT} written (${Object.keys(snapshot).length} events)`);
+	console.log(`${SNAPSHOT} written (${Object.keys(snapshot).length} schemas)`);
 } else if (mode === "--compat") {
 	const previous = previousSnapshot();
 	if (previous) {

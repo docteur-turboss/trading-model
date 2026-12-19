@@ -1,9 +1,6 @@
 import { agentError } from "@trading-model/model-runtime/errors";
-import type {
-	ForwardContext,
-	QLearningExperience,
-} from "@trading-model/model-runtime/neural-network/type";
-import type { NeuralNetwork } from "./neural-network";
+import type { QLearningExperience } from "@trading-model/model-runtime/neural-network/type";
+import type { QNetwork } from "./neural-network";
 
 /**
  * Replay target of a stored transition: the network's current Q-values, the
@@ -14,11 +11,15 @@ import type { NeuralNetwork } from "./neural-network";
  * next call: its buffers are then overwritten.
  */
 export function computeReplayTarget(
-	nn: NeuralNetwork,
+	nn: QNetwork,
 	exp: QLearningExperience,
 	discount: number,
 	weight = 1
-): { target: Float32Array; tdError: number; context: ForwardContext } {
+): {
+	target: Float32Array;
+	tdError: number;
+	context: { output: Float32Array };
+} {
 	const context = nn.forward(exp.input, 0);
 	const target = context.output.slice();
 	const { action } = exp;

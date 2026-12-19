@@ -1,3 +1,9 @@
+import {
+	DATE_TIME,
+	OrderBook,
+	TradeBar as TradeBarRow,
+	windowPage,
+} from "@trading-model/contracts/http-reads";
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { ServiceId, TradingSymbol } from "@trading-model/primitives/primitives";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
@@ -6,7 +12,7 @@ import {
 	HttpClient,
 	serviceUrl,
 } from "@trading-model/runtime-http/http-client";
-import { z } from "zod";
+import type { z } from "zod";
 import { DAY_MS } from "../features/feature-builder";
 import {
 	type MarketRecords,
@@ -22,30 +28,11 @@ const PAGE_LIMIT = 5000;
 /** A snapshot is 5-6 KB (ADR-0053): smaller pages than candles. */
 const BOOK_PAGE_LIMIT = 1000;
 
-const LEVELS = z.array(z.tuple([z.number(), z.number()]));
-const BookPage = z.object({
-	rows: z.array(
-		z.object({
-			timestamp: z.iso.datetime().transform((value) => Date.parse(value)),
-			bids: LEVELS,
-			asks: LEVELS,
-		})
-	),
-	truncated: z.boolean(),
-});
-
-const TradeBarPage = z.object({
-	rows: z.array(
-		z.object({
-			timestamp: z.iso.datetime().transform((value) => Date.parse(value)),
-			tradeCount: z.number(),
-			volume: z.number(),
-			buyVolume: z.number(),
-			maxTradeQuantity: z.number(),
-		})
-	),
-	truncated: z.boolean(),
-});
+const ms = DATE_TIME.transform((value) => Date.parse(value));
+const BookPage = windowPage(
+	OrderBook.pick({ bids: true, asks: true }).extend({ timestamp: ms })
+);
+const TradeBarPage = windowPage(TradeBarRow.extend({ timestamp: ms }));
 
 /** Trades of one closed minute: `timestamp` its open time in ms, base asset quantities, `buyVolume` the taker buys. */
 export type TradeBar = z.infer<typeof TradeBarPage>["rows"][number];

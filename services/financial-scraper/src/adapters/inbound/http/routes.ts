@@ -14,6 +14,10 @@ import {
 	selectCandlesBy,
 	selectLatestClosedCandles,
 } from "../../outbound/persistence/schema/candles.schema";
+import type {
+	PageRow,
+	SeriesWindow,
+} from "../../outbound/persistence/schema/market-table";
 import { selectOrderBooks } from "../../outbound/persistence/schema/order-book.schema";
 import { selectTickerBy } from "../../outbound/persistence/schema/ticker24h.schema";
 import { selectTradeBars } from "../../outbound/persistence/schema/trade-bars.schema";
@@ -29,10 +33,6 @@ function json(body: unknown) {
 }
 
 type PageQuery = (page: MarketDataPage) => Promise<PageRow[]>;
-interface PageRow {
-	id: number;
-	timestamp: Date;
-}
 
 /**
  * One keyset page (ADR-0054): reads one row more than `limit` to tell whether
@@ -53,6 +53,28 @@ async function page(select: PageQuery, { limit, ...window }: MarketDataPage) {
 	});
 }
 
+/** One `[from, to)` window of a series: reads one row more than `limit` to tell whether any are left. */
+async function series<Row extends { timestamp: number }>(
+	select: (window: SeriesWindow) => Promise<Row[]>,
+	symbol: string,
+	{ from, to, limit }: { from: number; to: number; limit: number }
+) {
+	const found = await select({
+		symbol,
+		market: MarketType.Crypto,
+		source: SourceType.Binance,
+		from,
+		to,
+		limit: limit + 1,
+	});
+	return json({
+		rows: found
+			.slice(0, limit)
+			.map((row) => ({ ...row, timestamp: new Date(row.timestamp) })),
+		truncated: found.length > limit,
+	});
+}
+
 export const FINANCIAL_ROUTES = (
 	db: Pool,
 	registry: SignalRegistry
@@ -67,47 +89,12 @@ export const FINANCIAL_ROUTES = (
 	mountRoute(router, SCRAPER_API.candlesBySymbol, ({ params, query }) =>
 		page((window) => selectCandlesBy.symbol(db, params.symbol, window), query)
 	);
-	mountRoute(
-		router,
-		SCRAPER_API.orderBooksBySymbol,
-		async ({ params, query }) => {
-			// Binance, the only collector of books, stores this one series.
-			const books = await selectOrderBooks(db, {
-				symbol: params.symbol,
-				market: MarketType.Crypto,
-				source: SourceType.Binance,
-				from: query.from,
-				to: query.to,
-				limit: query.limit + 1,
-			});
-			return json({
-				rows: books
-					.slice(0, query.limit)
-					.map((book) => ({ ...book, timestamp: new Date(book.timestamp) })),
-				truncated: books.length > query.limit,
-			});
-		}
+	// Binance, the only collector of books and trades, stores these series.
+	mountRoute(router, SCRAPER_API.orderBooksBySymbol, ({ params, query }) =>
+		series((window) => selectOrderBooks(db, window), params.symbol, query)
 	);
-	mountRoute(
-		router,
-		SCRAPER_API.tradeBarsBySymbol,
-		async ({ params, query }) => {
-			// Binance, the only collector of trades, stores this one series.
-			const bars = await selectTradeBars(db, {
-				symbol: params.symbol,
-				market: MarketType.Crypto,
-				source: SourceType.Binance,
-				from: query.from,
-				to: query.to,
-				limit: query.limit + 1,
-			});
-			return json({
-				rows: bars
-					.slice(0, query.limit)
-					.map((bar) => ({ ...bar, timestamp: new Date(bar.timestamp) })),
-				truncated: bars.length > query.limit,
-			});
-		}
+	mountRoute(router, SCRAPER_API.tradeBarsBySymbol, ({ params, query }) =>
+		series((window) => selectTradeBars(db, window), params.symbol, query)
 	);
 	mountRoute(router, SCRAPER_API.candlesLatest, async ({ query }) =>
 		json({

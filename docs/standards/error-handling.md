@@ -14,7 +14,7 @@ A `catch` block, a `.catch(handler)` or a `.then(_, handler)` must do at least o
 
 ### Do not turn an infrastructure failure into a domain value
 
-An adapter must not answer `[]`, `0`, `null` or `false` for "the dependency is down" when the same value means a normal result. "Redis is unreachable" is not "the queue is empty", and "the registry did not answer" is not "no instance is registered".
+An adapter must not answer `[]`, `0`, `null` or `false` for "the dependency is down" when the same value means a normal result. "Redis is unreachable" is not "the queue is empty", and "MySQL did not answer" is not "there is no candle".
 
 - Prefer propagating, so the caller decides.
 - If the port's contract is "never throws" (fire-and-forget queues, best-effort shutdown), the adapter **logs** before returning the fallback, and callers **check the result** rather than reporting success unconditionally (`Re-queued 1/2 entries`, not `Re-queued 2 entries`).

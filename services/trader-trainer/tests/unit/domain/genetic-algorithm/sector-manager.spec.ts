@@ -13,7 +13,10 @@ import {
 	allocatorFitness,
 	runAllocatorSession,
 } from "../../../../src/domain/genetic-algorithm/allocator";
-import { network } from "../../../../src/domain/genetic-algorithm/analyst";
+import {
+	network,
+	networkConfig,
+} from "../../../../src/domain/genetic-algorithm/analyst";
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
 import type { LamarckGenome } from "../../../../src/domain/genetic-algorithm/genome";
 import { createDecisionGenome } from "../../../../src/domain/genetic-algorithm/genome-rl/decision";
@@ -218,7 +221,8 @@ describe("sector manager (ADR-0076 §4)", () => {
 					},
 				},
 			};
-			return { ...alloc, trainedWeights: network(alloc).getWeights() };
+			const nn = network(alloc, networkConfig(alloc, makePRNG(13)));
+			return { ...alloc, trainedWeights: nn.getWeights() };
 		};
 		const all = allocatorFitness(genome(2), bars, limits);
 		const one = allocatorFitness(genome(1), bars, limits);

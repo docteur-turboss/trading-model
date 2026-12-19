@@ -89,22 +89,17 @@ All service-to-service HTTP requires mutual TLS 1.3 with SPIFFE SVIDs and passes
 
 ## 7. Physical & Environmental Security
 
-Production runs on a home host: physical security is the operator's. Disk encryption is planned there (LUKS2 + Tang, which never runs on the host it unlocks, ADR-0098); staging disks are not encrypted. The platform ensures:
+Production runs on a home host: physical security is the operator's. The platform ensures:
 
 - No sensitive data written to persistent host volumes
-- Database data encrypted at rest: LUKS2 data disks planned on the production host (ADR-0098), age-encrypted backups ([Encryption at Rest](../deployment/ENCRYPTION_AT_REST.md))
+- Database data encrypted at rest: disks not encrypted yet (planned on the production host, not on staging), backups age-encrypted ([Encryption at Rest](../deployment/ENCRYPTION_AT_REST.md))
 - Secrets stored in git only encrypted with SOPS (age); the deploy workflow decrypts them into K8s Secrets, mounted as files or injected as environment variables
 
 ## 8. Operations Security
 
 ### 8.1 Logging & Monitoring
 
-| Component | Tool | Retention |
-|---|---|---|
-| Structured application logs | stdout → Promtail → Loki | 31 days (`744h`) |
-| Audit events | MySQL (audit-logger) | 1827 days (5 years) |
-| Service metrics | Prometheus → Grafana | 30 days |
-| Distributed traces | OpenTelemetry → Jaeger | 72 hours |
+Logs go to Loki (stdout → Promtail), audit events to MySQL (audit-logger), metrics to Prometheus and Grafana, traces to Jaeger (OpenTelemetry). Retention: [Data Retention Policy](data-retention-policy.md).
 
 ### 8.2 Log Redaction
 

@@ -12,13 +12,14 @@ The financial-scraper service fetches **market data only** from Binance's public
 | ------------------------------- | ---------------------------------------------- |
 | `GET /api/v3/klines`            | OHLCV candles (open, high, low, close, volume) |
 | `GET /api/v3/depth`             | Order book snapshots (bids, asks)              |
+| `GET /api/v3/aggTrades`         | Aggregate trades                               |
 | `GET /api/v3/ticker/24hr`       | 24-hour statistics                             |
 
-The three endpoints above are the only ones called, all public. No request is signed and no Binance account exists: `BINANCE_API_KEY` / `BINANCE_API_SECRET` are read by no code.
+The four endpoints above are the only ones called, all public. No request is signed and no Binance account exists: `BINANCE_API_KEY` / `BINANCE_API_SECRET` are read by no code.
 
 ### Regulatory Status (MiCA)
 
-Binance holds no MiCA authorisation. Since 1 July 2026 it no longer accepts sign-ups, deposits or new spot orders from EEA residents and plans to apply in France (AMF). This concerns account holders; the platform has none. On 2026-10-30 every endpoint above answered from France without a key, on `api.binance.com` and `data-api.binance.vision`. Consuming public market data is not receiving a crypto-asset service under MiCA.
+Binance holds no MiCA authorisation. Since 1 July 2026 it no longer accepts sign-ups, deposits or new spot orders from EEA residents and plans to apply in France (AMF). This concerns account holders; the platform has none. On 2026-10-30 the `klines`, `depth` and `ticker` endpoints answered from France without a key, on `api.binance.com` and `data-api.binance.vision`. Consuming public market data is not receiving a crypto-asset service under MiCA.
 
 The residual risk is a geo-block of the public API (HTTP 451). It is alerted (`BinanceRestrictedLocation`), and the fallbacks and re-examination triggers are set in [ADR-0026](../adr/0026-binance-public-market-data-kept.md).
 
@@ -35,7 +36,7 @@ No DPA is required: market data only, no personal identifier, and Binance is a p
 The financial-scraper collector also reads the public sources of its signal
 registry. Each
 request is an HTTPS GET; only the request itself, the API key of FRED, EIA and
-Twelve Data, and its User-Agent are sent: `automated news analysis <SIGNAL_CONTACT_EMAIL>`. That
+Twelve Data, the CourtListener token, and its User-Agent are sent: `automated news analysis <SIGNAL_CONTACT_EMAIL>`. That
 e-mail must be a functional, non-nominative address (a dedicated project alias,
 never a person's e-mail), so no personal data is sent. It reaches every source
 (SEC EDGAR, NWS and Wikimedia in the United States included; see the
@@ -153,7 +154,7 @@ Provider terms below were read on 2026-11-23 from the providers' public privacy 
 | Mechanism | To be confirmed by the operator (GitHub's DPA and DPF certification) |
 | DPA | To be filled in by the operator |
 
-### Off-site S3 store (backups, up to 5 years)
+### Off-site S3 store (backups, up to about 10 years)
 
 | Field | Value |
 | ----- | ----- |

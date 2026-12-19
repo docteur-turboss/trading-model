@@ -16,7 +16,7 @@
 |---|---|---|
 | **Art. 1(1)** — Clearly describe system design and operation | Architecture documented in `docs/architecture/`, ADRs in `docs/adr/`, agent topology defined in `services/trader-trainer/src/domain/neural-network/` | ✅ Documented |
 | **Art. 1(2)** — Identify trading algorithms, logic, constraints | GA population evolution + DQN policy network. Constraints: position sizing, market data window (`TRAINER_DATA_WINDOW` candles), train/validation/test split (`TRAINER_TEST_SPLIT` cut first, then `TRAINER_VALIDATION_SPLIT`) | ✅ Implemented |
-| **Art. 1(3)** — Risk management controls pre-deployment | Timeouts and bounded retries on service-to-service calls (`packages/runtime-http/src/http-client.ts`), exposure cap `maxExposureFraction` (0.1 in training). No order frequency limit, no kill switch | 🟡 Partial |
+| **Art. 1(3)** — Risk management controls pre-deployment | Timeouts and bounded retries on service-to-service calls (`packages/runtime-http/src/http-client.ts`), exposure cap `maxExposureFraction` (0.1 in training). Order frequency limit and kill switch in `risk-execution` (paper only); none in the trainer simulation | 🟡 Partial |
 | **Art. 1(4)** — Business continuity arrangements | Docker Compose health checks, K8s HPA + PDB, database failover runbooks (`docs/operations/runbooks/runbook-database-failover.md`) | ✅ Documented |
 
 ## 3. Governance & Testing Requirements (RTS 6 Art. 3-5)
@@ -27,8 +27,8 @@ The platform must demonstrate that algorithmic trading systems conform to specif
 
 | Test | Implementation | Evidence |
 |---|---|---|
-| **Market data integrity** — input validation and sanitisation | Zod schemas validate all incoming market data (`services/financial-scraper/src/adapters/outbound/binance/`) | Integration tests |
-| **Agent behaviour bounds** — max exposure only | `maxExposureFraction` (0.1, manifest `riskLimits`) reduces a buy to that fraction of the initial cash at the fill price (refused only when nothing is left) (`packages/model-runtime/src/env/multi-asset-wallet.ts`, validated in `wallet-config.ts`). No order frequency limit exists | Unit tests |
+| **Market data integrity** — input validation and sanitisation | No schema validation of Binance responses: the normalizers check candles (invalid ones dropped) and aggregate trades, prices and volumes must be finite and non-negative (`services/financial-scraper/src/adapters/outbound/binance/normalizers/`) | Unit tests (`services/financial-scraper/tests/unit/adapters/outbound/binance/`) |
+| **Agent behaviour bounds** — max exposure only | `maxExposureFraction` (0.1, manifest `riskLimits`) reduces a buy to that fraction of the initial cash at the fill price (refused only when nothing is left) (`packages/model-runtime/src/env/multi-asset-wallet.ts`, validated in `wallet-config.ts`). No order frequency limit in this wallet | Unit tests |
 | **Order generation validation** — no erroneous orders | Training operates in simulation mode only; no real order execution | N/A (simulation only) |
 | **Kill functionality** — ability to halt trading | Implemented in `risk-execution`, paper only, see [Loss Limits and Kill Switch Policy](risk-limits-policy.md) §8 (Status) | ⚠️ Paper only, no live adapter |
 
@@ -37,8 +37,8 @@ The platform must demonstrate that algorithmic trading systems conform to specif
 | Scenario | Platform Response |
 |---|---|
 | **Market data feed loss** — Binance API unavailable or geo-blocked ([ADR-0026](../adr/0026-binance-public-market-data-kept.md)) | Retries, alerts, fallbacks: [runbook-market-data-stale](../operations/runbooks/runbook-market-data-stale.md); no circuit breaker on the Binance client. The trainer skips a symbol whose newest candle is older than `TRAINER_MAX_DATA_AGE_MS` |
-| **Extreme volatility** — rapid price movements | Agent uses normalised feature vectors; outlier detection in `feature-builder.ts`. No live execution risk in simulation |
-| **High message volume** — message bus over Redis Streams ([ADR-0073](../adr/0073-message-bus-as-a-redis-streams-library.md)) | Per-subscriber circuit breaker, exponential backoff (10 attempts), dead letters counted and alerted (`BusDeadLetters`). Accepted messages are journaled in Redis (AOF): a restart loses none |
+| **Extreme volatility** — rapid price movements | Agent uses normalised feature vectors; no outlier detection (signal inputs are clamped, `signal-features.ts`; inconsistent candles are dropped, `isConsistentCandle`). No live execution risk in simulation |
+| **High message volume** — message bus over Redis Streams ([ADR-0073](../adr/0073-message-bus-as-a-redis-streams-library.md)) | No circuit breaker; exponential backoff (10 attempts), dead letters counted and alerted (`BusDeadLetters`). Accepted messages are journaled in Redis (AOF): a restart loses none |
 
 ### 3.3 Annual Self-Assessment (Art. 6)
 
@@ -55,7 +55,7 @@ The platform should undergo an annual review covering:
 
 | Control | Implementation |
 |---|---|
-| **Max order volume/ value** | Partial: exposure cap `maxExposureFraction` only (§3.1), no leverage. No per-order value limit |
+| **Max order volume/ value** | Partial: exposure cap `maxExposureFraction` only (§3.1) in training; `risk-execution` caps leverage at `maxLeverage` (default 1: none; above 1 only with `FEATURE_ALLOCATOR_LEVERAGE`) and limits the order notional (paper only) |
 | **Max order frequency** | Implemented in `risk-execution` (orders per minute per symbol and global, ADR-0064 §2), paper only; the trainer simulation keeps no limit |
 | **Dual-channel price validation** | Not implemented — simulation only. For production: requires independent price feed comparison |
 | **Pre-trade risk checks** | Implemented in `risk-execution` (paper only, simulated broker), required before any order flow: [ADR-0064](../adr/0064-risk-and-execution-context-before-order-flow.md) (Accepted, option A) |
@@ -100,5 +100,5 @@ When transitioning from research/simulation to production algorithmic trading, t
 | 8 | Ensure latency monitoring | Implement Prometheus metrics for agent inference time |
 | 9 | Establish Binance terms of use for trading on `api.binance.com`, and Twelve Data terms (rank 2 `non-commercial`) for any commercial use | Not established, see [third-party-dpas.md](third-party-dpas.md) |
 | 10 | Annual review of this document | Last review 2026-11-19 |
-| 11 | **Blocking:** demonstrated edge: the MT4 walk-forward passes every criterion of [ADR-0030](../adr/0030-mt4-point-in-time-features-and-success-criteria.md), at least 30 days of paper trading against backtest included | Not met: the 2026-10-31 run fails every criterion (ADR-0030, Results); no paper-trading runner |
+| 11 | **Blocking:** demonstrated edge: the MT4 walk-forward passes every criterion of [ADR-0030](../adr/0030-mt4-point-in-time-features-and-success-criteria.md), at least 30 days of paper trading against backtest included | Not met: the 2026-10-31 run fails every criterion (ADR-0030, Results); the paper runner (`decision-consumer`, [ADR-0087](../adr/0087-paper-decision-consumer.md)) exists but no model is promoted (`PROMOTED_MODELS` empty), so no paper-trading record |
 | 12 | **Blocking:** model admission gate: a model is used for a decision only if it meets the ADR-0030 criteria ([ADR-0049](../adr/0049-downstream-context-for-models-and-signals.md) §1.4) | Enforced pre-trade: `risk-execution` refuses `model_not_admitted` (`pre-trade.ts`), the "Admitted model" check of [ADR-0064](../adr/0064-risk-and-execution-context-before-order-flow.md) §2 |

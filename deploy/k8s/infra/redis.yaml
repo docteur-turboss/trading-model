@@ -233,14 +233,9 @@ metadata:
   labels:
     app.kubernetes.io/component: redis
 spec:
-  # shortcut: redis-sentinel, its peers and 26380 keep the Redis of the previous release working
-  # until redis-last replaces it (a failed upgrade rolls its clients back); remove once every
-  # environment runs the single Redis.
   podSelector:
-    matchExpressions:
-      - key: app.kubernetes.io/component
-        operator: In
-        values: ["redis", "redis-sentinel"]
+    matchLabels:
+      app.kubernetes.io/component: redis
   policyTypes:
     - Ingress
   ingress:
@@ -257,11 +252,8 @@ spec:
                   - decision-consumer
                   - model-evaluator
                   - redis
-                  - redis-sentinel
       ports:
         - port: 6380
-          protocol: TCP
-        - port: 26380
           protocol: TCP
     # The exporter sidecar: Prometheus only.
     - from:

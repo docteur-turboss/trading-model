@@ -39,8 +39,8 @@ function agentWith(inputMask: boolean[] | undefined): TradingAgent {
 		wallet: {
 			initialCash: Cash.of(1000),
 			initialPrice: Price.of(100),
-			feeRate: Percentage.zero(),
-			executionCostRate: Percentage.zero(),
+			feeRate: Percentage.of(0),
+			executionCostRate: Percentage.of(0),
 		},
 		inputMask,
 	});

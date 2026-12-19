@@ -1,4 +1,5 @@
 import { agentError } from "@trading-model/model-runtime/errors";
+import type { NnTrainingDeps } from "@trading-model/model-runtime/neural-network/backprop-engine";
 import {
 	type LayerMemory,
 	mergeConfig,
@@ -7,7 +8,6 @@ import {
 import { PositiveInt } from "@trading-model/primitives/primitives";
 import type { LayerDims } from "./initializers";
 import { INITIALIZERS } from "./initializers";
-import type { NnTrainingDeps } from "./nn-training-deps";
 
 function _initArray(
 	length: number,

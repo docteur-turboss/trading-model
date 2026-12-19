@@ -167,7 +167,7 @@ export class RedisMessageJournal {
 	/**
 	 * Writes the message; resolves once it is durable. Creates the groups of `services` first so
 	 * that none of them can miss it. `onlyFor`: replay of a dead letter, only this service's group
-	 * delivers the entry (ADR-0043).
+	 * delivers the entry.
 	 */
 	async append(
 		message: Message,

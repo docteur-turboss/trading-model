@@ -1,7 +1,6 @@
 import type { EpisodeScores } from "@trading-model/model-runtime/episode-scores";
 import type { FeatureVector } from "@trading-model/model-runtime/feature-vector";
 import type {
-	DurationMs,
 	Fitness,
 	GenomeId,
 	PositiveInt,
@@ -16,10 +15,7 @@ import type { RLGenome } from "./genome-rl/types";
 import type { DeepReadonly } from "./shared-types";
 
 export interface GenomeFitnessMeta {
-	episodesRun: PositiveInt;
-	computeMs: DurationMs;
 	efficiencyScore: Ratio;
-	variance: number;
 	/** Final PnL of each evaluation episode. */
 	rawScores: EpisodeScores;
 	/** PnL change of every evaluation bar (risk ratios, drawdown). */

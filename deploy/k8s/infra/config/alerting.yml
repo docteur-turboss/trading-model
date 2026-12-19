@@ -481,7 +481,7 @@ groups:
           severity: warning
         annotations:
           summary: 'Messages dropped on {{ $labels.topic }}: no subscriber'
-          description: 'The bus library drops the messages published on {{ $labels.topic }}: no service subscribed to it (no journal group). audit-logger subscribes to the training, dlq and risk topics: check that the subscribers are up and consuming, and that Redis answers.'
+          description: 'The bus library drops the messages published on {{ $labels.topic }}: no service subscribed to it (no journal group). audit-logger subscribes to the training, dlq, risk and decision topics: check that the subscribers are up and consuming, and that Redis answers.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-message-bus-outage.md#6-no-subscriber-on-a-topic'
 
       - alert: JournalEntriesTrimmed
@@ -533,7 +533,7 @@ groups:
           severity: warning
         annotations:
           summary: '{{ $labels.job }} event loop lag p99 above 200 ms'
-          description: '{{ $labels.job }} event loop lag p99 is {{ $value | humanizeDuration }} (threshold 200 ms) for 5 min. Heartbeats and deliveries time out when it grows.'
+          description: '{{ $labels.job }} event loop lag p99 is {{ $value | humanizeDuration }} (threshold 200 ms) for 5 min. Bus deliveries time out (90 s) when it grows.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#eventlooplaghigh'
 
       - alert: DbIndexBuildFailed

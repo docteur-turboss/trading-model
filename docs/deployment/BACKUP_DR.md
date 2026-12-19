@@ -18,7 +18,7 @@ disposable stack, no reference data.
 | Trained agents                | trader-trainer (checkpoint files)             | Medium      | 1 h (tar every 30 min) | 1 hour     |
 | `risk-execution-pvc` (`state.json`, `paper-ledger.json`) | risk-execution (kill switch, orders, positions; paper ledger, ADR-0064) | High | 1 h (dumped every 30 min, K8s only; `--until` restores the newest run at or before the instant) | 1 hour (a missing state starts with the kill switch on until an operator re-arms) |
 | SOPS age keys (`SOPS_AGE_KEY`) | `deploy.yml`: decrypt `deploy/k8s/overlays/<env>/secrets.enc.yaml` ([secrets.md](secrets.md)) | Critical | Never in the cluster: password manager and GitHub environment secret | None (nothing to restore) |
-| Redis                         | bus journal and dead streams (ADR-0048, ADR-0073), readiness | High (journal), Low (rest) | Not backed up: journal protected by AOF only | Journal not rebuildable; rest rebuilt |
+| Redis                         | bus journal and dead streams (ADR-0073), readiness | High (journal), Low (rest) | Not backed up: journal protected by AOF only | Journal not rebuildable; rest rebuilt |
 | Loki (access and operational logs) | edge-proxy, Promtail-collected services | Low (security evidence kept 31 days) | Not backed up | Rebuilt |
 | Prometheus TSDB               | Prometheus | Low | Not backed up | Rebuilt |
 | Grafana (dashboards, datasources, local DB) | Grafana | Low | Not backed up | Rebuilt |
@@ -224,7 +224,7 @@ off-site layout (`scripts/backup-lib.sh`):
   tier: 30 days on `backup-data` and off-site.
 - `checkpoints` and `risk` are never promoted:
   [data minimisation](../compliance/data-retention-policy.md#backups-and-data-minimisation).
-- Binlog archives are kept 72 h (`INCREMENTAL_RETENTION_HOURS`),
+- Binlog archives are kept 72 h (`INCREMENTAL_RETENTION_HOURS`; the newest one always stays),
   outside the GFS: point in time over the last 72 h, day by day before that.
 
 ### Off-site tiers
@@ -255,10 +255,10 @@ copies. For `BACKUP_S3_BUCKET=s3://trading-backups/prod`:
 
 ```json
 {"Rules": [
-  {"ID": "backup-daily",   "Status": "Enabled", "Filter": {"Prefix": "prod/daily/"},   "Expiration": {"Days": 30}},
-  {"ID": "backup-binlog",  "Status": "Enabled", "Filter": {"Prefix": "prod/daily/mysql/binlog/"},  "Expiration": {"Days": 3}},
-  {"ID": "backup-weekly",  "Status": "Enabled", "Filter": {"Prefix": "prod/weekly/"},  "Expiration": {"Days": 85}},
-  {"ID": "backup-monthly", "Status": "Enabled", "Filter": {"Prefix": "prod/monthly/"}, "Expiration": {"Days": 1830}}
+  {"ID": "backup-daily",   "Status": "Enabled", "Filter": {"Prefix": "prod/daily/"},   "Expiration": {"Days": 30}, "NoncurrentVersionExpiration": {"NoncurrentDays": 1}},
+  {"ID": "backup-binlog",  "Status": "Enabled", "Filter": {"Prefix": "prod/daily/mysql/binlog/"},  "Expiration": {"Days": 3}, "NoncurrentVersionExpiration": {"NoncurrentDays": 1}},
+  {"ID": "backup-weekly",  "Status": "Enabled", "Filter": {"Prefix": "prod/weekly/"},  "Expiration": {"Days": 85}, "NoncurrentVersionExpiration": {"NoncurrentDays": 85}},
+  {"ID": "backup-monthly", "Status": "Enabled", "Filter": {"Prefix": "prod/monthly/"}, "Expiration": {"Days": 1830}, "NoncurrentVersionExpiration": {"NoncurrentDays": 1830}}
 ]}
 ```
 
@@ -268,10 +268,16 @@ aws s3api put-bucket-lifecycle-configuration --bucket trading-backups \
 aws s3api get-bucket-lifecycle-configuration --bucket trading-backups
 ```
 
-With versioning on (always under Object Lock), also expire noncurrent versions
-(`"NoncurrentVersionExpiration": {"NoncurrentDays": 1}` in each rule, and
-`"ExpiredObjectDeleteMarker": true` in a rule of its own), otherwise old
-versions stay forever.
+With versioning on (always under Object Lock), noncurrent versions need their
+own expiry (`NoncurrentVersionExpiration`), otherwise they stay forever; add
+`"ExpiredObjectDeleteMarker": true` in a rule of its own. `NoncurrentDays` of
+`weekly/` and `monthly/` is the tier duration: the job credentials can overwrite
+a copy (`s3:PutObject`), and the original must outlive its tier. The cost: an
+expired copy also stays that long behind its delete marker, so up to 170 days
+(`weekly/`) and 3660 days, about 10 years (`monthly/`). To read an overwritten or
+expired copy, with the admin credentials: find its version id with
+`aws s3api list-object-versions --bucket trading-backups --prefix <key>`, then
+`aws s3api get-object --bucket trading-backups --key <key> --version-id <id> <file>`.
 
 **Deployment checklist** (before the first tiered run, and after any change of
 bucket): create the bucket with Object Lock, give the job credentials without
@@ -280,9 +286,9 @@ rules above, then read them back. `deploy.yml` checks them.
 
 ## Retention job
 
-ADR-0051. Market data (`market_candles`, `market_tickers`, `market_order_books`, `market_trade_bars`) and `signals` older than their retention (default 1827 days, [ENV.md](ENV.md#mysql-retention-job-adr-0051)) are deleted by `scripts/retention-mysql.sh` in batches with a pause between them. A rerun deletes only what is still too old.
+ADR-0051. Rows of `market_candles`, `market_tickers`, `market_order_books`, `market_trade_bars` and `signals` older than their retention (default 1827 days, `market_order_books` 180 days in Kubernetes, [ENV.md](ENV.md#mysql-retention-job-adr-0051)), of `signal_documents` older than 90 days (ADR-0084) and of `audit_events` past their `expires_at` are deleted by `scripts/retention-mysql.sh` in batches with a pause between them. A rerun deletes only what is still too old.
 
-**Kubernetes.** CronJob `db-retention` (`deploy/k8s/jobs/retention-cronjob.yaml`), daily 03:30 UTC, as MySQL user `retention` (SELECT, DELETE on the five tables only), created by `db-migrate-user` from `MYSQL_RETENTION_PASSWORD`; the chart runs that script again after the migrations (hook `db-migrate-grants`), so the grants exist on a new database.
+**Kubernetes.** CronJob `db-retention` (`deploy/k8s/jobs/retention-cronjob.yaml`), daily 03:30 UTC, as MySQL user `retention` (SELECT, DELETE on these tables only), created by `db-migrate-user` from `MYSQL_RETENTION_PASSWORD`; the chart runs that script again after the migrations (hook `db-migrate-grants`), so the grants exist on a new database.
 
 - **Before the first deploy of an environment (manual):** `MYSQL_RETENTION_PASSWORD` in its SOPS file ([secrets.md](secrets.md)). Without it the `retention` user is not created and `db-retention` fails (`RetentionFailed` / `RetentionStale`).
 - Change the period: edit `RETENTION_DAYS` in the CronJob and deploy. Lowering it deletes the surplus at the next run: check the backups first (the GFS dumps keep 5 years, [Retention](#retention)).
@@ -511,8 +517,7 @@ K8S_NAMESPACE="$NS" bash scripts/verify-restore-k8s.sh
 ```
 
 It prints OK / KO per check and exits 1 on any KO: audit chain (`chain-cli.js
-report` in the running audit-logger), dead letter
-count, `market_candles`, run manifest counts.
+report` in the running audit-logger), `market_candles`, run manifest counts.
 Then the service checks:
 `bash deploy/k8s/scripts/release.sh smoke-test <namespace>`
 ([health endpoints](../operations/on-call.md#health-check-endpoints)).
@@ -640,7 +645,7 @@ the off-site bucket is intact. Cluster creation and DNS propagation add to the
 
 | Where | What |
 | ----- | ---- |
-| `ci.yml`, job `k8s` (see its "Decide the restore drill" step) | Kind restore drill with PITR and loss of the cluster (`tests/k8s/run-kind.sh`, `verify_backup`): backup, [run manifest](#run-manifest), [off-site fetch](#from-the-off-site-bucket), [point-in-time restore](#point-in-time-restore---until-adr-0031), then checks of the audit chain, dead letters, markers and `market_candles` |
+| `ci.yml`, job `k8s` (see its "Decide the restore drill" step) | Kind restore drill with PITR and loss of the cluster (`tests/k8s/run-kind.sh`, `verify_backup`): backup, [run manifest](#run-manifest), [off-site fetch](#from-the-off-site-bucket), [point-in-time restore](#point-in-time-restore---until-adr-0031), then checks of the audit chain, markers and `market_candles` |
 | `backup-test.yml` (weekly, on changes to the scripts) | Library tests of `tests/backup/` |
 
 Drill timings (issue #329): job summary and artifact `restore-drill-timings-kind`,
@@ -667,7 +672,7 @@ checked against `RESTORE_DRILL_BUDGET_SECONDS` (default 1200 s, `0` = no check;
 ## Ownership
 
 - Backup automation: maintainer
-- Restore procedure validation: CI (every push to development, every tag, and PRs touching backups)
+- Restore procedure validation: CI (every push to development and PRs touching backups)
 - Backup keys: [Key custody](ENCRYPTION_AT_REST.md#key-custody)
 - Secrets rotation: project owner, by hand; quarterly reminder issue opened by the `Secret Rotation Reminder` workflow
 - DR drill coordination: maintainer (annual)

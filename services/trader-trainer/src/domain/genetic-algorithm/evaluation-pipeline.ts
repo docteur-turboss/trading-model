@@ -142,7 +142,6 @@ export function evaluateGenomeAllWindows(
 	meta: GenomeFitnessMeta;
 	objectives: { avgPnl: number; sharpe: number; negFlops: number };
 }> {
-	const t0 = Date.now();
 	let episodePnl: number[] = [];
 	let pnlCurve: number[] = [];
 	let failed = false;
@@ -181,7 +180,6 @@ export function evaluateGenomeAllWindows(
 			episodePnl,
 			pnlCurve,
 			failed,
-			t0,
 			barsPerYear: barsPerYear(windowSets.flatMap((ws) => ws.validation)),
 		})
 	);

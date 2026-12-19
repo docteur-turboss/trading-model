@@ -135,6 +135,29 @@ describe("FileModelArtifactStore", () => {
 		});
 	});
 
+	it("keeps an encoder version an asset model names beyond the retention (immutable component)", async () => {
+		const cited = await store.save(artifact([0], "encoder.market"));
+		await store.save({
+			...artifact([9]),
+			components: [
+				{
+					role: "encoder",
+					id: cited.symbol,
+					symbol: cited.symbol,
+					version: cited.version,
+					sha256: cited.sha256,
+				},
+			],
+		});
+		for (const second of [1, 2, 3]) {
+			clock = new Date(`2026-10-29T10:16:0${second}.000Z`);
+			await store.save(artifact([second], "encoder.market"));
+		}
+
+		expect(await store.list("encoder.market")).toHaveLength(3);
+		expect(await store.manifest("encoder.market", cited.version)).toBeDefined();
+	});
+
 	it("keeps a promoted version beyond the retention, prunes the others", async () => {
 		const save = async (target: FileModelArtifactStore, second: number) => {
 			clock = new Date(Date.UTC(2026, 9, 29, 10, 17, second));
