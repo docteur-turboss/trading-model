@@ -225,6 +225,7 @@ export class SectorHierarchy {
 				symbol,
 				bestGenome: result.bestGenome,
 				bestFitness: fitness,
+				bestFitnessMeta: result.bestFitnessMeta,
 				generation: NonNegativeInt.of(result.generation),
 			},
 			windowSets,

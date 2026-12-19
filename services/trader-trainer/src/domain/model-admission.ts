@@ -70,10 +70,11 @@ export interface ModelAdmission {
  */
 export function assessAdmission(
 	meta: GenomeFitnessMeta | undefined,
-	test: readonly MarketStep[],
+	market: readonly MarketStep[],
 	attempt: number | undefined
 ): ModelAdmission | undefined {
 	const curve = meta?.pnlCurve;
+	const test = meta?.benchmark ?? market;
 	if (
 		meta?.evaluatedOn !== "test" ||
 		!curve ||
