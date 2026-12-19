@@ -143,6 +143,11 @@ describe("risk-execution routes: each caller only reaches its own routes (ADR-00
 			{ symbol: "BTCUSDT", quantity: 0.4 },
 		]);
 		expect((await read("ETHUSDT", "decision-consumer")).data.quantity).toBe(0);
+		expect(
+			["__proto__", "constructor"].map(
+				(symbol) => RISK_API.position.params.safeParse({ symbol }).success
+			)
+		).toEqual([false, false]);
 	});
 
 	it("cancel: the consumer or the operator, 404 for an unknown order", async () => {
@@ -153,6 +158,7 @@ describe("risk-execution routes: each caller only reaches its own routes (ADR-00
 			await cancel("rx-1", "api-gateway"),
 			await cancel("rx-1", "decision-consumer"),
 			await cancel("none", "risk-execution"),
-		]).toEqual([403, 200, 404]);
+			await cancel("__proto__", "risk-execution"),
+		]).toEqual([403, 200, 404, 404]);
 	});
 });
