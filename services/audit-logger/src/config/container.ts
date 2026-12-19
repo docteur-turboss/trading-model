@@ -129,7 +129,7 @@ export async function createAuditLoggerApp() {
 	await pool.query("SELECT 1 FROM audit_events LIMIT 1");
 	const repo = new AuditRepository(pool);
 	const chainAudit = createChainAudit(pool, chainAuditSettingsFromEnv());
-	// Every replica verifies: the checks are read-only and an anchor written twice is the same object.
+	// Every replica verifies: `verify` and `anchor` write `audit_chain_state` without a lock, and an anchor written twice is the same object.
 	const startChainAudit = () =>
 		startJobLoop(
 			"audit-logger.chain-cycle",
