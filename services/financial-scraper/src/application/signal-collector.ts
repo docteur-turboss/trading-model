@@ -572,7 +572,7 @@ export class SignalCollector {
 		}
 		// Only a backfill gets here with one: old documents are refused (ADR-0084 decision 4).
 		if ("normalizeDocuments" in adapter) {
-			throw new Error(
+			throw new InvalidPayloadError(
 				`Adapter ${source.adapter} writes documents: no backfill`
 			);
 		}
@@ -585,7 +585,7 @@ export class SignalCollector {
 		// One parse: Signal checks the payload against its dimension, and metric has no transform.
 		return observations.map((observation) => {
 			if (requireObservedAt && observation.observedAt === undefined) {
-				throw new Error(
+				throw new InvalidPayloadError(
 					`Adapter ${source.adapter} leaves observedAt to the collection time: no point-in-time history`
 				);
 			}
