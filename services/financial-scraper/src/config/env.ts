@@ -12,7 +12,7 @@ const TRADE_WINDOW_MS = TRADE_WINDOW_MINUTES * 60_000;
 function longestGapMs(expression: string): number {
 	const task = cron.createTask(expression, () => undefined);
 	const runs = task.getNextRuns(10).map((date) => date.getTime());
-	return Math.max(...runs.slice(1).map((time, i) => time - runs[i]));
+	return Math.max(...runs.slice(1).map((time, index) => time - runs[index]));
 }
 
 /** Each variable is documented in docs/deployment/ENV.md. */
