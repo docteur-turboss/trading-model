@@ -14,7 +14,7 @@ export function lamarckianUpdate(
 	genome: DeepReadonly<LamarckGenome>,
 	backend: RLBackend
 ): DeepReadonly<LamarckGenome> {
-	const snapshot = backend.getWeights().slice();
+	const snapshot = backend.getWeights();
 	return {
 		...genome,
 		trainedWeights: snapshot,
