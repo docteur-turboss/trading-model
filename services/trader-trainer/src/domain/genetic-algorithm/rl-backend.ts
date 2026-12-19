@@ -144,7 +144,12 @@ function _buildAgentConfig(
  */
 const ENCODED = new WeakMap<FeatureVector, Float32Array>();
 
-function encoded(features: FeatureVector): Float32Array {
+/** Registers the encoded form a vector was decoded from (no second copy). */
+export function setEncoded(features: FeatureVector, data: Float32Array): void {
+	ENCODED.set(features, data);
+}
+
+export function encoded(features: FeatureVector): Float32Array {
 	let data = ENCODED.get(features);
 	if (!data) {
 		data = features.toFloat32Array();
