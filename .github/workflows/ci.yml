@@ -169,6 +169,7 @@ jobs:
 
   db-integration:
     needs: gate
+    if: ${{ !cancelled() && (needs.gate.result == 'success' || (github.event_name == 'push' && github.ref == 'refs/heads/development' && github.event.head_commit.committer.name == 'GitHub')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -238,6 +239,7 @@ jobs:
 
   e2e:
     needs: gate
+    if: ${{ !cancelled() && (needs.gate.result == 'success' || (github.event_name == 'push' && github.ref == 'refs/heads/development' && github.event.head_commit.committer.name == 'GitHub')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
