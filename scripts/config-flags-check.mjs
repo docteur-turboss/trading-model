@@ -23,16 +23,7 @@ const optIn = (decision) => `opt-in behaviour of ${decision}: the owner turns it
  * code behind it is still meant to exist; "nobody needs it yet" is not a reason.
  */
 const ALLOWED_UNSET = {
-	FEATURE_SIGNAL_INPUTS: optIn("ADR-0081"),
-	FEATURE_INPUT_MASK_GENE: optIn("ADR-0082"),
-	TRAINER_INPUT_MASK_PROTECT_CANDLE: optIn("ADR-0082"),
 	FEATURE_SHARED_TRUNK: optIn("ADR-0076 step 1"),
-	FEATURE_TOPOLOGY_GENES: optIn("ADR-0076 step 3"),
-	FEATURE_SHARED_ENCODERS: optIn("ADR-0076 step 2"),
-	FEATURE_ANALYST_SIGNAL_VECTOR: optIn("#4185"),
-	FEATURE_ALLOCATOR_LEVERAGE: optIn("ADR-0076 §8"),
-	FEATURE_ACTION_SPACE_GENE: optIn("ADR-0076"),
-	FEATURE_ANCHORED_EVENT_DECISIONS: optIn("ADR-0076 §5"),
 	BROKER_API_KEY: "live keys exist in the production Secret only and no live adapter ships yet (ADR-0064 §6): the code refuses to start paper mode when they are present",
 	BROKER_API_SECRET: "same as BROKER_API_KEY",
 	AUDIT_ANCHOR_REQUIRED: "set true by the production target, removed until ADR-0098 is decided: there audit-logger must refuse to start without an anchor bucket",
@@ -40,7 +31,7 @@ const ALLOWED_UNSET = {
 
 /** Profiles: what a real deployment can set. Tests and docs are not profiles. */
 const PROFILE_ROOTS = [".env.example", "docker-compose.yml", "deploy", ".github/workflows/deploy.yml"];
-const PROFILE_FILE = /(\.ya?ml|\.tpl|\.conf|\.hcl|\.sh|\.env\.example|Dockerfile|\.json)$/;
+const PROFILE_FILE = /(\.ya?ml|\.tpl|\.conf|\.hcl|\.sh|\.env|\.env\.example|Dockerfile|\.json)$/;
 
 const ENV_KEY = /^\s*([A-Z][A-Z0-9_]{2,}):\s*(z\b|featureFlag\b|[A-Za-z]+Schema\b)/;
 const PARSED_ENV_READ = /\b(?:env|ENV)\.([A-Z][A-Z0-9_]{2,})\b/g;
