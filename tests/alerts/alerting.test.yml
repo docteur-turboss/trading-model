@@ -885,6 +885,21 @@ tests:
           - labels: '{job="model-evaluator"}'
             value: 10.0
 
+  - name: error budget ignores an old failed hour of a bus-only service
+    interval: 5m
+    input_series:
+      # Bus service: a 20 min burst with 30% of 5xx, then no HTTP traffic with up 1 for 50h.
+      - series: 'http_requests_total{job="audit-logger",instance="a",path="/c",status="500"}'
+        values: '0+30x4 _x596'
+      - series: 'http_requests_total{job="audit-logger",instance="a",path="/c",status="200"}'
+        values: '0+70x4 _x596'
+      - series: 'up{job="audit-logger",instance="a"}'
+        values: '1x600'
+    alert_rule_test:
+      - eval_time: 50h
+        alertname: SLOErrorBudgetLow
+        exp_alerts: []
+
   - name: scenarios on disjoint metrics (11)
     interval: 5m
     input_series:
