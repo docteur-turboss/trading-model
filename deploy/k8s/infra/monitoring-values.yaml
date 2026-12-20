@@ -92,7 +92,7 @@ prometheus:
     image:
       registry: docker.io
       repository: prom/prometheus
-      tag: v3.16.0
+      tag: v3.17.0
       sha: e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
     podMetadata:
       labels: {app.kubernetes.io/component: prometheus}
