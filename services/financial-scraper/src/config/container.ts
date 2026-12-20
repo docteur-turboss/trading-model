@@ -105,6 +105,7 @@ export function createSignalScheduler(
 		sources: sources.map((source) => source.id),
 	});
 	const store = createMySqlSignalStore(DATABASE);
+	const successStore = createMySqlQuarantineStore(DATABASE, "signals-success");
 	const collector = new SignalCollector({
 		worker: createRestApiWorker(
 			signalUserAgent(contact),
@@ -117,6 +118,7 @@ export function createSignalScheduler(
 		now: Date.now,
 		sleep,
 		quarantineStore,
+		successStore,
 	});
 	recordSourceTerms(SIGNAL_REGISTRY.sources, {
 		active: sources,
@@ -124,7 +126,7 @@ export function createSignalScheduler(
 		production: settings.NODE_ENV === "production",
 	});
 	zeroCollectionFailures(sources);
-	restoreFreshness(sources, store, Date.now()).catch((err) =>
+	restoreFreshness(sources, store, Date.now(), successStore).catch((err) =>
 		logger.error("Signal freshness gauges not restored from MySQL", {
 			error: err,
 		})
