@@ -14,12 +14,15 @@ describe("API Gateway E2E", () => {
 		expect(status).toBe(401);
 	});
 
+	it("proxies to a service by its DNS name, no registry (ADR-0072)", async () => {
+		const { status, body } = await apiRequest(
+			"/v1/trader-trainer/training-status"
+		);
+		expect(status).toBe(200);
+		expect(JSON.parse(body)).toHaveProperty("data.training");
+	});
+
 	it.each([
-		[
-			"proxies to a service by its DNS name, no registry (ADR-0072)",
-			"/v1/trader-trainer/training-status",
-			200,
-		],
 		[
 			"no longer serves financial-scraper under /v1 (breaking change of 3.0.0)",
 			"/v1/financial-scraper/candles/symbols/BTCUSDT",
