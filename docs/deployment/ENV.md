@@ -211,7 +211,7 @@ Passwords of the read-only users of the exporter sidecars (`docs/architecture/da
 
 ## Docker Compose (`.env` file on host)
 
-`MYSQL_EXPORTER_PASSWORD` ([Database exporters](#database-exporters-adr-0056)) are required too. Template: `.env.example`; never commit `.env`.
+`MYSQL_EXPORTER_PASSWORD` ([Database exporters](#database-exporters-adr-0056)) are required too. Template: `.env.example`; never commit `.env`. `.env` holds secrets and machine settings only. Behaviour options (`TRAINER_*`, `FEATURE_*`, `SYMBOLS_TO_TRACK`, `SCRAPE_INTERVAL`, `SIGNAL_NON_COMMERCIAL_ACCEPTED`) live in the versioned `deploy/compose/services.env` (`env_file` of financial-scraper, trader-trainer, decision-consumer, risk-execution); each line is `X=${X:-value}`, so a shell variable or a `.env` line overrides it for a local trial.
 
 | Variable              | Type   | Default                 | Description                        | Services |
 | --------------------- | ------ | ----------------------- | ---------------------------------- | -------- |

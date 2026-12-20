@@ -192,6 +192,7 @@ services:
     mem_limit: 512m
     ports:
       - '127.0.0.1:${SCRAPER_PORT:-8445}:3000'
+    env_file: deploy/compose/services.env
     environment:
       <<: *core-env
       # Registered for release N-1 gateways only (/v2/financial-scraper); the
@@ -199,9 +200,6 @@ services:
       APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: financial-scraper
       INSTANCE_ID: financial-scraper-1
-      # Same symbols as TRAINER_SYMBOLS: the trainer consumes what the scraper publishes.
-      SYMBOLS_TO_TRACK: ${SYMBOLS_TO_TRACK:-BTCUSDT,ETHUSDT}
-      SCRAPE_INTERVAL: ${SCRAPE_INTERVAL:-*/1 * * * *}
       BINANCE_BASE_URL: ${BINANCE_BASE_URL:-https://api.binance.com}
       # Contact e-mail in the User-Agent of the signal sources (ADR-0036): SEC
       # EDGAR answers 403 without one. From .env only: the repository is public.
@@ -212,7 +210,6 @@ services:
       SIGNAL_KEY_TWELVEDATA: ${SIGNAL_KEY_TWELVEDATA:-}
       # Same file as the K8s ConfigMap financial-scraper-signal-registry (issue #1308).
       SIGNAL_REGISTRY_FILE: /etc/signal-registry/signal-registry.json
-      SIGNAL_NON_COMMERCIAL_ACCEPTED: ${SIGNAL_NON_COMMERCIAL_ACCEPTED:-}
       DB_USER: ${MYSQL_USER:-scraper}
       DB_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
       DB_NAME: ${MYSQL_DATABASE:-financial_scraper}
@@ -246,46 +243,15 @@ services:
     mem_limit: 2g
     ports:
       - '127.0.0.1:${TRAINER_PORT:-8446}:3000'
+    env_file: deploy/compose/services.env
     environment:
       <<: *message-env
       APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: trader-trainer
       NODE_OPTIONS: --max-old-space-size=640
       INSTANCE_ID: trader-trainer-1
-      TRAINER_SYMBOLS: ${TRAINER_SYMBOLS:-BTCUSDT,ETHUSDT}
-      TRAINER_SYMBOL_ASSETS: ${TRAINER_SYMBOL_ASSETS:-}
-      TRAINER_ASSETS: ${TRAINER_ASSETS:-}
       TRAINER_ASSET_COSTS: ${TRAINER_ASSET_COSTS:-{}}
-      TRAINER_SIGNAL_FEATURES: ${TRAINER_SIGNAL_FEATURES:-}
-      FEATURE_SIGNAL_INPUTS: ${FEATURE_SIGNAL_INPUTS:-false}
-      FEATURE_INPUT_MASK_GENE: ${FEATURE_INPUT_MASK_GENE:-false}
-      FEATURE_SHARED_TRUNK: ${FEATURE_SHARED_TRUNK:-false}
-      FEATURE_MARKET_INPUT_GROUPS: ${FEATURE_MARKET_INPUT_GROUPS:-false}
-      FEATURE_SECTOR_MANAGER: ${FEATURE_SECTOR_MANAGER:-false}
-      FEATURE_ALLOCATOR: ${FEATURE_ALLOCATOR:-false}
-      FEATURE_ALLOCATOR_LEVERAGE: ${FEATURE_ALLOCATOR_LEVERAGE:-false}
-      FEATURE_ALLOCATOR_EVENTS: ${FEATURE_ALLOCATOR_EVENTS:-false}
       TRAINER_SHARED_TRUNK_SYMBOLS_PER_GENERATION: ${TRAINER_SHARED_TRUNK_SYMBOLS_PER_GENERATION:-0}
-      TRAINER_INPUT_MASK_PROTECT_CANDLE: ${TRAINER_INPUT_MASK_PROTECT_CANDLE:-false}
-      TRAINER_DATA_WINDOW: ${TRAINER_DATA_WINDOW:-145000}
-      TRAINER_VALIDATION_SPLIT: ${TRAINER_VALIDATION_SPLIT:-0.15}
-      TRAINER_TEST_SPLIT: ${TRAINER_TEST_SPLIT:-0.3}
-      TRAINER_GENERATIONS: ${TRAINER_GENERATIONS:-50}
-      TRAINER_POPULATION_SIZE: ${TRAINER_POPULATION_SIZE:-20}
-      TRAINER_TIME_BUDGET_MS: ${TRAINER_TIME_BUDGET_MS:-900000}
-      TRAINER_INTERVAL_MS: ${TRAINER_INTERVAL_MS:-14400000}
-      TRAINER_MAX_DATA_AGE_MS: ${TRAINER_MAX_DATA_AGE_MS:-900000}
-      TRAINER_EPISODES_PER_INDIVIDUAL: ${TRAINER_EPISODES_PER_INDIVIDUAL:-10}
-      TRAINER_FITNESS_TYPE: ${TRAINER_FITNESS_TYPE:-total_pnl}
-      FEATURE_RISK_ADJUSTED_FITNESS: ${FEATURE_RISK_ADJUSTED_FITNESS:-true}
-      FEATURE_ACTION_SPACE_GENE: ${FEATURE_ACTION_SPACE_GENE:-false}
-      FEATURE_TOPOLOGY_GENES: ${FEATURE_TOPOLOGY_GENES:-false}
-      FEATURE_SHARED_ENCODERS: ${FEATURE_SHARED_ENCODERS:-false}
-      FEATURE_ANALYST_SIGNAL_VECTOR: ${FEATURE_ANALYST_SIGNAL_VECTOR:-false}
-      FEATURE_EVENT_DRIVEN_DECISIONS: ${FEATURE_EVENT_DRIVEN_DECISIONS:-false}
-      FEATURE_ANCHORED_EVENT_DECISIONS: ${FEATURE_ANCHORED_EVENT_DECISIONS:-false}
-      FEATURE_EXTRA_EVENT_DETECTORS: ${FEATURE_EXTRA_EVENT_DETECTORS:-false}
-      TRAINER_OBSERVE_POSITION: ${TRAINER_OBSERVE_POSITION:-true}
       TRAINER_SEED_OFFSET: ${TRAINER_SEED_OFFSET:-0}
       # Model artifacts (ADR-0022) in the default TRAINER_MODEL_DIR; the promoted versions are never pruned
       PROMOTED_MODELS: ${PROMOTED_MODELS:-}
@@ -407,6 +373,7 @@ services:
     mem_limit: 256m
     ports:
       - '127.0.0.1:${RISK_EXECUTION_PORT:-8454}:3000'
+    env_file: deploy/compose/services.env
     environment:
       <<: *message-env
       APP_VERSION: ${IMAGE_TAG:-latest}
@@ -414,7 +381,6 @@ services:
       INSTANCE_ID: risk-execution-1
       EXECUTION_MODE: paper
       DEPLOYMENT_ENV: development
-      FEATURE_ALLOCATOR_LEVERAGE: ${FEATURE_ALLOCATOR_LEVERAGE:-false}
     volumes:
       - svid-risk:/var/run/secrets/spiffe.io:ro
       - risk-execution-data:/data/risk-execution
@@ -438,12 +404,11 @@ services:
     restart: unless-stopped
     stop_grace_period: 30s
     mem_limit: 256m
+    env_file: deploy/compose/services.env
     environment:
       <<: *message-env
       APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: decision-consumer
-      FEATURE_TRAINED_DECISION_BARS: ${FEATURE_TRAINED_DECISION_BARS:-false}
-      FEATURE_HIERARCHY_DECISIONS: ${FEATURE_HIERARCHY_DECISIONS:-false}
       INSTANCE_ID: decision-consumer-1
       PROMOTED_MODELS: ${PROMOTED_MODELS:-}
     volumes:

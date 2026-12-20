@@ -6,6 +6,7 @@ x-logging: &default-logging
   options:
     max-size: 10m
     max-file: "3"
+# env_file !reset: the E2E runs with the code defaults, not the behaviour options of deploy/compose/services.env.
 services:
   binance-stub:
     image: oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
@@ -25,6 +26,7 @@ services:
       retries: 10
 
   financial-scraper:
+    env_file: !reset []
     environment:
       BINANCE_BASE_URL: http://binance-stub:8080
       SYMBOLS_TO_TRACK: BTCUSDT,ETHUSDT
@@ -47,6 +49,7 @@ services:
   # The loop checks every 60 s once a symbol has data; the run itself must stay
   # well under that so the first model lands within ~2 min of startup.
   trader-trainer:
+    env_file: !reset []
     depends_on:
       e2e-models:
         condition: service_completed_successfully
@@ -85,6 +88,7 @@ services:
       - backend-net
 
   decision-consumer:
+    env_file: !reset []
     environment:
       PROMOTED_MODELS: ETHUSDT@20261127T000000Z-d3a6453ea857
       DECISION_TICK_MS: '5000'
@@ -92,5 +96,6 @@ services:
       RISK_INSTRUMENTS: '{"BTCUSDT":{"maxQuantity":0.01},"ETHUSDT":{"maxQuantity":1}}'
 
   risk-execution:
+    env_file: !reset []
     environment:
       RISK_INSTRUMENTS: '{"BTCUSDT":{"maxQuantity":0.01},"ETHUSDT":{"maxQuantity":1}}'
