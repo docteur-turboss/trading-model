@@ -4,12 +4,13 @@ name: Mutation Testing
 # Triggers: schedule and workflow_dispatch run the 11 shards (no push: `matrix.exclude` cannot
 # filter on `name`, GitHub rejected the file, issue #3141; the weekly run covers risk-execution, #2741).
 # Scope: trader-trainer `src/domain/**`, model-runtime `src/env/**` (portfolio simulator, ADR-0066),
-# `src/replay.ts`, `src/agent/**`, `src/features/signal-features.ts` and `src/neural-network/{activation,normalizers}.ts`, risk-execution
+# `src/replay.ts`, `src/agent/**`, `src/features/signal-features.ts` and `src/neural-network/{activation,normalizers}.ts`, model-runtime `src/neural-network/` engines
+# and encoder (`model-runtime-nn`, break 50 until a first run gives the score), risk-execution
 # `src/domain/**` (issue #2103) + `src/application/**` (without telemetry and index), decision-consumer
 # `src/application/decide.ts` + `src/domain/**` (issue #2742), and the security code (issue #4067):
 # audit-logger hash chain, api-gateway API keys and auth, runtime-http mTLS checks.
 # `break` 60 per shard, 50 for the two GA shards (MUTATION_BREAK, read by
-# services/trader-trainer/stryker.config.mjs; model-runtime sets 70, risk-execution 80 and
+# the stryker.config.mjs of trader-trainer and model-runtime; model-runtime defaults to 70, risk-execution 80 and
 # decision-consumer 65, audit-logger 74, api-gateway 88 and runtime-http 71 in their config).
 # A single run over all of `src/domain` stalled at 38 %
 # after 1 h (genetic-algorithm / neural-network mutants are slow), so the
@@ -47,14 +48,10 @@ jobs:
             dir: services/trader-trainer
             break: 60
             mutate: 'src/domain/**/*.ts,!src/domain/genetic-algorithm/**,!src/domain/neural-network/**'
-          - name: trader-trainer-backprop-engine
-            dir: services/trader-trainer
-            break: 60
-            mutate: 'src/domain/neural-network/backprop-engine.ts'
           - name: trader-trainer-neural-network
             dir: services/trader-trainer
             break: 60
-            mutate: 'src/domain/neural-network/**/*.ts,!src/domain/neural-network/backprop-engine.ts'
+            mutate: 'src/domain/neural-network/**/*.ts'
           - name: trader-trainer-ga-core
             dir: services/trader-trainer
             break: 50
@@ -67,6 +64,10 @@ jobs:
             dir: packages/model-runtime
             break: 70
             mutate: 'src/env/**/*.ts,src/replay.ts,src/agent/**/*.ts,src/features/signal-features.ts,src/neural-network/activation.ts,src/neural-network/normalizers.ts'
+          - name: model-runtime-nn
+            dir: packages/model-runtime
+            break: 50
+            mutate: 'src/neural-network/backprop-engine.ts,src/neural-network/feed-forward-engine.ts,src/neural-network/encoder-network.ts,src/neural-network/encoder-layout.ts,src/neural-network/network-serialization.ts'
           - name: risk-execution-domain
             dir: services/risk-execution
             break: 80
@@ -109,6 +110,9 @@ jobs:
         run: |
           # shellcheck disable=SC2086 # FORCE is empty or a flag
           bun run stryker --incremental --incrementalFile ".stryker-incremental/${{ matrix.name }}.json" $FORCE --mutate "$MUTATE,!src/**/*.spec.ts,!src/**/*.d.ts"
+      - name: Fail on 0 mutant
+        working-directory: ${{ matrix.dir }}
+        run: jq -e '[.files[].mutants | length] | add > 0' reports/mutation/mutation.json
       - name: Save incremental file
         if: always()
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
