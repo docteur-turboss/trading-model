@@ -60,7 +60,7 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-service-down.md'
 
       - alert: ServiceTargetsMissing
-        expr: absent(up{job="api-gateway"}) or absent(up{job="audit-logger"}) or absent(up{job="financial-scraper"}) or absent(up{job="trader-trainer"}) or absent(up{job="model-evaluator"}) or absent(up{job="risk-execution"}) or absent(up{job="decision-consumer"}) or absent(up{job="promtail"})
+        expr: absent(up{job="api-gateway"}) or absent(up{job="audit-logger"}) or absent(up{job="financial-scraper"}) or absent(up{job="trader-trainer"}) or absent(up{job="model-evaluator"}) or absent(up{job="risk-execution"}) or absent(up{job="decision-consumer"}) or absent(up{job="alloy"})
         for: 5m
         labels:
           severity: critical
@@ -378,6 +378,16 @@ groups:
           description: 'A decision pass or a promoted model failed (decision_skipped_total{reason="error"}): no intent is decided while it keeps failing, so paper trading is stopped.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionpassfailing'
 
+      - alert: DecisionPassStalled
+        expr: 'sum by (job) (increase(decision_pass_duration_seconds_count[30m])) == 0 and on (job) up == 1'
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'decision-consumer finished no decision pass in 30 minutes'
+          description: 'No decision pass ended (decision_pass_duration_seconds_count flat) while the service is up, though one runs every DECISION_TICK_MS: a pass is stuck, so paper trading is stopped without any error.'
+          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionpassstalled'
+
       - alert: DecisionHighWaterLost
         expr: 'sum by (job) (increase(decision_skipped_total{reason="high-water-lost"}[1h])) > 0'
         labels:
@@ -451,7 +461,7 @@ groups:
       # ── Application SLI Alerts ────────────────────────────────────
 
       - alert: MessageDeliveryLowSuccessRate
-        expr: (sum by (job) (rate(mm_messages_delivered_total{status="success"}[5m])) or sum by (job) (rate(mm_messages_dlq_total[5m])) * 0) / ((sum by (job) (rate(mm_messages_delivered_total{status="success"}[5m])) or sum by (job) (rate(mm_messages_dlq_total[5m])) * 0) + (sum by (job) (rate(mm_messages_dlq_total[5m])) or sum by (job) (rate(mm_messages_delivered_total{status="success"}[5m])) * 0)) < 0.995
+        expr: (sum by (job) (rate(mm_messages_delivered_total{status="success"}[5m])) or sum by (job) (rate(mm_messages_dlq_total[5m])) * 0) / ((sum by (job) (rate(mm_messages_delivered_total{status="success"}[5m])) or sum by (job) (rate(mm_messages_dlq_total[5m])) * 0) + (sum by (job) (rate(mm_messages_dlq_total[5m])) or sum by (job) (rate(mm_messages_delivered_total{status="success"}[5m])) * 0)) < 0.995 and sum by (job) (increase({__name__=~"mm_messages_(delivered|dlq)_total"}[5m])) > 20
         for: 5m
         labels:
           severity: critical
@@ -519,7 +529,7 @@ groups:
         expr: (sum by (job) (rate(tt_training_sessions_total{result="success"}[12h])) or sum by (job) (rate(tt_training_sessions_total[12h])) * 0) / sum by (job) (rate(tt_training_sessions_total[12h])) < 0.5
         for: 1h
         labels:
-          severity: critical
+          severity: warning
           slo: training_completion
         annotations:
           summary: 'Training completion rate below 50%'
@@ -599,7 +609,7 @@ groups:
       # also covers the 429, 418 and 403 bans, which has no other alert.
       - alert: BinanceQuarantined
         expr: max(fs_signal_source_quarantined{source="binance"}) == 1
-        for: 0m
+        for: 30m
         labels:
           severity: critical
         annotations:
@@ -661,7 +671,7 @@ groups:
         expr: sum by (job) (increase(tt_model_artifacts_total{result="stored"}[9h])) == 0
         for: 4h
         labels:
-          severity: critical
+          severity: warning
         annotations:
           summary: 'trader-trainer has stored no model for hours'
           description: 'No model artifact stored for at least 13 hours (4 hours after a start) while the trainer runs: every session fails or produces nothing to store. Check the "Training failed" logs and the deployed version (build_info).'

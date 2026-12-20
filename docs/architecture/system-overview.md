@@ -102,7 +102,7 @@ flowchart TB
     jobs["CronJobs db-backup, db-backup-incremental; Job db-migrate"]
   end
   subgraph node["namespace trading-model-node (privileged)"]
-    pt["DaemonSet promtail"]
+    pt["DaemonSet alloy"]
   end
   subgraph cm["namespace cert-manager"]
     csi["DaemonSet cert-manager-csi-driver"]

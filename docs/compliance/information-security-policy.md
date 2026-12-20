@@ -99,7 +99,7 @@ Production runs on a home host: physical security is the operator's. The platfor
 
 ### 8.1 Logging & Monitoring
 
-Logs go to Loki (stdout → Promtail), audit events to MySQL (audit-logger), metrics to Prometheus and Grafana, traces to Jaeger (OpenTelemetry). Retention: [Data Retention Policy](data-retention-policy.md).
+Logs go to Loki (stdout → Alloy), audit events to MySQL (audit-logger), metrics to Prometheus and Grafana, traces to Jaeger (OpenTelemetry). Retention: [Data Retention Policy](data-retention-policy.md).
 
 ### 8.2 Log Redaction
 

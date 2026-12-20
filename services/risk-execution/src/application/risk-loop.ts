@@ -61,8 +61,15 @@ export function startRiskLoop({
 			RISK_MODEL_DRAWDOWN_RATIO.set(labels, model.drawdownRatio);
 		}
 		RISK_OPEN_ORDERS.set({ mode }, snapshot.openOrders);
-		RISK_MARKET_DATA_AGE_SECONDS.set({ mode }, snapshot.oldestPriceAgeSeconds);
 	};
+	// Computed at each scrape: the age keeps growing while a tick never finishes.
+	Object.assign(RISK_MARKET_DATA_AGE_SECONDS, {
+		collect: () =>
+			RISK_MARKET_DATA_AGE_SECONDS.set(
+				{ mode },
+				risk.status().oldestPriceAgeSeconds
+			),
+	});
 	publish();
 	RISK_TICK_FAILURES.inc({ mode }, 0);
 	const timer = new TimerHandle();
