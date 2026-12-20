@@ -59,7 +59,7 @@ RUN module="v0.${KUBECTL_VERSION#v1.}" \
 
 FROM mysql:8.4.13@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac AS mysql
 
-FROM oraclelinux:10-slim@sha256:cf9cb4c2dbd6da0503ecb04dc9a6cb2f3830da47bd9d35a7884970f23095e3f9
+FROM oraclelinux:10-slim@sha256:1fe717580f519c5df56a8ea2a0d45209af0a8196556046ff0a7da2994fc9fa1b
 COPY --from=mysql /etc/pki/rpm-gpg/RPM-GPG-KEY-mysql /etc/pki/rpm-gpg/RPM-GPG-KEY-mysql
 RUN printf '%s\n' '[mysql-8.4-community]' 'name=MySQL 8.4 Community' \
 		'baseurl=https://repo.mysql.com/yum/mysql-8.4-community/el/10/$basearch/' \
