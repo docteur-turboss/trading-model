@@ -349,6 +349,8 @@ describe("SignalCollector", () => {
 
 	it.each([
 		{ ratio: 0.5, down: false, pages: 2, closes: [50, 50] },
+		// Exclusive `end_date` (unverified, #4652): shared page bounds lose no session.
+		{ ratio: 0.5, down: false, pages: 2, closes: [50, 50], exclusive: true },
 		{ ratio: 0.96, down: false, pages: 0, closes: [96, 100] },
 		// A failed reread stores nothing: the series keeps its old scale, the next tick retries.
 		{ ratio: 0.5, down: true, pages: 1, closes: [100, 100] },
@@ -363,7 +365,7 @@ describe("SignalCollector", () => {
 		},
 	])(
 		"keeps one price scale after a close restated by $ratio (history down: $down, lost: $lost, gap: $gap)",
-		async ({ ratio, down, lost, gap, pages, closes }) => {
+		async ({ ratio, down, lost, gap, pages, closes, exclusive }) => {
 			const stored = new Map<string, Signal>();
 			const days = ["2024-01-02", "2025-06-02", "2026-11-02", "2026-11-03"];
 			const recent = days.slice(2);
@@ -380,7 +382,10 @@ describe("SignalCollector", () => {
 					}
 					const wanted = from
 						? days.filter(
-								(day) => day >= from && day <= (to as string) && day !== lost
+								(day) =>
+									day >= from &&
+									(exclusive ? day < (to as string) : day <= (to as string)) &&
+									day !== lost
 							)
 						: recent;
 					return wanted.map((day) => ({
@@ -429,6 +434,11 @@ describe("SignalCollector", () => {
 			await instance.collect(source);
 
 			expect(urls).toHaveLength(1 + pages);
+			// Each page ends where the next one starts.
+			const bounds = urls.map((u) => /from=(.*)&to=(.*)/.exec(u)?.slice(1));
+			for (let i = 1; i + 1 < bounds.length; i++) {
+				expect(bounds[i]?.[1]).toBe(bounds[i + 1]?.[0]);
+			}
 			// The whole history is read for a rewrite only.
 			expect(froms.includes(0)).toBe(pages > 0);
 			expect(sleep).toHaveBeenCalledTimes(pages);

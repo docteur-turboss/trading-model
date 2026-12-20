@@ -499,7 +499,8 @@ export class SignalCollector {
 	 * one, or no received session is stored (a split could not be seen): the
 	 * stored closes the rewrite must cover, and the history requests,
 	 * from the oldest stored session to the first received one. Pages share
-	 * their bounds, so an exclusive `end_date` loses no session. Undefined:
+	 * their bounds, so either `end_date` semantics (unverified, #4652) loses no
+	 * session. Undefined:
 	 * nothing to rewrite.
 	 */
 	private async _staleHistory(
