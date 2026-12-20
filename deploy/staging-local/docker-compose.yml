@@ -52,7 +52,7 @@ services:
     # Persistent runner on a public repository: deploy.yml refuses staging unless
     # fork runs need approval for all external contributors; purge runner-data
     # after any doubt (docs/deployment/STAGING_LOCAL.md, Runner isolation).
-    image: myoung34/github-runner:2.339.0-ubuntu-noble@sha256:322c844ab402cb5214d9c021fccf81eab63cb1a5c78c05d11ae826cf5c2cd30e
+    image: myoung34/github-runner:2.339.1-ubuntu-noble@sha256:756c0a39b4df358e976857e99e64dc114726c3603620332e1029753bc9cf556d
     container_name: trading-staging-runner
     environment:
       REPO_URL: https://github.com/docteur-turboss/trading-model
