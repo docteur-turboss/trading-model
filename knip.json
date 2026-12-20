@@ -11,6 +11,7 @@
     "scripts/jest-db-config.cjs": ["exports"],
     "scripts/jest-workspace-mapper.cjs": ["exports"],
     "services/trader-trainer/src/domain/model-admission.ts": ["exports"],
+    "services/trader-trainer/scripts/mt4-walk-forward.ts": ["exports"],
     "packages/*/src/**": ["exports", "types"]
   }
 }
