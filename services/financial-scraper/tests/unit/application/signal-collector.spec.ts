@@ -632,6 +632,15 @@ describe("quarantine of a failing source", () => {
 		expect(worker).toHaveBeenCalledTimes(2);
 	});
 
+	it("counts a 429 as rate_limited, not fetch_error, and still quarantines", async () => {
+		const c = collector();
+		fail(429, "60");
+		await c.collect(ONE_REQUEST);
+		const counts = await counted();
+		expect(counts["test-source:rate_limited"]).toBe(1);
+		expect(counts["test-source:fetch_error"]).toBeUndefined();
+	});
+
 	it("counts a 404 as no fact, never a failure, when the source opts in, and stores the 200s", async () => {
 		const c = collector();
 		const optIn: Source = {
