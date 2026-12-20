@@ -739,7 +739,7 @@ verify_observability() {
 	# A failed probe turns the restart of a pod into SLOAvailabilityFastBurn (issue #3849).
 	wait_for 180 '[ "$(prometheus_value "min(probe_success{job=\"blackbox-exporter\"})")" = 1 ]'
 
-	log "Loki receives the pod logs (promtail)"
+	log "Loki receives the pod logs (alloy)"
 	wait_for 180 "$KN get --raw /api/v1/namespaces/$NS/services/loki:http/proxy/loki/api/v1/label/component/values | grep -q audit-logger"
 
 	verify_alerts
@@ -1370,10 +1370,10 @@ dump() {
 	done
 	echo "===== mysql-0 (mysql)"
 	$KN logs mysql-0 -c mysql --tail=60 2>&1 | cut -c1-300 || true
-	echo "===== loki-0 (loki), promtail warnings, loki labels"
+	echo "===== loki-0 (loki), alloy warnings, loki labels"
 	$KN logs loki-0 -c loki --tail=200 2>&1 | cut -c1-300 || true
 	$KN logs loki-0 -c loki --previous --tail=100 2>&1 | cut -c1-300 || true
-	$KNODE logs ds/promtail --tail=200 2>&1 | grep -E "level=(warn|error)" | cut -c1-300 | tail -40 || true
+	$KNODE logs ds/alloy --tail=200 2>&1 | grep -E "level=(warn|error)" | cut -c1-300 | tail -40 || true
 	$KN get --raw /api/v1/namespaces/$NS/services/loki:http/proxy/loki/api/v1/labels 2>&1 || true
 	# The market data path and the audit trail, even when their pods look healthy (verify checks them).
 	for workload in binance-stub financial-scraper audit-logger api-gateway trader-trainer otel-collector; do

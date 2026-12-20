@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import type { RiskEvent } from "@trading-model/contracts/risk-events";
-import { MessageId } from "@trading-model/primitives/primitives";
+import {
+	type CorrelationId,
+	MessageId,
+} from "@trading-model/primitives/primitives";
 import type { StatePort } from "../domain/ports";
 
 export interface PendingRiskEvent {
@@ -10,6 +13,8 @@ export interface PendingRiskEvent {
 	fields: Record<string, unknown>;
 	/** Drawn when queued, so every send of the entry carries the same one. */
 	messageId?: MessageId;
+	/** Correlation id of the request that raised the event; absent on older files. */
+	correlationId?: CorrelationId;
 }
 
 export interface RiskOutboxDeps {

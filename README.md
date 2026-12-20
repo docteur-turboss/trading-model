@@ -103,7 +103,7 @@ The pre-push git hook is `.husky/pre-push`.
 - **Dashboards:** Grafana dashboards (SLO, services, trader-trainer, risk-execution)
 - **Alerts:** Prometheus rules in `deploy/k8s/infra/config/alerting.yml` (SLO burn rates + operational, shared by compose and K8s), checked by `scripts/observability-gate.mjs` and unit-tested with promtool (`tests/alerts`) → Alertmanager → Slack/Pushover, with a `Watchdog` dead man's switch ([Alerting](docs/operations/ALERTING.md))
 - **Traces:** OpenTelemetry → OTLP Collector → Jaeger (every service instrumented)
-- **Logs:** structured JSON → Promtail → Loki
+- **Logs:** structured JSON → Alloy → Loki
 
 ## Status
 

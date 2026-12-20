@@ -64,6 +64,13 @@ A decision pass or a promoted model of decision-consumer failed (`decision pass 
 1. Read the `decision pass failed` or `Decision failed` error in the `decision-consumer` logs (`Decision failed` is written once, at the start of the failure, possibly well before the alert window).
 2. Fix the cause (feed, trainer or risk-execution unreachable, bad `PROMOTED_MODELS`); the next tick retries by itself.
 
+## DecisionPassStalled
+
+No decision pass of decision-consumer ended for 30 minutes while the service is up: a pass never resolves (feed, trainer or risk-execution call without answer); the next ticks are skipped while it runs.
+
+1. Read the last `decision-consumer.tick` lines in the `decision-consumer` logs and the state of its dependencies.
+2. Restart the pod to release the stuck pass, then fix the call that hangs.
+
 ## DecisionHighWaterLost
 
 Redis lost `trading-model:decision-consumer:hwm:<version>` while `hwm-current` still names that version of `allocator.default`: the hierarchy decides nothing (a lower peak would loosen the drawdown limit, ADR-0076 §8).

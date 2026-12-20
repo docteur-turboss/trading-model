@@ -85,7 +85,7 @@ spec:
               kubernetes.io/metadata.name: trading-model-node
           podSelector:
             matchLabels:
-              app.kubernetes.io/component: promtail
+              app.kubernetes.io/component: alloy
       ports:
         - port: 9080
           protocol: TCP
@@ -106,7 +106,7 @@ spec:
         - port: 10250
           protocol: TCP
 ---
-# Loki: pushes from promtail (namespace trading-model-node, fixed in every
+# Loki: pushes from alloy (namespace trading-model-node, fixed in every
 # overlay), reads from Grafana, scrape from Prometheus.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
