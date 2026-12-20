@@ -184,6 +184,18 @@ describe("evaluate a published model", () => {
 		});
 	});
 
+	it("never replays a shared encoder alone: no candles read, recorded as encoder-alone (ADR-0076 §7)", async () => {
+		const read = reader();
+		expect(
+			await run(
+				async () => windowed({ role: "encoder", symbol: "encoder.candle" }),
+				read,
+				"encoder.candle"
+			)
+		).toMatchObject({ replay: "failed", reason: "encoder-alone" });
+		expect(read).not.toHaveBeenCalled();
+	});
+
 	it("fails a sector whose analyst reads signal inputs", async () => {
 		const analyst = { ...MANIFEST, genome: SIGNAL_GENOME } as ModelManifest;
 		expect(

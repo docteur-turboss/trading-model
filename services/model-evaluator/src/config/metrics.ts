@@ -19,6 +19,7 @@ for (const outcome of [
 	"done",
 	"no-window",
 	"analyst-alone",
+	"encoder-alone",
 	"unsupported-interval",
 	"no-components",
 	"signals-unsupported",
