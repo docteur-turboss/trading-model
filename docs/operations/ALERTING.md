@@ -65,7 +65,7 @@ returns more than the largest finite bucket: the HTTP histogram goes up to 30s.
 
 Compose runs the same datasources as K8s, each one fed:
 
-- **Logs**: `promtail` reads the containers through `docker-socket-proxy` (ADR-0011 amendment) and pushes to Loki with the K8s pipeline. Check: Grafana → Explore → Loki → `{component="api-gateway"}`.
+- **Logs**: `alloy` reads the containers through `docker-socket-proxy` (ADR-0011 amendment) and pushes to Loki with the K8s pipeline. Check: Grafana → Explore → Loki → `{component="api-gateway"}`.
 - **Traces**: services export OTLP/HTTP straight to `jaeger:4318` (`OTEL_EXPORTER_OTLP_ENDPOINT`); there is no OTel collector in compose. UI on `JAEGER_PORT` (default 16686).
 - **SVID expiry**: `blackbox-exporter` probes `/ping` of every service with its own SVID. `CertificateExpiry` carries the `service` label in both environments.
 

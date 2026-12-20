@@ -18,7 +18,7 @@ services:
   blackbox-exporter: *isolated
   jaeger: *isolated
   docker-socket-proxy: *isolated
-  promtail: *isolated
+  alloy: *isolated
   binance-stub: *isolated
   redis-exporter: *isolated
   node-exporter: *isolated

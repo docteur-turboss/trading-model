@@ -620,7 +620,7 @@ jobs:
             bash deploy/k8s/scripts/release.sh template "${{ steps.tag.outputs.registry }}" "$RUNNER_TEMP/image-digests" $HELM_VALUES
           } | bash deploy/k8s/scripts/check-prereqs.sh
 
-      # promtail + node-exporter, in the privileged trading-model-node
+      # alloy + node-exporter, in the privileged trading-model-node
       # namespace: the application namespace (restricted) cannot host them.
       - name: Apply node agents
         id: node_agents
