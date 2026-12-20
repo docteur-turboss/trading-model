@@ -7,6 +7,7 @@
  *
  *   bun scripts/shared-trunk-bench.ts --data a.json,b.json,... --out seed0.json [--seed 0] [--k <symbols per generation, default all>]
  *     [--window 500] [--test 1500: ADR-0069 needs 1440 bars] [--population 20] [--generations 30]
+ *     [--encoders: also train the group with FEATURE_SHARED_ENCODERS]
  *     [--passes 1: timed passes per seed, the verdict reads the median time, the table shows the spread]
  *   bun scripts/shared-trunk-bench.ts --merge seed0.json,seed1.json,seed2.json
  */
@@ -41,6 +42,58 @@ interface SeedResult {
 	/** Seconds of each timed pass (same seed, same data, same models). */
 	singleSeconds: number[];
 	groupSeconds: number[];
+	/** `--encoders`: the group variant with one encoder per input group (FEATURE_SHARED_ENCODERS, ADR-0076 step 2). */
+	encoders?: number[];
+	encodersAdmissible?: (boolean | null)[];
+	encodersSeconds?: number[];
+}
+
+type WindowSet = Parameters<typeof runInProcess>[0][number] & {
+	symbol: string;
+	test: MarketStep[];
+};
+
+function score(genome: never, steps: MarketStep[]): number {
+	const { episodePnl } = evalPhase({
+		genome,
+		validationData: steps,
+		backendFactory: makeSeededBackendFactory(
+			(genome as { gaControl: { seeding: { networkSeed: number } } }).gaControl
+				.seeding.networkSeed
+		),
+	});
+	return (
+		(100 * episodePnl.reduce((sum, value) => sum + value, 0)) /
+		episodePnl.length /
+		SIMULATOR_PARAMS.initialCash
+	);
+}
+
+/** One group session (the trainer's `runInProcess`), each symbol scored on its test segment with its own head. */
+export async function runGroup(
+	sets: WindowSet[],
+	settings: Parameters<typeof runInProcess>[1]
+) {
+	const t0 = Date.now();
+	const { bestGenome, symbols } = await runInProcess(sets, settings);
+	const seconds = (Date.now() - t0) / 1000;
+	return {
+		seconds,
+		fitness: sets.map((ws) =>
+			score(
+				{
+					...bestGenome,
+					trainedWeights: weightsOf(bestGenome, ws.symbol),
+				} as never,
+				ws.test
+			)
+		),
+		admissible: sets.map(
+			(ws) =>
+				assessAdmission(symbols?.[ws.symbol]?.bestFitnessMeta, ws.test, 1)
+					?.admissible ?? null
+		),
+	};
 }
 
 const median = (values: number[]) => {
@@ -77,30 +130,18 @@ async function measure(seed: number): Promise<SeedResult> {
 				test: steps.slice(-test + EMBARGO_STEPS),
 			};
 		});
-	const score = (genome: never, steps: MarketStep[]) => {
-		const { episodePnl } = evalPhase({
-			genome,
-			validationData: steps,
-			backendFactory: makeSeededBackendFactory(
-				(genome as { gaControl: { seeding: { networkSeed: number } } })
-					.gaControl.seeding.networkSeed
-			),
-		});
-		return (
-			(100 * episodePnl.reduce((sum, value) => sum + value, 0)) /
-			episodePnl.length /
-			SIMULATOR_PARAMS.initialCash
-		);
-	};
-
 	const singleSeconds: number[] = [];
 	const groupSeconds: number[] = [];
+	const encodersSeconds: number[] = [];
+	const perGeneration = Number(arg("k", String(sets.length)));
+	let encoders: number[] | undefined;
+	let encodersAdmissible: (boolean | null)[] | undefined;
 	let single: number[] = [];
 	let singleAdmissible: (boolean | null)[] = [];
 	let group: number[] = [];
 	let groupAdmissible: (boolean | null)[] = [];
 	for (let pass = 0; pass < Number(arg("passes", "1")); pass++) {
-		let t0 = Date.now();
+		const t0 = Date.now();
 		single = [];
 		singleAdmissible = [];
 		for (const { symbol: _s, ...window } of sets) {
@@ -116,26 +157,21 @@ async function measure(seed: number): Promise<SeedResult> {
 		}
 		singleSeconds.push((Date.now() - t0) / 1000);
 
-		t0 = Date.now();
-		const { bestGenome, symbols } = await runInProcess(sets, {
+		const shared = await runGroup(sets, {
 			...settings,
-			symbolsPerGeneration: Number(arg("k", String(sets.length))),
+			symbolsPerGeneration: perGeneration,
 		});
-		groupSeconds.push((Date.now() - t0) / 1000);
-		group = sets.map((ws) =>
-			score(
-				{
-					...bestGenome,
-					trainedWeights: weightsOf(bestGenome, ws.symbol),
-				} as never,
-				ws.test
-			)
-		);
-		groupAdmissible = sets.map(
-			(ws) =>
-				assessAdmission(symbols?.[ws.symbol]?.bestFitnessMeta, ws.test, 1)
-					?.admissible ?? null
-		);
+		groupSeconds.push(shared.seconds);
+		({ fitness: group, admissible: groupAdmissible } = shared);
+		if (process.argv.includes("--encoders")) {
+			const withEncoders = await runGroup(sets, {
+				...settings,
+				symbolsPerGeneration: perGeneration,
+				encoderGenes: true,
+			});
+			encodersSeconds.push(withEncoders.seconds);
+			({ fitness: encoders, admissible: encodersAdmissible } = withEncoders);
+		}
 	}
 	return {
 		seed,
@@ -146,6 +182,7 @@ async function measure(seed: number): Promise<SeedResult> {
 		groupAdmissible,
 		singleSeconds,
 		groupSeconds,
+		...(encoders && { encoders, encodersAdmissible, encodersSeconds }),
 	};
 }
 
@@ -174,6 +211,28 @@ function summarise(results: SeedResult[]): void {
 			`| ${row.seed} | ${single.toFixed(3)} | ${shared.toFixed(3)} | ${(shared - single).toFixed(3)} | ${median(row.singleSeconds).toFixed(0)} | ${median(row.groupSeconds).toFixed(0)} | ${ratio.median.toFixed(2)} (${ratio.min.toFixed(2)} à ${ratio.max.toFixed(2)}) | ${row.singleAdmissible.filter(Boolean).length} / ${row.groupAdmissible.filter(Boolean).length} (sur ${row.symbols.length}) |`
 		);
 	}
+	if (results.every((row) => row.encoders)) {
+		console.log(
+			"\n| graine | variante | fitness test (médiane, %) | temps session (s, médiane) | admissibles |\n| --- | --- | --- | --- | --- |"
+		);
+		for (const row of results) {
+			const variants = [
+				["par symbole", row.single, row.singleSeconds, row.singleAdmissible],
+				["tronc partagé", row.group, row.groupSeconds, row.groupAdmissible],
+				[
+					"encodeurs",
+					row.encoders,
+					row.encodersSeconds,
+					row.encodersAdmissible,
+				],
+			] as const;
+			for (const [name, fitness, seconds, admissible] of variants) {
+				console.log(
+					`| ${row.seed} | ${name} | ${median(fitness ?? []).toFixed(3)} | ${median(seconds ?? []).toFixed(0)} | ${(admissible ?? []).filter(Boolean).length} / ${row.symbols.length} |`
+				);
+			}
+		}
+	}
 	const single = median(results.map((row) => median(row.single)));
 	const shared = median(results.map((row) => median(row.group)));
 	const ratio = median(results.map((row) => timeRatio(row).median));
@@ -199,7 +258,9 @@ function summarise(results: SeedResult[]): void {
 	);
 }
 
-if (process.argv.includes("--merge")) {
+if (require.main !== module) {
+	// imported by a test
+} else if (process.argv.includes("--merge")) {
 	summarise(
 		arg("merge")
 			.split(",")
