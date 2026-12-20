@@ -1,4 +1,4 @@
-# Only the Prometheus scrape of promtail gets in. node-exporter uses hostNetwork:
+# Only the Prometheus scrape of alloy gets in. node-exporter uses hostNetwork:
 # this policy does not protect it.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

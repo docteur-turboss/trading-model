@@ -63,6 +63,12 @@ describe("createHttpClient", () => {
 		jest.restoreAllMocks();
 	});
 
+	it("caps the response body size", () => {
+		expect(AXIOS.create.mock.calls.at(-1)?.[0]).toMatchObject({
+			maxContentLength: 5 * 1024 * 1024,
+		});
+	});
+
 	it("waits the exponential backoff before retrying", async () => {
 		jest.useFakeTimers();
 		// random 0.5 gives jitter 0: third retry waits exactly 300 * 4 = 1200 ms

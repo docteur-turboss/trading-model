@@ -80,7 +80,7 @@ services:
   # ---------------------------------------------------------------------------
   mysql:
     logging: *default-logging
-    image: mysql:8.4.13@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
+    image: mysql:8.4.13@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
     container_name: trading-mysql
     stop_grace_period: 2m
     restart: unless-stopped
@@ -159,7 +159,7 @@ services:
   # ---------------------------------------------------------------------------
   certs:
     logging: *default-logging
-    image: mysql:8.4.13@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
+    image: mysql:8.4.13@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
     container_name: trading-certs
     restart: "no"
     network_mode: none
@@ -464,7 +464,7 @@ services:
   # ---------------------------------------------------------------------------
   edge-proxy:
     logging: *default-logging
-    image: nginx:1.31.11-alpine@sha256:05bbdd396baa23e1a0d84ea5d8794b5fc2ff3f1039570159041fd859d7fec96e  # nginx 1.31.11-alpine
+    image: nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8  # nginx 1.31.11-alpine
     container_name: trading-edge
     restart: unless-stopped
     mem_limit: 128m
@@ -500,7 +500,7 @@ services:
   # ---------------------------------------------------------------------------
   prometheus:
     logging: *default-logging
-    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     container_name: trading-prometheus
     restart: unless-stopped
     mem_limit: 2g
@@ -533,7 +533,7 @@ services:
   # creates it. Idempotent: runs at every `up`.
   mysql-exporter-user:
     logging: *default-logging
-    image: mysql:8.4.13@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
+    image: mysql:8.4.13@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
     container_name: trading-mysql-exporter-user
     restart: "no"
     environment:
@@ -573,7 +573,7 @@ services:
 
   redis-exporter:
     logging: *default-logging
-    image: oliver006/redis_exporter:v1.99.0@sha256:2c0cdc2452096b5af460d870e72fa6ee2ebb971780f443a616885685d2c0ebad
+    image: oliver006/redis_exporter:v1.100.0@sha256:726d1dfe7f19aba7118541081a4991e367f6e6fda012756ab3cea3a3a9852ea9
     container_name: trading-redis-exporter
     restart: unless-stopped
     mem_limit: 128m
@@ -696,34 +696,34 @@ services:
   # Traces: services export OTLP/HTTP straight to Jaeger (no collector in compose).
   jaeger:
     logging: *default-logging
-    image: jaegertracing/all-in-one:1.76.0@sha256:ab6f1a1f0fb49ea08bcd19f6b84f6081d0d44b364b6de148e1798eb5816bacac
+    image: jaegertracing/jaeger:2.17.0@sha256:6266573208d665ce5c17483bce0a75d0806480d92c84766d288d0aee885ce708
+    command: ['--config', '/etc/jaeger/config.yml']
+    volumes:
+      - ./deploy/compose/jaeger.yml:/etc/jaeger/config.yml:ro
     container_name: trading-jaeger
     restart: unless-stopped
     ports:
       - '127.0.0.1:${JAEGER_PORT:-16686}:16686'
     # In-memory storage keeps every trace by default: it reached 11.5 GiB in
     # 22 h and starved the kind staging cluster sharing the Docker VM (issue
-    # #760). Oldest traces go first past MEMORY_MAX_TRACES; mem_limit is 1g
+    # #760). Oldest traces go first past max_traces (deploy/compose/jaeger.yml); mem_limit is 1g
     # here, the K8s limit is 2Gi (deploy/k8s/infra/jaeger.yaml). Unbounded, the store sat at
     # 1 GiB and restarted in a loop, timing out every OTLP export (issue #962);
     # with 5000 traces it levels off at 204 MiB (20 %) under market collection.
     mem_limit: 1g
-    environment:
-      COLLECTOR_OTLP_ENABLED: 'true'
-      MEMORY_MAX_TRACES: '5000'
     networks:
       - backend-net
 
   # Only holder of the Docker socket (issue #2409), mounted read-only.
   # nginx + njs (deploy/docker-socket-proxy/, issue #2409): GET only on ping, version,
   # networks, the container list (always filtered on this compose project's label),
-  # inspect and logs (promtail: docker_sd and tailing). Inspect and
+  # inspect and logs (alloy: docker_sd and tailing). Inspect and
   # logs answer 403 for a container of another project, inspect never returns
   # Config.Env, and every other path or method answers 403 (logged on stdout).
   # Remaining limit: /networks lists every network of the daemon (names only).
   docker-socket-proxy:
     logging: *default-logging
-    image: nginx:1.31.11-alpine@sha256:05bbdd396baa23e1a0d84ea5d8794b5fc2ff3f1039570159041fd859d7fec96e  # nginx 1.31.11-alpine
+    image: nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8  # nginx 1.31.11-alpine
     container_name: trading-docker-socket-proxy
     restart: unless-stopped
     # Root to read the root-owned socket; SETGID only for nginx's worker initgroups.
@@ -747,15 +747,15 @@ services:
       - no-new-privileges:true
 
   # Logs: reads the container logs through the Docker API of docker-socket-proxy.
-  promtail:
+  alloy:
     logging: *default-logging
-    image: grafana/promtail:3.6.8@sha256:6cfa64ec432b24a912d640e2edb940eeae2666f61861a66c121d763dd7241381
-    container_name: trading-promtail
+    image: grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
+    container_name: trading-alloy
     restart: unless-stopped
     mem_limit: 256m
     volumes:
-      - ./observability/promtail.yml:/etc/promtail/promtail.yml:ro
-      - promtail-positions:/run/promtail
+      - ./observability/alloy.alloy:/etc/alloy/config.alloy:ro
+      - alloy-positions:/run/alloy
     networks:
       - backend-net
       - docker-api-net
@@ -770,7 +770,7 @@ services:
         condition: service_started
     environment:
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME}
-    command: -config.file=/etc/promtail/promtail.yml -config.expand-env=true
+    command: run /etc/alloy/config.alloy --server.http.listen-addr=0.0.0.0:9080 --storage.path=/run/alloy --disable-reporting
 
 networks:
   docker-api-net:
@@ -801,7 +801,7 @@ volumes:
   svid-edge:
   svid-prometheus:
   svid-blackbox:
-  promtail-positions:
+  alloy-positions:
   prometheus-data:
   grafana-data:
   alertmanager-data:

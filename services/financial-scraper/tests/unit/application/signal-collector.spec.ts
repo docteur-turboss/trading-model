@@ -267,6 +267,21 @@ describe("SignalCollector", () => {
 		).rejects.toThrow("no backfill");
 	});
 
+	it("recounts the day once per collection, not once per feed", async () => {
+		const findSince = jest.fn<(...args: any[]) => any>(async () => []);
+		const source = {
+			...ONE_REQUEST,
+			adapter: "test-documents",
+			requests: [ONE_REQUEST.requests[0], ONE_REQUEST.requests[0]],
+		};
+
+		await collector({ documents: { save: saveDocuments, findSince } }).collect(
+			source
+		);
+
+		expect(findSince).toHaveBeenCalledTimes(1);
+	});
+
 	it("classes every document of an all-litigation source as litigation", async () => {
 		const adapters = new Map<string, DocumentAdapter>([
 			[
@@ -420,6 +435,9 @@ describe("SignalCollector", () => {
 			const values = [...stored.values()].map((row: any) => row.payload.value);
 			expect([values.at(-1), values[0]]).toEqual(closes);
 			expect(values[1]).toBe(values[0]);
+			expect((await counted())["test-source:restatement_gap"]).toBe(
+				gap ? 1 : undefined
+			);
 		}
 	);
 
@@ -492,6 +510,7 @@ describe("SignalCollector", () => {
 		expect(await counted()).toEqual({
 			[`${SOURCE.id}:fetch_error`]: 0,
 			[`${SOURCE.id}:invalid_payload`]: 0,
+			[`${SOURCE.id}:restatement_gap`]: 0,
 			[`${SOURCE.id}:store_error`]: 0,
 			[`${SOURCE.id}:skipped_quarantine`]: 0,
 		});
@@ -513,6 +532,26 @@ describe("SignalCollector", () => {
 		await expect(counted()).resolves.toEqual({ "test-source:store_error": 1 });
 		await collector().collect(ONE_REQUEST);
 		expect(confirm).toHaveBeenCalledTimes(1);
+	});
+
+	it("restores the last success saved beyond a stale stored row", async () => {
+		const saved: Record<string, number>[] = [];
+		const successStore = {
+			load: async () => ({ other: 9000 }),
+			save: async (v: Record<string, number>) => {
+				saved.push(v);
+			},
+		};
+		await collector({ successStore }).restore();
+		await collector({ successStore }).collect(ONE_REQUEST);
+		expect(saved.at(-1)).toEqual({ "test-source": clock });
+		const newestBySource = async () =>
+			new Map([["test-source", { ingestedAt: 5000, observedAt: null }]]);
+		await restoreFreshness([SOURCE], { newestBySource } as any, NOW, {
+			load: async () => ({ "test-source": 8000 }),
+			save: async () => {},
+		});
+		expect(await gauge(SIGNAL_LAST_SUCCESS)).toEqual([8]);
 	});
 
 	it("restores the gauges from the store, the threshold from the cron", async () => {
@@ -591,6 +630,15 @@ describe("quarantine of a failing source", () => {
 		clock += 1;
 		await c.collect(ONE_REQUEST);
 		expect(worker).toHaveBeenCalledTimes(2);
+	});
+
+	it("counts a 429 as rate_limited, not fetch_error, and still quarantines", async () => {
+		const c = collector();
+		fail(429, "60");
+		await c.collect(ONE_REQUEST);
+		const counts = await counted();
+		expect(counts["test-source:rate_limited"]).toBe(1);
+		expect(counts["test-source:fetch_error"]).toBeUndefined();
 	});
 
 	it("counts a 404 as no fact, never a failure, when the source opts in, and stores the 200s", async () => {

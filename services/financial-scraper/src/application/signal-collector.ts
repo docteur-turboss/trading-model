@@ -44,6 +44,7 @@ import { type QuarantineStore, SourceQuarantine } from "./source-quarantine";
 const FAILURES = [
 	"fetch_error",
 	"invalid_payload",
+	"restatement_gap",
 	"store_error",
 	"skipped_quarantine",
 ] as const;
@@ -51,7 +52,12 @@ type CollectionResult =
 	| "success"
 	| "not_modified"
 	| "not_found"
+	| "rate_limited"
 	| (typeof FAILURES)[number];
+
+/** A 429 is a deferral (quarantine until Retry-After), not an outage: SignalSourceStale catches a long one. */
+const IsRateLimit = (failure?: Error) =>
+	failure instanceof HttpStatusError && failure.status === 429;
 
 /**
  * Sets the failure counters of every source to 0: a series born at its first
@@ -79,14 +85,17 @@ export function zeroCollectionFailures(sources: readonly Source[]): void {
 export async function restoreFreshness(
 	sources: readonly Source[],
 	store: SignalStorePort,
-	now: number
+	now: number,
+	successes?: QuarantineStore
 ): Promise<void> {
 	const newest = await store.newestBySource();
+	// A series with no new value writes no row: the stored ingestedAt lags the last success.
+	const lastSuccess = (await successes?.load()) ?? {};
 	for (const source of sources) {
 		const stored = newest.get(source.id);
 		SIGNAL_LAST_SUCCESS.set(
 			{ source: source.id },
-			(stored?.ingestedAt ?? now) / 1000
+			Math.max(stored?.ingestedAt ?? now, lastSuccess[source.id] ?? 0) / 1000
 		);
 		if (stored && stored.observedAt !== null) {
 			SIGNAL_NEWEST_OBSERVED.set(
@@ -157,6 +166,8 @@ export interface SignalCollectorDeps {
 	sleep(ms: number): Promise<void>;
 	/** Keeps the quarantines across restarts. */
 	quarantineStore?: QuarantineStore;
+	/** Keeps the last success of each source (epoch ms) across restarts. */
+	successStore?: QuarantineStore;
 }
 
 const HOUR_MS = 3_600_000;
@@ -183,7 +194,7 @@ function _assertCovered(
 	const lost = stored.filter(({ id }) => !reread.has(id));
 	if (lost.length > 0) {
 		// A partial rewrite would mix scales, and the new window would hide the split for good.
-		throw new InvalidPayloadError(
+		throw new Error(
 			`Reread lacks stored session(s): ${lost.map(({ observedAt }) => observedAt.slice(0, 10)).join(", ")}`
 		);
 	}
@@ -224,9 +235,32 @@ export class SignalCollector {
 		this._deps.quarantineStore
 	);
 
+	private _successes: Record<string, number> = {};
+	private _successSaved: Promise<void> = Promise.resolve();
+
 	/** Reads the stored quarantines back; call before the first `collect`. */
-	restore(): Promise<void> {
-		return this._quarantine.restore();
+	async restore(): Promise<void> {
+		await this._quarantine.restore();
+		this._successes = {
+			...(await this._deps.successStore?.load()),
+			...this._successes,
+		};
+	}
+
+	private _markSuccess(sourceId: string, at: number): void {
+		SIGNAL_LAST_SUCCESS.set({ source: sourceId }, at / 1000);
+		const { successStore } = this._deps;
+		if (!successStore) {
+			return;
+		}
+		this._successes[sourceId] = at;
+		const snapshot = { ...this._successes };
+		// One at a time: a retried older write must not replace a newer table.
+		this._successSaved = this._successSaved
+			.then(() => successStore.save(snapshot))
+			.catch((error: unknown) => {
+				getLogger().error("Signal last success not saved", { error });
+			});
 	}
 
 	async collect(source: Source, signal?: AbortSignal): Promise<void> {
@@ -242,13 +276,18 @@ export class SignalCollector {
 		for (const [index, request] of source.requests.entries()) {
 			// One after the other, at most maxRequestsPerMinute: free sources are not to be burst.
 			if (signal?.aborted) {
-				return;
+				break;
 			}
 			if (index > 0) {
 				await this._deps.sleep(spacingMs);
 			}
 			const failure = await this._collectRequest(source, request, signal);
 			fetchFailure ??= failure;
+		}
+		const adapter = this._deps.adapters.get(source.adapter);
+		if (adapter && "normalizeDocuments" in adapter) {
+			// One recount per collection, after every feed's documents are stored: same final aggregates.
+			await this._saveAggregates(source);
 		}
 		// A cut cycle says nothing about the source: no quarantine step.
 		if (signal?.aborted) {
@@ -307,7 +346,7 @@ export class SignalCollector {
 			signal?.throwIfAborted();
 			if (payload === NOT_MODIFIED) {
 				result = "not_modified";
-				SIGNAL_LAST_SUCCESS.set({ source: source.id }, ingestedAt / 1000);
+				this._markSuccess(source.id, ingestedAt);
 				return undefined;
 			}
 			result = "invalid_payload";
@@ -340,7 +379,6 @@ export class SignalCollector {
 				result = "store_error";
 				await this._deps.documents.save(documents);
 				count = documents.length;
-				await this._saveAggregates();
 			} else {
 				signals = this._toSignals(source, request, payload, ingestedAt);
 				result = "store_error";
@@ -360,6 +398,7 @@ export class SignalCollector {
 						),
 						...signals,
 					];
+					result = "restatement_gap";
 					_assertCovered(stale.stored, signals);
 					result = "store_error";
 				}
@@ -371,7 +410,7 @@ export class SignalCollector {
 				worker.confirm?.(url);
 			}
 			result = "success";
-			SIGNAL_LAST_SUCCESS.set({ source: source.id }, ingestedAt / 1000);
+			this._markSuccess(source.id, ingestedAt);
 			// observedAt === ingestedAt: the source gave no date, the gauge would follow the clock.
 			const dated = signals.filter((sig) => sig.observedAt !== sig.ingestedAt);
 			if (dated.length > 0) {
@@ -406,7 +445,7 @@ export class SignalCollector {
 				err.status === 404
 			) {
 				result = "not_found";
-				SIGNAL_LAST_SUCCESS.set({ source: source.id }, ingestedAt / 1000);
+				this._markSuccess(source.id, ingestedAt);
 				getLogger().debug("Signal source has no fact", {
 					context: { source: source.id, subject: request.subject },
 				});
@@ -421,24 +460,38 @@ export class SignalCollector {
 			});
 		} finally {
 			if (!cut) {
-				SIGNAL_COLLECTIONS_TOTAL.inc({ source: source.id, result });
+				SIGNAL_COLLECTIONS_TOTAL.inc({
+					source: source.id,
+					result: IsRateLimit(fetchFailure) ? "rate_limited" : result,
+				});
 			}
 		}
 		return fetchFailure;
 	}
 
 	/** Recounts the current day: after a failure, the next feed of the same day repairs it. */
-	private async _saveAggregates(): Promise<void> {
+	private async _saveAggregates(source: Source): Promise<void> {
 		const now = this._deps.now();
 		// The day before yesterday: 48 h before any document of today.
 		const since = now - (now % DAY_MS) - 2 * DAY_MS;
-		await this._deps.store.save(
-			dailyAggregates(
-				await this._deps.documents.findSince(since),
-				this._deps.assets,
-				now
-			)
-		);
+		try {
+			await this._deps.store.save(
+				dailyAggregates(
+					await this._deps.documents.findSince(since),
+					this._deps.assets,
+					now
+				)
+			);
+		} catch (err) {
+			SIGNAL_COLLECTIONS_TOTAL.inc({
+				source: source.id,
+				result: "store_error",
+			});
+			getLogger().error("Signal aggregates failed", {
+				context: { source: source.id },
+				error: err,
+			});
+		}
 	}
 
 	/**

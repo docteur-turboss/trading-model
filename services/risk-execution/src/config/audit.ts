@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { RiskEvent } from "@trading-model/contracts/risk-events";
 import type BusClient from "@trading-model/messaging-client";
 import { createServiceBusClient } from "@trading-model/messaging-client/create-bus-client";
+import { getBusCorrelationId } from "@trading-model/runtime-http/correlation-id";
 import { type PendingRiskEvent, RiskOutbox } from "../application/risk-outbox";
 import type { StatePort } from "../domain/ports";
 import { ENV } from "./env";
@@ -32,9 +33,14 @@ async function _send({
 	topic,
 	fields,
 	messageId,
+	correlationId,
 }: PendingRiskEvent): Promise<void> {
 	bus ??= createServiceBusClient(ENV);
-	await bus.publish(topic, fields, { messageId, requireSubscriber: true });
+	await bus.publish(topic, fields, {
+		messageId,
+		correlationId,
+		requireSubscriber: true,
+	});
 }
 
 /** Wires the two outboxes to the bus, the metrics and their files, then replays what a previous run kept. */
@@ -83,6 +89,10 @@ export function publishRiskEvent(
 ): void {
 	const topic = BUS_EVENTS[event];
 	if (topic) {
-		outbox.publish({ topic, fields: { ...fields, eventId: randomUUID() } });
+		outbox.publish({
+			topic,
+			fields: { ...fields, eventId: randomUUID() },
+			correlationId: getBusCorrelationId(),
+		});
 	}
 }

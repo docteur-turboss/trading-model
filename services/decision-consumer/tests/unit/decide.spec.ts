@@ -164,6 +164,20 @@ describe("decision tick", () => {
 		]);
 	});
 
+	it("refuses once a model whose weights fail sha256", async () => {
+		const { tick, trainer, risk } = build({ bytes: new Uint8Array(8).fill(9) });
+		await tick();
+		await tick();
+		expect(trainer.weights).toHaveBeenCalledTimes(1);
+		expect(risk.send).not.toHaveBeenCalled();
+		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
+			expect.objectContaining({
+				labels: { reason: "weights-refused" },
+				value: 1,
+			}),
+		]);
+	});
+
 	it("reads a refused model again when a new version is promoted", async () => {
 		const promoted = [MODEL];
 		const { tick, trainer } = build({ promoted });
@@ -198,12 +212,6 @@ describe("decision tick", () => {
 		expect(risk.send).toHaveBeenCalledTimes(1);
 	});
 
-	it("refuses weights that differ from the manifest", async () => {
-		const { tick, risk } = build({ bytes: new Uint8Array(8).fill(9) });
-		await tick();
-		expect(risk.send).not.toHaveBeenCalled();
-	});
-
 	// Exposure cap: 1_000_000 of allocated capital x 0.1 / (60_000 x 1.01 / 0.99, worst market within the band, then the band) = 1.63366336 coin.
 	it.each([
 		["a sale bounded by the real position", 0, 0.005, "sell", 0.005],
@@ -220,6 +228,14 @@ describe("decision tick", () => {
 			"sell",
 			0.3,
 			{ openBuy: 0.5, openSell: 0.2 },
+		],
+		[
+			"a buy under the cap net of an open sell",
+			3,
+			0,
+			"buy",
+			1.43366336,
+			{ openSell: 0.2 },
 		],
 		[
 			"a buy under the cap net of open buys",
@@ -334,6 +350,28 @@ describe("decision tick", () => {
 		for (const i of sent) {
 			expect(i.quantity * 60_000 * 1.01).toBeLessThanOrEqual(50_000);
 		}
+	});
+
+	it("resends the remainder of a partly sent order under the next rank", async () => {
+		target(BAR, 1.5);
+		const { tick, risk } = build({ held: 0, notionalPct: 0.05 });
+		risk.send.mockResolvedValueOnce({ status: "accepted" });
+		risk.send.mockRejectedValueOnce(new Error("down"));
+		await tick();
+		risk.position.mockResolvedValue({
+			quantity: 0,
+			openBuy: 0.81683168,
+			openSell: 0,
+		});
+		risk.send.mockResolvedValue({ status: "accepted" });
+		await tick();
+		const sent = risk.send.mock.calls.map(([intent]) => intent);
+		expect(sent.map((i) => i.decisionId)).toEqual([
+			`BTCUSDT:${BAR}`,
+			`BTCUSDT:${BAR}:1`,
+			`BTCUSDT:${BAR}:1`,
+		]);
+		expect(sent[2].quantity).toBeCloseTo(0.68316832, 7);
 	});
 
 	it("sends 0.29 whole and nothing when the cap rounds to 0", async () => {

@@ -1,4 +1,7 @@
-import { playEpisode } from "@trading-model/model-runtime/agent/decision-events";
+import {
+	decisionBars,
+	playEpisode,
+} from "@trading-model/model-runtime/agent/decision-events";
 import type { LamarckGenome, MarketStep } from "./genome";
 import type { BackendFactory } from "./rl-backend";
 import type { DeepReadonly } from "./shared-types";
@@ -58,6 +61,11 @@ export function evalPhase(ctx: GenomeEvaluationContext): EvaluationPnl {
 		},
 	} as DeepReadonly<LamarckGenome>);
 
+	const bars = decisionBars(
+		validationData,
+		genome.rl.horizon,
+		genome.network.inputMask
+	);
 	for (let ep = 0; ep < numEpisodes; ep++) {
 		// The whole validation window, whatever the genome's maxEpisodeLength (a
 		// training horizon): every genome is judged on the same bars.
@@ -71,7 +79,8 @@ export function evalPhase(ctx: GenomeEvaluationContext): EvaluationPnl {
 				pnl: (mark) => Number(backend.getPnL(mark?.price)),
 			},
 			pnlCurve,
-			genome.network.inputMask
+			genome.network.inputMask,
+			bars
 		);
 		backend.resetEpisode();
 		episodePnl.push(pnl);

@@ -148,6 +148,55 @@ describe("event-driven decisions", () => {
 		expect(decisionBars(steps.slice(0, 10), horizon)).toEqual([]);
 	});
 
+	it("rolling sums give the direct-sum decisions on anchored volume and the cross", () => {
+		let seed = 7;
+		const random = () => {
+			seed = (seed * 16807) % 2147483647;
+			return seed / 2147483647;
+		};
+		const anchorBars = 8;
+		const steps = withInputs(120, [], {}).map((step) => ({
+			...step,
+			price: Price.of(100 + 10 * random()),
+			volume: 1e6 + 1e5 * random(),
+		}));
+		const gene = {
+			...createDecisionGenome(),
+			priceMove: 9,
+			volumeMultiple: 40,
+			minGap: 1,
+			anchorBars,
+			maFast: 2,
+			maSlow: 5,
+		};
+		const direct = steps.flatMap((step, index) => {
+			const window = steps.slice(index - anchorBars + 1, index + 1);
+			const mean = (items: typeof steps) =>
+				items.reduce((sum, item) => sum + Number(item.price), 0) / items.length;
+			const gap = (end: number) =>
+				Math.sign(
+					mean(steps.slice(end - 1, end + 1)) -
+						mean(steps.slice(end - 4, end + 1))
+				);
+			const volumes = window.map((item) => item.volume);
+			const avg = volumes.reduce((a, b) => a + b, 0) / anchorBars;
+			const std = Math.sqrt(
+				volumes.reduce((a, b) => a + (b - avg) ** 2, 0) / (anchorBars - 1)
+			);
+			const cross =
+				index >= 5 &&
+				gap(index) !== 0 &&
+				gap(index - 1) !== 0 &&
+				gap(index) !== gap(index - 1);
+			return index >= anchorBars && (step.volume / std >= 40 || cross)
+				? [index]
+				: [];
+		});
+		const horizon = { ...(horizonOf(1) as object), decision: gene } as never;
+		expect(decisionBars(steps as never, horizon)).toEqual(direct);
+		expect(direct.length).toBeGreaterThan(5);
+	});
+
 	it("crossover and mutation keep the extra genes inside their bounds", () => {
 		const gene = createDecisionGenome(false, true);
 		const high = crossoverDecision(gene, gene, () => 1e9);

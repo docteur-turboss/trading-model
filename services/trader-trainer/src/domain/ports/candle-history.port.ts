@@ -14,6 +14,12 @@ export interface CandleHistoryPort {
 		at: number,
 		size: number
 	): Promise<CandleData[]>;
+	/** Close time of the newest candle closed in the `maxAgeMs` before `at`, undefined when none: a light read. */
+	newestClose(
+		symbol: TradingSymbol,
+		at: number,
+		maxAgeMs: number
+	): Promise<number | undefined>;
 	/** Stored order books and trade aggregates of `symbol` in [from, to) (ADR-0099). */
 	marketRecords(
 		symbol: TradingSymbol,

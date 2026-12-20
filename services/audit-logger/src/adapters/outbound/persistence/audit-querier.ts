@@ -12,6 +12,12 @@ import {
 	whereOf,
 } from "./filter-builder";
 
+/**
+ * MySQL aborts an API read after 10 s (the HTTP callers give up then). A per-statement
+ * hint, not a session setting: the pool also serves chain writes and verification reads.
+ */
+const READ_TIMEOUT_HINT = "/*+ MAX_EXECUTION_TIME(10000) */";
+
 /** An event as the API sends it: `_id` is its chain sequence, as a string. */
 export type StoredAuditEvent = AuditEventDocument & { _id: string };
 
@@ -49,7 +55,10 @@ export class AuditQuerier {
 		const limit = Limit.of(query.limit ?? 100, 1000);
 		const filter = buildAuditEventFilter(query);
 		// Keyset on the primary key: the cost of a page does not grow with the trail.
-		const page = buildAuditEventFilter(query);
+		const page = {
+			conditions: [...filter.conditions],
+			values: [...filter.values],
+		};
 		if (query.before !== undefined) {
 			page.conditions.push("chain_sequence < ?");
 			page.values.push(query.before);
@@ -57,7 +66,7 @@ export class AuditQuerier {
 
 		const [[fetched], total] = await Promise.all([
 			this._pool.query<AuditEventRow[]>(
-				`SELECT * FROM ${EVENTS_TABLE}${whereOf(page)} ORDER BY chain_sequence DESC LIMIT ?`,
+				`SELECT ${READ_TIMEOUT_HINT} * FROM ${EVENTS_TABLE}${whereOf(page)} ORDER BY chain_sequence DESC LIMIT ?`,
 				[...page.values, limit + 1] // one extra row tells whether another page exists
 			),
 			// Opt-in: COUNT(*) is O(n) on a broad filter.
@@ -81,7 +90,7 @@ export class AuditQuerier {
 			return countAll(this._pool);
 		}
 		const [[row]] = await this._pool.query<RowDataPacket[]>(
-			`SELECT COUNT(*) AS n FROM ${EVENTS_TABLE}${whereOf(filter)}`,
+			`SELECT ${READ_TIMEOUT_HINT} COUNT(*) AS n FROM ${EVENTS_TABLE}${whereOf(filter)}`,
 			filter.values
 		);
 		return Number(row.n);

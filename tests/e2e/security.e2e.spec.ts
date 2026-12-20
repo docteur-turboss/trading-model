@@ -78,7 +78,7 @@ describe("Security E2E", () => {
 			expect(info.Config.Env).toBeUndefined();
 		});
 
-		it("lets promtail read the logs of a project container", () => {
+		it("lets alloy read the logs of a project container", () => {
 			expect(proxy(`/containers/${projectId}/logs?stdout=1&tail=1`)).toBe(
 				"200"
 			);
