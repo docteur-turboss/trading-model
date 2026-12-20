@@ -159,15 +159,16 @@ describe("sector manager (ADR-0076 §4)", () => {
 
 		const sectors = [await sector(0.01), await sector(-0.02)];
 		const limits = { maxExposureFraction: 0.5, maxConcentration: 1 };
-		const { bestFitness, bestGenome } = await runAllocatorSession(
-			sectors,
-			limits,
-			settings
-		);
+		const { bestFitness, bestFitnessMeta, bestGenome } =
+			await runAllocatorSession(sectors, limits, settings);
 
 		// Value measured on the code before the limits existed.
 		expect(bestFitness).toBeCloseTo(0.0375494451, 8);
 		expect(bestGenome.rl.horizon.decision).toBeUndefined();
+		expect(bestFitnessMeta).toMatchObject({ evaluatedOn: "test" });
+		expect(bestFitnessMeta?.pnlCurve?.length).toBe(
+			bestFitnessMeta?.benchmark?.length
+		);
 		const events = await runAllocatorSession(
 			sectors,
 			limits,

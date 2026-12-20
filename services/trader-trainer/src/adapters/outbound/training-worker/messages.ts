@@ -2,6 +2,7 @@ import { FeatureVector } from "@trading-model/model-runtime/feature-vector";
 import type { GaTelemetry } from "../../../domain/genetic-algorithm/ga-telemetry";
 import type { WindowSet } from "../../../domain/genetic-algorithm/generation-types";
 import type { MarketStep } from "../../../domain/genetic-algorithm/genome-fitness";
+import { setEncoded } from "../../../domain/genetic-algorithm/rl-backend";
 
 /** Telemetry hooks the worker forwards to the main thread, by name. */
 export type TelemetryMethod = keyof GaTelemetry;
@@ -47,13 +48,12 @@ const toWire = (steps: MarketStep[]): WireSteps => {
 const fromWire = ({ steps, features }: WireSteps): MarketStep[] => {
 	const width = features.length / steps.length;
 	// Completes the received objects: a copy would live next to `workerData`.
-	return steps.map((step, idx) =>
-		Object.assign(step, {
-			features: new FeatureVector(
-				features.subarray(idx * width, (idx + 1) * width)
-			),
-		})
-	);
+	return steps.map((step, idx) => {
+		const data = features.subarray(idx * width, (idx + 1) * width);
+		const vector = new FeatureVector(data);
+		setEncoded(vector, data);
+		return Object.assign(step, { features: vector });
+	});
 };
 
 /** The buffers of `sets`, to transfer: the sender cannot read them afterwards. */

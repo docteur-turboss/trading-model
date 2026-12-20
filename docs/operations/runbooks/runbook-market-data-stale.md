@@ -134,6 +134,8 @@ By `result`:
 - **`invalid_payload`**: the source changed its format. Compare the logged
   error with the adapter of `src/adapters/outbound/signal-sources/` and its
   fixture; nothing is stored until the adapter is fixed.
+- **`restatement_gap`**: the reread of a split asset lacks a stored session; new bars are not stored (they would mix two scales), so the price stays frozen. Manual
+  realignment needed; see ADR-0093.
 - **`store_error`**: MySQL refuses the writes; see
   [runbook-database-failover](runbook-database-failover.md).
 

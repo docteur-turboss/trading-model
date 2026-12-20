@@ -150,6 +150,29 @@ describe("AuditRepository", () => {
 			expect(inserted().map((r) => r[9])).toEqual(["b"]);
 		});
 
+		it("retries a failed batch row by row: only the invalid row is rejected", async () => {
+			const stored: unknown[][] = [];
+			connection.query.mockImplementation(async (sql: unknown, args: any) => {
+				if (String(sql).startsWith("SELECT GET_LOCK")) {
+					return [[{ held: 1 }]];
+				}
+				if (String(sql).startsWith("INSERT")) {
+					if (args[0].some((r: unknown[]) => r[9] === "bad")) {
+						throw new Error("invalid row");
+					}
+					stored.push(...args[0]);
+				}
+				return [[]];
+			});
+			const [a, bad, c] = ["a", "bad", "c"].map((id) =>
+				repository.insert(buildAuditDocument(envelope(id), 30))
+			);
+
+			await expect(bad).rejects.toThrow("Failed to persist audit event");
+			await Promise.all([a, c]);
+			expect(stored.map((r) => r[9])).toEqual(["a", "c"]);
+		});
+
 		it("rejects without queueing once the pending queue is full", async () => {
 			pool.getConnection.mockReturnValue(new Promise(() => undefined));
 			for (let i = 0; i < 1100; i++) {
@@ -181,7 +204,7 @@ describe("AuditRepository", () => {
 
 			const [sql, values] = pool.query.mock.calls[0];
 			expect(sql).toBe(
-				"SELECT * FROM audit_events WHERE topic = ? AND correlation_id = ? AND received_at >= ? AND received_at <= ? AND chain_sequence < ? ORDER BY chain_sequence DESC LIMIT ?"
+				"SELECT /*+ MAX_EXECUTION_TIME(10000) */ * FROM audit_events WHERE topic = ? AND correlation_id = ? AND received_at >= ? AND received_at <= ? AND chain_sequence < ? ORDER BY chain_sequence DESC LIMIT ?"
 			);
 			expect(values).toEqual([
 				"market.data",
@@ -192,7 +215,7 @@ describe("AuditRepository", () => {
 				3,
 			]);
 			expect(pool.query.mock.calls[1][0]).toBe(
-				"SELECT COUNT(*) AS n FROM audit_events WHERE topic = ? AND correlation_id = ? AND received_at >= ? AND received_at <= ?"
+				"SELECT /*+ MAX_EXECUTION_TIME(10000) */ COUNT(*) AS n FROM audit_events WHERE topic = ? AND correlation_id = ? AND received_at >= ? AND received_at <= ?"
 			);
 			expect(page).toMatchObject({ total: 12, nextCursor: 8, limit: 2 });
 			expect(page.docs.map((d) => d.chainSequence)).toEqual([9, 8]);

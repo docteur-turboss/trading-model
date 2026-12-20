@@ -109,11 +109,19 @@ function entry(
 	};
 }
 
-function store(over: { admissible?: boolean; badAnalyst?: boolean } = {}) {
+function store(
+	over: {
+		admissible?: boolean;
+		badAnalyst?: boolean;
+		noComponents?: boolean;
+	} = {}
+) {
 	const entries = [
 		entry("allocator.default", "v1", allocator, {
 			role: "allocator",
-			components: [{ symbol: "sector.s", version: "s1" }],
+			components: over.noComponents
+				? []
+				: [{ symbol: "sector.s", version: "s1" }],
 			admission: { admissible: over.admissible ?? true },
 			riskLimits: LIMITS,
 			replay: { intervalMs: MINUTE, simulator: SIMULATOR },
@@ -176,8 +184,18 @@ function build(
 		scraper: {
 			marketRecords: jest.fn<(...args: any[]) => any>(),
 			candles: jest.fn<(...args: any[]) => any>(
-				async (symbol: string, from: number, to: number) =>
-					CANDLES[symbol].filter((c) => c.timestamp >= from && c.timestamp < to)
+				async (
+					symbol: string,
+					from: number,
+					to: number,
+					_intervalMs?: number,
+					signal?: AbortSignal
+				) => {
+					signal?.throwIfAborted();
+					return CANDLES[symbol].filter(
+						(c) => c.timestamp >= from && c.timestamp < to
+					);
+				}
 			),
 		},
 		risk,
@@ -276,12 +294,27 @@ describe("hierarchy decisions (ADR-0076 §8)", () => {
 		]);
 	});
 
-	it("decides nothing when a component fails its sha256", async () => {
-		const { tick, risk } = build({ trainer: store({ badAnalyst: true }) });
+	it("gives an allocator without components its own reason", async () => {
+		const { tick } = build({ trainer: store({ noComponents: true }) });
 		await tick();
+		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
+			expect.objectContaining({ labels: { reason: "no-components" } }),
+		]);
+	});
+
+	it("refuses once a model whose component fails its sha256", async () => {
+		const trainer = store({ badAnalyst: true });
+		const { tick, risk } = build({ trainer });
+		await tick();
+		const reads = trainer.weights.mock.calls.length;
+		await tick();
+		expect(trainer.weights).toHaveBeenCalledTimes(reads);
 		expect(risk.send).not.toHaveBeenCalled();
 		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
-			expect.objectContaining({ labels: { reason: "error" } }),
+			expect.objectContaining({
+				labels: { reason: "weights-refused" },
+				value: 1,
+			}),
 		]);
 	});
 
@@ -293,6 +326,18 @@ describe("hierarchy decisions (ADR-0076 §8)", () => {
 		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
 			expect.objectContaining({ labels: { reason: "high-water-lost" } }),
 		]);
+	});
+
+	it("aborts a hierarchy candle read at the scraper timeout and decides nothing", async () => {
+		const timeout = jest
+			.spyOn(AbortSignal, "timeout")
+			.mockReturnValue(AbortSignal.abort());
+		const { tick, risk, highWater } = build();
+		await tick().catch(() => undefined);
+		expect(timeout).toHaveBeenCalledWith(10_000);
+		expect(risk.send).not.toHaveBeenCalled();
+		expect(highWater.update).not.toHaveBeenCalled();
+		timeout.mockRestore();
 	});
 
 	it("never decides an asset twice on a bar: its own model stays out", async () => {

@@ -53,6 +53,20 @@ const ManifestGenome = z.looseObject({
 		normalization: z.enum(NormalisationType),
 		actionSet: z.enum(ACTION_SET_IDS).optional(),
 		inputMask: z.array(z.boolean()).optional(),
+		encoders: z
+			.record(
+				z.string(),
+				z.looseObject({
+					vectorSize: z.number().int(),
+					hiddenLayers: z.array(
+						z.looseObject({
+							neurons: z.number().int(),
+							activation: z.enum(ActivationType),
+						})
+					),
+				})
+			)
+			.optional(),
 	}),
 	/** `role: analyst`: N classes, horizon in bars, the `N - 1` class bounds of future return. */
 	analyst: z
@@ -119,7 +133,7 @@ export const ModelManifestSchema = z.object({
 	/** Constraint the policy learned under; absent on older manifests (DEFAULT_MAX_EXPOSURE_FRACTION). */
 	riskLimits: z
 		.object({
-			maxExposureFraction: z.number().min(0).max(1),
+			maxExposureFraction: z.number().positive().max(1),
 			/** ADR-0076 step 5: largest share of the equity in one sector, an allocator input; absent: no limit. */
 			maxConcentration: z.number().min(0).max(1).optional(),
 			/** ADR-0076 §8 allocator limits, fractions of capital; absent: no limit. */

@@ -9,6 +9,8 @@ import {
 	writeFile,
 } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { normalizeError } from "@trading-model/contracts/errors";
+import { getLogger } from "@trading-model/contracts/logger-registry";
 import {
 	MANIFEST_FILE,
 	MODEL_SYMBOL_PATTERN,
@@ -16,6 +18,7 @@ import {
 	readModelFile,
 	WEIGHTS_FILE,
 } from "@trading-model/model-runtime/model-artifact-reader";
+import { MODEL_ARTIFACTS_TOTAL } from "../../config/metrics";
 import {
 	buildModelManifest,
 	type ModelManifest,
@@ -129,9 +132,17 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 			return;
 		}
 		for (const version of await this._versions(symbolDir)) {
-			const manifest = await this.manifest(symbol, version);
-			if (manifest) {
-				return manifest;
+			try {
+				const manifest = await this.manifest(symbol, version);
+				if (manifest) {
+					return manifest;
+				}
+			} catch (err) {
+				// Manifests are immutable: an unreadable one never heals, so serve the previous version.
+				MODEL_ARTIFACTS_TOTAL.inc({ result: "unreadable" });
+				getLogger().warn("Unreadable model manifest skipped", {
+					context: { symbol, version, err: normalizeError(err).message },
+				});
 			}
 		}
 	}
@@ -197,7 +208,7 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 
 	/**
 	 * Keeps the newest versions, and removes what a crash mid-write left. A
-	 * version of an analyst or encoder a stored model names in its `components`, and a promoted version, are kept (ADR-0022).
+	 * version of an analyst, encoder or sector a stored model names in its `components`, and a promoted version, are kept (ADR-0022).
 	 */
 	private async _prune(symbolDir: string): Promise<void> {
 		const symbol = basename(symbolDir);
@@ -205,7 +216,7 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 			this._options.retention
 		);
 		const cited =
-			old.length && /^(analyst|encoder)\./.test(symbol)
+			old.length && /^(analyst|encoder|sector)\./.test(symbol)
 				? await this._cited(symbol)
 				: new Set<string>();
 		const kept = (item: string) =>

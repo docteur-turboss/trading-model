@@ -189,6 +189,8 @@ export function createTraderTrainerContainer(
 		history: {
 			loadWindow: (symbol, at, size) =>
 				(dailyCosts.has(symbol) ? bars : history).loadWindow(symbol, at, size),
+			newestClose: (symbol, at, maxAgeMs) =>
+				history.newestClose(symbol, at, maxAgeMs),
 			marketRecords: (symbol, from, to) =>
 				history.marketRecords(symbol, from, to),
 		},

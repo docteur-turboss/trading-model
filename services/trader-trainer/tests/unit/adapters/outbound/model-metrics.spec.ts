@@ -224,6 +224,19 @@ describe("admission of a model (ADR-0069)", () => {
 		});
 	});
 
+	it.each([
+		["a falling benchmark", [5, 4, 3, 2], true],
+		["a rising benchmark", [1, 2, 3, 4], false],
+	])(
+		"an allocator is held to its own benchmark, not the market bars: %s",
+		(_case, prices, ok) => {
+			const meta = { ...(testMeta(100) as object), benchmark: bars(prices) };
+			expect(
+				assessAdmission(meta as never, bars([1, 2, 3, 4]), 1)?.admissible
+			).toBe(ok);
+		}
+	);
+
 	it("is never admissible when the model never traded", () => {
 		const meta = { ...(testMeta(100) as object), trades: 0 } as never;
 		expect(assessAdmission(meta, bars([5, 4, 3, 2]), 1)?.admissible).toBe(

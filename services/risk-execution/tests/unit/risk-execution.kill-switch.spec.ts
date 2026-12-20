@@ -146,6 +146,25 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(ctx.svc.status().positions.BTCUSDT).toBeCloseTo(0);
 	});
 
+	it("drawdown stop closes each of two held symbols once", async () => {
+		const ctx = await started({
+			limits: RiskLimits.parse({ ...LIMITS, drawdownPct: 0.005 }),
+		});
+		await ctx.submit();
+		await ctx.svc.submitIntent(eth({ quantity: 0.1 }));
+		world.market.BTCUSDT = 48_000;
+		await ctx.svc.tick();
+		world.clock += 1;
+		await ctx.svc.tick();
+		expect(ctx.global()).toBe("drawdown");
+		const exits = Object.values(ctx.state().orders).filter((o) =>
+			o.clientOrderId.startsWith("exit-")
+		);
+		expect(exits.map((o) => o.symbol).sort()).toEqual(["BTCUSDT", "ETHUSDT"]);
+		expect(ctx.svc.status().positions.BTCUSDT).toBeCloseTo(0);
+		expect(ctx.svc.status().positions.ETHUSDT).toBeCloseTo(0);
+	});
+
 	it("an operator reduction covers a short under the kill switch, never past it", async () => {
 		const ctx = await started({
 			limits: RiskLimits.parse({
@@ -186,6 +205,8 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(state.hwm).toBe(equity(state));
 		expect(emitted[0]).toMatchObject({ hwm: state.hwm });
 		expect(emitted[0].previousHwm).toBeGreaterThan(state.hwm);
+		await ctx.svc.rearm(GLOBAL, "again", "owner"); // not engaged any more
+		expect(emitted).toHaveLength(1);
 		await ctx.svc.tick();
 		expect(ctx.global()).toBeNull();
 	});
@@ -382,9 +403,29 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		const pending = svc.submitIntent(intent());
 		await svc.engage(symbolTarget("ETHUSDT"), "manual", "op");
 		expect(await svc.cancel("rx-none")).toBe("not_found");
+		expect(await svc.cancel("__proto__")).toBe("not_found");
 		world.clock += 1;
 		release?.();
 		expect((await pending).reason).toBe("stale_price");
+	});
+
+	it("a tick's slow price read does not hold the queue", async () => {
+		let release: (() => void) | undefined;
+		const { svc, state } = build({
+			prices: {
+				latest: () =>
+					new Promise((resolve) => {
+						release = () =>
+							resolve({ BTCUSDT: { price: 61_000, at: world.clock } });
+					}),
+			},
+		});
+		await svc.start();
+		const ticking = svc.tick();
+		await svc.idle(); // would never resolve if the read ran inside the queue
+		release?.();
+		await ticking;
+		expect(state().marks.BTCUSDT?.price).toBe(61_000);
 	});
 
 	it("a rearm queued before an engage does not clear it", async () => {

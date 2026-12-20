@@ -15,6 +15,14 @@ services:
     pdb: {minAvailable: null, maxUnavailable: 1}
   risk-execution:
     pdb: {maxUnavailable: 1}
+  trader-trainer:
+    config:
+      # Issue #4359: train the hierarchy and the topK filter (ADR-0076). Crypto is one sector, so AAPL adds a second for the allocator.
+      FEATURE_SECTOR_MANAGER: "true"
+      FEATURE_ALLOCATOR: "true"
+      FEATURE_ALLOCATOR_EVENTS: "true"
+      TRAINER_SYMBOL_ASSETS: BTCUSDT:BTC,ETHUSDT:ETH
+      TRAINER_ASSETS: AAPL:equity
 
 persistentVolumeClaims:
   trainer-checkpoints-pvc:

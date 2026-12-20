@@ -5,11 +5,9 @@ import {
 	type Intent,
 	worstPriceFactor,
 } from "@trading-model/contracts/order-intent";
-import { marketInputDim } from "@trading-model/model-runtime/agent/decision-events";
-import {
-	MARKET_GROUP_FIELDS,
-	MARKET_LOOKBACK_BARS,
-} from "@trading-model/model-runtime/features/market-groups";
+import { expectedInputDim } from "@trading-model/model-runtime/agent/decision-events";
+import { isConsistentCandle } from "@trading-model/model-runtime/features/feature-builder";
+import { MARKET_LOOKBACK_BARS } from "@trading-model/model-runtime/features/market-groups";
 import type { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
 import type { ModelArtifactReader } from "@trading-model/model-runtime/model-artifact-reader";
 import {
@@ -43,6 +41,7 @@ import {
 	hierarchySymbols,
 	loadHierarchy,
 	targetShares,
+	WeightsRefusedError,
 } from "./hierarchy";
 
 type Trainer = Pick<ModelArtifactReader<ModelManifest>, "manifest" | "weights">;
@@ -113,6 +112,8 @@ interface Ctx {
 	refused: Map<string, string>;
 	audited: Set<string>;
 	decided: Map<string, number>;
+	/** Symbol -> slices already taken by risk-execution on a bar: a retry of the same bar goes on at the next rank. */
+	slicesSent: Map<string, { bar: number; count: number }>;
 	/** Symbol -> last skip logged, cleared by a decision. */
 	skipped: Map<string, string>;
 }
@@ -158,19 +159,22 @@ async function load(
 	}
 	// The decider feeds market inputs, the agent state and the event input, no signal inputs (a signal-trained model has more).
 	const { network } = manifest.genome;
-	const fields = new Set(manifest.features?.fields);
-	const marketGroups = MARKET_GROUP_FIELDS.every((field) => fields.has(field));
-	const extra = marketGroups ? MARKET_GROUP_FIELDS.length : 0;
-	if (network.inputDim !== marketInputDim(manifest.genome.rl.horizon) + extra) {
+	const { dim, marketGroups } = expectedInputDim(
+		manifest.genome.rl.horizon,
+		manifest.features?.fields
+	);
+	if (network.inputDim !== dim) {
 		refuse("incompatible-features");
 		return undefined;
 	}
 	const weights = await ctx.deps.trainer.weights(model.symbol, model.version);
-	verifyModel({
-		model,
-		manifest,
-		weights: weights.bytes,
-	});
+	try {
+		verifyModel({ model, manifest, weights: weights.bytes });
+	} catch (error) {
+		getLogger().error("Promoted model weights refused", { ...model, error });
+		refuse("weights-refused");
+		return undefined;
+	}
 	const value = {
 		manifest,
 		// A copy: float32 needs 4-byte alignment, a Buffer slice may not have it.
@@ -203,7 +207,8 @@ async function sendSlices(
 	);
 	// A cap rounded down to 0 sends nothing: Intent.parse would refuse a zero quantity on every pass.
 	let remaining = slice > 0 ? quantity : 0;
-	let rank = 0;
+	const done = ctx.slicesSent.get(symbol);
+	let rank = done?.bar === bar ? done.count : 0;
 	let reason = "";
 	while (remaining > 0) {
 		const part = Math.min(remaining, slice);
@@ -243,6 +248,7 @@ async function sendSlices(
 			break;
 		}
 		remaining = floor8(remaining - part);
+		ctx.slicesSent.set(symbol, { bar, count: rank });
 	}
 	return { remaining, reason };
 }
@@ -357,9 +363,13 @@ async function decide(
 			candles,
 			records,
 		});
-	// A gap left too few bars, or the bar is not usable: try again on the next pass.
+	// Too few bars after the last gap, or the bar is not usable: try again on the next pass.
 	if (!decision || decision.barTimestamp !== bar) {
-		skip(ctx, model, "missing-bar");
+		skip(
+			ctx,
+			model,
+			candles.every(isConsistentCandle) ? "gap" : "inconsistent-bar"
+		);
 		return;
 	}
 	if (ctx.deps.trainedBarsOnly && !decision.decisionBar) {
@@ -406,7 +416,8 @@ async function decideHierarchy(
 							symbol,
 							bar - ctx.deps.windowBars * intervalMs,
 							bar + intervalMs,
-							intervalMs
+							intervalMs,
+							AbortSignal.timeout(SCRAPER_READ_TIMEOUT_MS)
 						),
 					] as const
 			)
@@ -476,7 +487,18 @@ async function runAllocator(
 		if (ctx.refused.get(model.symbol) === model.version) {
 			return [];
 		}
-		const result = await loadHierarchy(ctx.deps.trainer, model);
+		const result = await loadHierarchy(ctx.deps.trainer, model).catch(
+			(error: unknown) => {
+				if (!(error instanceof WeightsRefusedError)) {
+					throw error;
+				}
+				getLogger().error("Promoted model weights refused", {
+					...model,
+					error,
+				});
+				return "weights-refused";
+			}
+		);
 		if (typeof result === "string") {
 			ctx.refused.set(model.symbol, model.version);
 			skip(ctx, model, result);
@@ -511,6 +533,7 @@ export function createDecisionTick(deps: Deps) {
 		refused: new Map(),
 		audited: new Set(),
 		decided: new Map(),
+		slicesSent: new Map(),
 		skipped: new Map(),
 	};
 	return async (): Promise<void> => {

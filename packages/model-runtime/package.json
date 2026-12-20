@@ -23,6 +23,7 @@
     "./features/signal-features": "./dist/features/signal-features.js",
     "./neural-network/activation": "./dist/neural-network/activation.js",
     "./neural-network/backprop-engine": "./dist/neural-network/backprop-engine.js",
+    "./neural-network/encoder-layout": "./dist/neural-network/encoder-layout.js",
     "./neural-network/encoder-network": "./dist/neural-network/encoder-network.js",
     "./neural-network/feed-forward-engine": "./dist/neural-network/feed-forward-engine.js",
     "./neural-network/network-serialization": "./dist/neural-network/network-serialization.js",

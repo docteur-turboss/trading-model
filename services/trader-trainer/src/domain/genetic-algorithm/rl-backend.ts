@@ -5,6 +5,7 @@ import {
 	DEFAULT_FEE_RATE,
 } from "@trading-model/model-runtime/env/wallet-config";
 import type { FeatureVector } from "@trading-model/model-runtime/feature-vector";
+import { encoderLayout } from "@trading-model/model-runtime/neural-network/encoder-layout";
 import { ExperienceKind } from "@trading-model/model-runtime/neural-network/type";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import {
@@ -15,7 +16,6 @@ import type { Cash, Price } from "@trading-model/primitives/primitives";
 import { Reward } from "@trading-model/primitives/primitives";
 import { TradingAgent, type TradingAgentConfig } from "../agent/trading-agent";
 import { AgentExperienceHandler } from "../neural-network/agent-experience-handler";
-import { encoderLayout } from "../neural-network/encoder-policy";
 import type { LamarckGenome } from "./genome";
 import { type PooledReplay, switchHead } from "./shared-trunk";
 import type { DeepReadonly } from "./shared-types";
@@ -144,7 +144,12 @@ function _buildAgentConfig(
  */
 const ENCODED = new WeakMap<FeatureVector, Float32Array>();
 
-function encoded(features: FeatureVector): Float32Array {
+/** Registers the encoded form a vector was decoded from (no second copy). */
+export function setEncoded(features: FeatureVector, data: Float32Array): void {
+	ENCODED.set(features, data);
+}
+
+export function encoded(features: FeatureVector): Float32Array {
 	let data = ENCODED.get(features);
 	if (!data) {
 		data = features.toFloat32Array();

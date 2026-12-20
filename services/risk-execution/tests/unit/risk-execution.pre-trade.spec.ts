@@ -2,7 +2,10 @@ import { describe, expect, it, jest } from "@jest/globals";
 import type { Intent } from "@trading-model/contracts/order-intent";
 import { responseIssues } from "@trading-model/runtime-http/api-route/api-route";
 import { RISK_API } from "../../src/adapters/inbound/api-routes";
-import { RISK_INTENT_DURATION_SECONDS } from "../../src/config/metrics";
+import {
+	RISK_INTENT_DURATION_SECONDS,
+	RISK_MODEL_TEST_DRAWDOWN_RATIO,
+} from "../../src/config/metrics";
 import { HARD_CEILINGS, RiskLimits } from "../../src/domain/limits";
 import { newState, type RiskState } from "../../src/domain/state";
 import {
@@ -29,6 +32,24 @@ describe("preTradeReject on crafted states", () => {
 		});
 		expect((await ctx.submit()).status).toBe("rejected");
 		expect(ctx.events).toContain("admission.error:");
+	});
+
+	it("keeps one test drawdown series per symbol across promoted versions", async () => {
+		const ctx = await started({
+			admission: {
+				admission: async () => ({ admissible: true, testDrawdownRatio: 0.1 }),
+			},
+		});
+		const model = (symbol: string, version: string) => ({
+			model: { symbol, version },
+		});
+		await ctx.submit(model("BTCUSDT", "v1"));
+		await ctx.submit(model("ETHUSDT", "v1"));
+		await ctx.submit(model("BTCUSDT", "v2"));
+		const { values } = await RISK_MODEL_TEST_DRAWDOWN_RATIO.get();
+		expect(
+			values.map((v) => `${v.labels.symbol}:${v.labels.model_version}`).sort()
+		).toEqual(["BTCUSDT:v2", "ETHUSDT:v1"]);
 	});
 
 	it.each<[string, (s: RiskState) => unknown, string]>([

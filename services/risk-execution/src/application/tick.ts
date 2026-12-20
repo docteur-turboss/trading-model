@@ -6,15 +6,16 @@ import type { OrderTracking } from "./order-tracking";
 
 const RECONCILE_EVERY_MS = 300_000;
 
-/** Prices, expiry, unknown orders, stale data, loss limits, reconciliation. Called inside the queue. */
+/** Marks the prices read beforehand (outside the queue), then expiry, unknown orders, stale data, loss limits, reconciliation. Called inside the queue. */
 export async function runTick(
 	ctx: ExecutionContext,
 	orders: OrderTracking,
-	kill: KillSwitch
+	kill: KillSwitch,
+	prices: Awaited<ReturnType<ExecutionContext["fetchPrices"]>>
 ): Promise<void> {
 	const { limits } = ctx.deps;
 	const now = ctx.now();
-	ctx.markPrices(await ctx.fetchPrices(Object.keys(limits.instruments)));
+	ctx.markPrices(prices);
 	rollDay(ctx.state, now, limits.haltAgeMs);
 	for (const order of Object.values(ctx.state.orders).filter(isOpen)) {
 		if (order.status !== "accepted") {

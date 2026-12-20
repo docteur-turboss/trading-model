@@ -46,7 +46,7 @@ export interface RiskExecutionDeps {
 	now?: () => number;
 	/** Every transition, engagement and rejection, with the mode (audit trail, ADR-0064 §3). */
 	emit?: (event: string, fields: Record<string, unknown>) => void;
-	/** Resolves when every emitted event is on disk; `save` waits for it so a crash cannot lose a saved transition's event. */
+	/** Resolves when every emitted event is on disk; `save` waits for it after the state write (events never describe an unsaved state), so a crash in between can lose that transition's events: the saved state is the resume contract (ADR-0064). */
 	flushed?: () => Promise<void>;
 }
 
@@ -77,6 +77,8 @@ export class RiskExecution {
 	private readonly _kill: KillSwitch;
 	private readonly _orders: OrderTracking;
 	private _ticking?: Promise<void>;
+	/** Version whose test drawdown series is exposed, per symbol (one series per symbol). */
+	private readonly _drawdownVersion = new Map<string, string>();
 
 	constructor(private readonly _d: RiskExecutionDeps) {
 		this._ctx = new ExecutionContext(_d);
@@ -222,12 +224,18 @@ export class RiskExecution {
 				return { admissible: false }; // fail closed
 			});
 		if (testDrawdownRatio !== undefined) {
-			RISK_MODEL_TEST_DRAWDOWN_RATIO.set(
-				{
+			const { symbol, version } = intent.model;
+			const previous = this._drawdownVersion.get(symbol);
+			if (previous !== undefined && previous !== version) {
+				RISK_MODEL_TEST_DRAWDOWN_RATIO.remove({
 					mode: this._d.mode,
-					symbol: intent.model.symbol,
-					model_version: intent.model.version,
-				},
+					symbol,
+					model_version: previous,
+				});
+			}
+			this._drawdownVersion.set(symbol, version);
+			RISK_MODEL_TEST_DRAWDOWN_RATIO.set(
+				{ mode: this._d.mode, symbol, model_version: version },
 				testDrawdownRatio
 			);
 		}
@@ -276,8 +284,14 @@ export class RiskExecution {
 
 	tick(): Promise<void> {
 		// One tick at a time: the timer never stacks entries behind a slow one.
+		// The price read stays out of the queue: a slow scraper must not hold intents behind it.
 		this._ticking ??= this._ctx
-			.run(() => runTick(this._ctx, this._orders, this._kill))
+			.fetchPrices(Object.keys(this._ctx.deps.limits.instruments))
+			.then((prices) =>
+				this._ctx.run(() =>
+					runTick(this._ctx, this._orders, this._kill, prices)
+				)
+			)
 			.finally(() => {
 				this._ticking = undefined;
 			});

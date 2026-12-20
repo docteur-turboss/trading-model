@@ -253,4 +253,18 @@ describe("playEpisode last bar", () => {
 		expect(pnl).toBe(-10);
 		expect(curve[2]).toBe(-10);
 	});
+
+	it("plays the bars it is given instead of computing them", () => {
+		const steps = [100, 100, 90].map((price) => ({ price }) as never);
+		const seen: unknown[] = [];
+		playEpisode(
+			steps,
+			{ frameSkip: 3 },
+			{ step: (step) => seen.push(step), pnl: () => 0 },
+			[],
+			undefined,
+			[1]
+		);
+		expect(seen).toEqual([steps[1]]);
+	});
 });

@@ -141,6 +141,34 @@ describe("TradingAgent", () => {
 	}
 	const sized = () => make({ actionSet: "sized_50_100" }, 5);
 
+	it("hands each step its previous pass to reuse, never forwardPass", () => {
+		const seen: unknown[] = [];
+		const agent = new TradingAgent(
+			{
+				wallet: {
+					initialCash: Cash.of(1000),
+					initialPrice: Price.of(100),
+					feeRate: Percentage.of(0),
+					executionCostRate: Percentage.of(0),
+				},
+				stateManagerCfg: { epsilonStart: 0, epsilonMin: 0 },
+			},
+			{
+				forward: (_input, reuse) => {
+					seen.push(reuse);
+					return { output: Float32Array.of(1, 0, 0) };
+				},
+			}
+		);
+		agent.step(Float32Array.of(0.5));
+		agent.step(Float32Array.of(0.5));
+		agent.forwardPass(Float32Array.of(0.5));
+
+		expect(seen[0]).toBeUndefined();
+		expect(seen[1]).toBeDefined();
+		expect(seen[2]).toBeUndefined();
+	});
+
 	it("shows its exposure and rewards the PnL change of the previous decision", () => {
 		const { step } = make();
 

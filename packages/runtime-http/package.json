@@ -17,6 +17,7 @@
     "./correlation-id": "./dist/correlation-id.js",
     "./http-client": "./dist/http-client.js",
     "./http-client-errors": "./dist/http-client-errors.js",
+    "./http-utils": "./dist/http-utils.js",
     "./http-tls-loader": "./dist/http-tls-loader.js",
     "./json-wire": "./dist/json-wire.js",
     "./log-types": "./dist/log-types.js",

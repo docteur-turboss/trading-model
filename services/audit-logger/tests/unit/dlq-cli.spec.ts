@@ -87,6 +87,16 @@ describe("dlq-cli", () => {
 			"redis down"
 		);
 		expect(err).toEqual(["not deleted: 1-0"]);
+
+		streams.delete.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+		publish.mockClear();
+		await run(["alice", "delete", "t", "1-0", "2-0"]);
+		expect(publish).toHaveBeenLastCalledWith("dlq.entries.deleted", {
+			topic: "t",
+			ids: ["1-0"],
+			deleted: 1,
+			actor: "alice",
+		});
 	});
 
 	it.each(["delete", "replay"] as const)(
