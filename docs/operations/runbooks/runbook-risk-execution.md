@@ -33,7 +33,7 @@ Service unreachable, last resort: revoke the broker API key at the exchange, or 
 
 ## ReconciliationMismatch
 
-The service state and the broker differ (a position, an open order, or a balance beyond 0.1 % of allocated capital). The service never fixes its store: the global switch is on and the pod is not ready.
+The service state and the broker differ (a position, an open order, or a balance beyond 0.1 % of allocated capital). The service never fixes its store: the global switch is on and the pod is not ready. `risk-admin.sh reduce` is refused (`not_reconciled`) until the mismatch is gone (issue #4525): follow the steps below first.
 
 1. Read the `reconciliation.mismatch` log line (`diffs`: `position:<symbol>`, `open_orders`, `balance`).
 2. Paper mode: compare `state.json` and `paper-ledger.json`. Someone or something changed one of them (restore of one file only, manual edit, crash between the two writes of a fill).

@@ -58,6 +58,28 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		}
 	);
 
+	it("during a reconciliation mismatch an operator reduce is rejected not_reconciled (issue #4525, policy §4.1)", async () => {
+		const ctx = await started();
+		expect((await ctx.svc.submitIntent(eth())).status).toBe("filled");
+		// The broker changes behind the service.
+		await ctx.broker.submit({
+			clientOrderId: "ghost",
+			symbol: "ETHUSDT",
+			side: "buy",
+			quantity: 1,
+			referencePrice: 3_000,
+		});
+		world.clock += 301_000;
+		await ctx.svc.tick();
+		expect(ctx.svc.status()).toMatchObject({
+			killSwitch: { global: "reconciliation" },
+			mismatch: true,
+		});
+		expect((await ctx.svc.reduce("ETHUSDT", 0.5, "ops")).reason).toBe(
+			"not_reconciled"
+		);
+	});
+
 	it("engages on the daily loss, cancels open orders, survives a restart, re-arms by hand only", async () => {
 		const ctx = await started();
 		await ctx.submit({ quantity: 0.08 }); // 4 800 notional
