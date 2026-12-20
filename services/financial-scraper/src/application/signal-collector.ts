@@ -52,7 +52,12 @@ type CollectionResult =
 	| "success"
 	| "not_modified"
 	| "not_found"
+	| "rate_limited"
 	| (typeof FAILURES)[number];
+
+/** A 429 is a deferral (quarantine until Retry-After), not an outage: SignalSourceStale catches a long one. */
+const IsRateLimit = (failure?: Error) =>
+	failure instanceof HttpStatusError && failure.status === 429;
 
 /**
  * Sets the failure counters of every source to 0: a series born at its first
@@ -455,7 +460,10 @@ export class SignalCollector {
 			});
 		} finally {
 			if (!cut) {
-				SIGNAL_COLLECTIONS_TOTAL.inc({ source: source.id, result });
+				SIGNAL_COLLECTIONS_TOTAL.inc({
+					source: source.id,
+					result: IsRateLimit(fetchFailure) ? "rate_limited" : result,
+				});
 			}
 		}
 		return fetchFailure;
