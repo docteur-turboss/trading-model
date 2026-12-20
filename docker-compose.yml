@@ -717,7 +717,7 @@ services:
   # Only holder of the Docker socket (issue #2409), mounted read-only.
   # nginx + njs (deploy/docker-socket-proxy/, issue #2409): GET only on ping, version,
   # networks, the container list (always filtered on this compose project's label),
-  # inspect and logs (promtail: docker_sd and tailing). Inspect and
+  # inspect and logs (alloy: docker_sd and tailing). Inspect and
   # logs answer 403 for a container of another project, inspect never returns
   # Config.Env, and every other path or method answers 403 (logged on stdout).
   # Remaining limit: /networks lists every network of the daemon (names only).
@@ -747,15 +747,15 @@ services:
       - no-new-privileges:true
 
   # Logs: reads the container logs through the Docker API of docker-socket-proxy.
-  promtail:
+  alloy:
     logging: *default-logging
-    image: grafana/promtail:3.6.8@sha256:6cfa64ec432b24a912d640e2edb940eeae2666f61861a66c121d763dd7241381
-    container_name: trading-promtail
+    image: grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
+    container_name: trading-alloy
     restart: unless-stopped
     mem_limit: 256m
     volumes:
-      - ./observability/promtail.yml:/etc/promtail/promtail.yml:ro
-      - promtail-positions:/run/promtail
+      - ./observability/alloy.alloy:/etc/alloy/config.alloy:ro
+      - alloy-positions:/run/alloy
     networks:
       - backend-net
       - docker-api-net
@@ -770,7 +770,7 @@ services:
         condition: service_started
     environment:
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME}
-    command: -config.file=/etc/promtail/promtail.yml -config.expand-env=true
+    command: run /etc/alloy/config.alloy --server.http.listen-addr=0.0.0.0:9080 --storage.path=/run/alloy --disable-reporting
 
 networks:
   docker-api-net:
@@ -801,7 +801,7 @@ volumes:
   svid-edge:
   svid-prometheus:
   svid-blackbox:
-  promtail-positions:
+  alloy-positions:
   prometheus-data:
   grafana-data:
   alertmanager-data:

@@ -34,7 +34,7 @@ The planned cert-manager csi-driver-spiffe was not used: its certificates carry 
 
 - cert-manager and its CSI driver are cluster prerequisites; a pod whose certificate cannot be issued does not start (CSI mount error).
 - The SPIFFE CA is not backed up: if its Secret is lost, cert-manager creates a new CA and every pod gets a certificate from it at its next renewal; restart the pods so that every `ca.crt` holds the new CA.
-- Compose needs no Docker API for identity; `docker-socket-proxy` only serves promtail.
+- Compose needs no Docker API for identity; `docker-socket-proxy` only serves alloy.
 
 ## Amendment 2026-11 (issue #767): MySQL client TLS
 
