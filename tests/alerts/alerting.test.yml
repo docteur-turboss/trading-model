@@ -958,3 +958,24 @@ tests:
               summary: 'risk-execution rejected 3 or more intents of the decision consumer in 4 days (stale_price)'
               description: *intents-rejected-description
               runbook_url: *risk-execution-decisionintentsrejected-runbook
+
+  - name: decision pass stalled
+    interval: 1m
+    input_series:
+      - series: 'up{job="decision-consumer",instance="i"}'
+        values: '1x60'
+      # Passes end for 20 min, then the counter stops.
+      - series: 'decision_pass_duration_seconds_count{job="decision-consumer",instance="i"}'
+        values: '0+1x20 20x40'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: DecisionPassStalled
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: DecisionPassStalled
+        exp_alerts:
+          - exp_labels: {severity: warning, job: decision-consumer}
+            exp_annotations:
+              summary: 'decision-consumer finished no decision pass in 30 minutes'
+              description: 'No decision pass ended (decision_pass_duration_seconds_count flat) while the service is up, though one runs every DECISION_TICK_MS: a pass is stuck, so paper trading is stopped without any error.'
+              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionpassstalled'
