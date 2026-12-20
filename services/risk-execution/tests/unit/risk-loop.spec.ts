@@ -128,6 +128,14 @@ describe("startRiskLoop", () => {
 		expect(await values(RISK_EQUITY)).toEqual([900]);
 	});
 
+	it("computes the market data age at each scrape, even while a tick never ends", async () => {
+		tick.mockImplementationOnce(() => new Promise<void>(() => {}));
+		await jest.advanceTimersByTimeAsync(1000);
+		snapshot = { ...snapshot, oldestPriceAgeSeconds: 99 };
+
+		expect(await values(RISK_MARKET_DATA_AGE_SECONDS)).toEqual([99]);
+	});
+
 	it("stops the interval, then waits for the order queue before the outbox", async () => {
 		let release = () => {};
 		idle.mockImplementationOnce(

@@ -88,6 +88,9 @@ tests:
       # Every message goes to the DLQ: no successful delivery series at all.
       - series: 'mm_messages_dlq_total{job="audit-logger",instance="m",topic="market-data",reason="timeout"}'
         values: '0+5x30'
+      # One dead letter a minute, no delivery: under the volume guard, stays quiet.
+      - series: 'mm_messages_dlq_total{job="decision-consumer",instance="m",topic="market-data",reason="timeout"}'
+        values: '0+1x30'
 
       - series: 'mm_journal_trimmed_pending_total{job="audit-logger",instance="m",topic="market.candle",service="trader-trainer"}'
         values: '0 0 3 3 3 3'
@@ -516,7 +519,7 @@ tests:
       - eval_time: 100m
         alertname: TrainingCompletionRateCritical
         exp_alerts:
-          - exp_labels: {severity: critical, slo: training_completion, job: trader-trainer}
+          - exp_labels: {severity: warning, slo: training_completion, job: trader-trainer}
             exp_annotations:
               summary: &training-completion-rate-below-50 'Training completion rate below 50%'
               description: 'Trainer completion rate is 40% over 12h: most or all training sessions fail. Inhibits TrainingCompletionRateLow.'
@@ -614,7 +617,7 @@ tests:
       - eval_time: 250m
         alertname: TrainerNoModelStored
         exp_alerts: &trader-trainer-has-stored-no-model-for-h
-          - exp_labels: {severity: critical, job: trader-trainer}
+          - exp_labels: {severity: warning, job: trader-trainer}
             exp_annotations:
               summary: 'trader-trainer has stored no model for hours'
               description: 'No model artifact stored for at least 13 hours (4 hours after a start) while the trainer runs: every session fails or produces nothing to store. Check the "Training failed" logs and the deployed version (build_info).'
@@ -677,7 +680,7 @@ tests:
       - eval_time: 100m
         alertname: TrainingCompletionRateCritical
         exp_alerts:
-          - exp_labels: {severity: critical, slo: training_completion, job: trader-trainer}
+          - exp_labels: {severity: warning, slo: training_completion, job: trader-trainer}
             exp_annotations:
               summary: *training-completion-rate-below-50
               description: 'Trainer completion rate is 0% over 12h: most or all training sessions fail. Inhibits TrainingCompletionRateLow.'
@@ -713,7 +716,7 @@ tests:
         values: '1x10'
       - series: 'up{job="decision-consumer",instance="i"}'
         values: '1x10'
-      - series: 'up{job="promtail",instance="i"}'
+      - series: 'up{job="alloy",instance="i"}'
         values: '1x10'
 
       # Models stored regularly: TrainerNoModelStored stays quiet.
@@ -752,10 +755,10 @@ tests:
               summary: 'decision-consumer has no scrape target'
               description: 'Prometheus has had no up series for decision-consumer for 5 minutes: no pod or container is registered (0 replicas, Pending pods, broken scrape config). ServiceDown cannot fire without a series.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-service-down.md#no-scrape-target'
-          - exp_labels: {severity: critical, job: promtail}
+          - exp_labels: {severity: critical, job: alloy}
             exp_annotations:
-              summary: 'promtail has no scrape target'
-              description: 'Prometheus has had no up series for promtail for 5 minutes: no pod or container is registered (0 replicas, Pending pods, broken scrape config). ServiceDown cannot fire without a series.'
+              summary: 'alloy has no scrape target'
+              description: 'Prometheus has had no up series for alloy for 5 minutes: no pod or container is registered (0 replicas, Pending pods, broken scrape config). ServiceDown cannot fire without a series.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-service-down.md#no-scrape-target'
 
   - name: scenarios on disjoint metrics (7)
@@ -958,3 +961,24 @@ tests:
               summary: 'risk-execution rejected 3 or more intents of the decision consumer in 4 days (stale_price)'
               description: *intents-rejected-description
               runbook_url: *risk-execution-decisionintentsrejected-runbook
+
+  - name: decision pass stalled
+    interval: 1m
+    input_series:
+      - series: 'up{job="decision-consumer",instance="i"}'
+        values: '1x60'
+      # Passes end for 20 min, then the counter stops.
+      - series: 'decision_pass_duration_seconds_count{job="decision-consumer",instance="i"}'
+        values: '0+1x20 20x40'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: DecisionPassStalled
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: DecisionPassStalled
+        exp_alerts:
+          - exp_labels: {severity: warning, job: decision-consumer}
+            exp_annotations:
+              summary: 'decision-consumer finished no decision pass in 30 minutes'
+              description: 'No decision pass ended (decision_pass_duration_seconds_count flat) while the service is up, though one runs every DECISION_TICK_MS: a pass is stuck, so paper trading is stopped without any error.'
+              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionpassstalled'

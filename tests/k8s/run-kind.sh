@@ -739,7 +739,7 @@ verify_observability() {
 	# A failed probe turns the restart of a pod into SLOAvailabilityFastBurn (issue #3849).
 	wait_for 180 '[ "$(prometheus_value "min(probe_success{job=\"blackbox-exporter\"})")" = 1 ]'
 
-	log "Loki receives the pod logs (promtail)"
+	log "Loki receives the pod logs (alloy)"
 	wait_for 180 "$KN get --raw /api/v1/namespaces/$NS/services/loki:http/proxy/loki/api/v1/label/component/values | grep -q audit-logger"
 
 	verify_alerts
@@ -776,11 +776,12 @@ verify_backup_group() {
 # Issue #599 (telemetry started after Express recorded nothing). Jaeger is read through a
 # port-forward, which the NetworkPolicies do not filter.
 traces_span_services() {
-	# The trace ID is the one verify_traces sends in `traceparent`: looking it up
-	# tells a lost propagation (api-gateway spans only) from an absent trace.
-	curl -sf "http://localhost:18686/api/traces/$TRACE_ID" |
+	# The edge drops the client traceparent: find the trace by the unique `trace=` query value
+	# of verify_traces; it tells a lost propagation (api-gateway spans only) from an absent trace.
+	curl -sf "http://localhost:18686/api/traces?service=api-gateway&limit=100&lookback=1h" |
 		node -e '
-			const [trace] = JSON.parse(require("fs").readFileSync(0, "utf8")).data ?? [];
+			const marker = `trace=${process.argv[1]}`;
+			const trace = (JSON.parse(require("fs").readFileSync(0, "utf8")).data ?? []).find((t) => JSON.stringify(t).includes(marker));
 			const names = [...new Set(Object.values(trace?.processes ?? {}).map((p) => p.serviceName))];
 			console.error(`trace=${process.argv[1]} widest=${names.join(",")}`);
 			process.exit(names.includes("api-gateway") && names.includes("trader-trainer") ? 0 : 1)' "$TRACE_ID"
@@ -795,11 +796,10 @@ verify_traces() {
 	local result=0 codes=""
 	TRACE_ID="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 	wait_for 30 'curl -s -o /dev/null http://localhost:18451/ && curl -s -o /dev/null http://localhost:18686/' || result=1
-	# ci-render.mjs samples 100 % and the sent traceparent is sampled: all requests join one trace.
+	# ci-render.mjs samples 100 %.
 	if [ "$result" = 0 ]; then
 		codes="$(for _ in $(seq 30); do
 			curl -s -o /dev/null -w '%{http_code}\n' -H "x-api-key: $API_KEY" \
-				-H "traceparent: 00-$TRACE_ID-00f067aa0ba902b7-01" \
 				"http://localhost:18451/v1/trader-trainer/training-status?trace=$TRACE_ID"
 		done | sort | uniq -c | tr '\n' ' ')"
 	fi
@@ -1370,10 +1370,10 @@ dump() {
 	done
 	echo "===== mysql-0 (mysql)"
 	$KN logs mysql-0 -c mysql --tail=60 2>&1 | cut -c1-300 || true
-	echo "===== loki-0 (loki), promtail warnings, loki labels"
+	echo "===== loki-0 (loki), alloy warnings, loki labels"
 	$KN logs loki-0 -c loki --tail=200 2>&1 | cut -c1-300 || true
 	$KN logs loki-0 -c loki --previous --tail=100 2>&1 | cut -c1-300 || true
-	$KNODE logs ds/promtail --tail=200 2>&1 | grep -E "level=(warn|error)" | cut -c1-300 | tail -40 || true
+	$KNODE logs ds/alloy --tail=200 2>&1 | grep -E "level=(warn|error)" | cut -c1-300 | tail -40 || true
 	$KN get --raw /api/v1/namespaces/$NS/services/loki:http/proxy/loki/api/v1/labels 2>&1 || true
 	# The market data path and the audit trail, even when their pods look healthy (verify checks them).
 	for workload in binance-stub financial-scraper audit-logger api-gateway trader-trainer otel-collector; do

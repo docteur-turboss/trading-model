@@ -1,0 +1,56 @@
+// Grafana Alloy for docker-compose: tails the containers of this compose project
+// through the Docker API (no /var/lib/docker mount, so it also works under
+// Docker Desktop). Only this project: the filter value is the project name
+// Compose gives the alloy service. Same pipeline as deploy/k8s/node-agents/alloy.yaml.
+discovery.docker "containers" {
+  host             = "tcp://docker-socket-proxy:2375"
+  refresh_interval = "10s"
+  filter {
+    name   = "label"
+    values = ["com.docker.compose.project=" + sys.env("COMPOSE_PROJECT_NAME")]
+  }
+}
+
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "component"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "job"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+}
+
+loki.source.docker "containers" {
+  host       = "tcp://docker-socket-proxy:2375"
+  targets    = discovery.relabel.containers.output
+  forward_to = [loki.process.logs.receiver]
+}
+
+loki.process "logs" {
+  // Grafana's context logger writes the caller IP: never store it in Loki.
+  stage.replace {
+    expression = "remote_addr=(\\S+)"
+    replace    = "anonymized"
+  }
+  stage.json {
+    expressions = {level = "level", msg = "msg"}
+  }
+  stage.labels {
+    values = {level = ""}
+  }
+  forward_to = [loki.write.loki.receiver]
+}
+
+loki.write "loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

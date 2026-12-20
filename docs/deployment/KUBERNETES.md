@@ -24,7 +24,7 @@ Manifests: `deploy/k8s/` (Kustomize base, `overlays/<env>`, node agents in `over
 - A CNI that enforces NetworkPolicies
 - One node ([ADR-0085](../adr/0085-single-mysql-pod-accepted.md)); 2 nodes or more: reopen it
   (`mysql-pdb` already blocks drains, ADR-0092)
-- One environment per cluster: the node agents (promtail) serve a
+- One environment per cluster: the node agents (alloy) serve a
   single application namespace
 - An age public key in the GitHub environment variable `BACKUP_AGE_RECIPIENTS`:
   the `db-backup` CronJob refuses to write unencrypted backups
@@ -153,7 +153,7 @@ Stores and users: [databases.md](../architecture/databases.md); topology:
 - Charts kube-prometheus-stack (Prometheus Operator, Prometheus, Alertmanager, Grafana,
   kube-state-metrics) and prometheus-blackbox-exporter, archives in `deploy/k8s/charts/` (rendered offline by
   `release.sh`; update = `helm pull <chart> --version <v> --repo <url> -d deploy/k8s/charts`, delete the old `.tgz`, change its path in `release.sh`; same for the CRDs and CSI driver);
-  Loki, Jaeger, the OTel collector, node-exporter and promtail stay plain manifests
+  Loki, Jaeger, the OTel collector, node-exporter and alloy stay plain manifests
 - **Prometheus** `kubelet` / `cadvisor` jobs: the staging overlays skip the kubelet
   certificate check ([runbook-infrastructure](../operations/runbooks/runbook-infrastructure.md))
 - **Alertmanager** reads credentials from files of the Secret

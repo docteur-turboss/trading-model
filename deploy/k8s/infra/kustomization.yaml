@@ -32,6 +32,12 @@ configMapGenerator:
     options:
       labels:
         app.kubernetes.io/component: otel-collector
+  - name: jaeger-config
+    files:
+      - jaeger.yml=config/jaeger.yml
+    options:
+      labels:
+        app.kubernetes.io/component: jaeger
   - name: loki-config
     files:
       - config/local-config.yaml

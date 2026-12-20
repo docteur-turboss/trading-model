@@ -104,3 +104,10 @@ inhibit_rules:
   # outage. No `equal`: the jobs differ.
   - source_matchers: ['alertname=~"BinanceQuarantined|BinanceRestrictedLocation|MySQLDown"']
     target_matchers: ['alertname=~"MarketDataStale|SymbolMarketDataStale|TrainerMarketDataStale"']
+  # A 451 also quarantines the source: one page.
+  - source_matchers: ['alertname="BinanceRestrictedLocation"']
+    target_matchers: ['alertname="BinanceQuarantined"']
+  # Both warnings now: the 50% alert still replaces the 95% one.
+  - source_matchers: ['alertname="TrainingCompletionRateCritical"']
+    target_matchers: ['alertname="TrainingCompletionRateLow"']
+    equal: ['job']
