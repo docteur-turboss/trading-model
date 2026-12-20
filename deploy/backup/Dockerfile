@@ -57,7 +57,7 @@ RUN module="v0.${KUBECTL_VERSION#v1.}" \
 		-X k8s.io/client-go/pkg/version.gitVersion=${KUBECTL_VERSION}" . \
 	&& go version -m /kubectl | grep -E 'k8s.io/kubectl|golang.org/x/net'
 
-FROM mysql:8.4.13@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378 AS mysql
+FROM mysql:8.4.13@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac AS mysql
 
 FROM oraclelinux:10-slim@sha256:cf9cb4c2dbd6da0503ecb04dc9a6cb2f3830da47bd9d35a7884970f23095e3f9
 COPY --from=mysql /etc/pki/rpm-gpg/RPM-GPG-KEY-mysql /etc/pki/rpm-gpg/RPM-GPG-KEY-mysql

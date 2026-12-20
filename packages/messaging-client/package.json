@@ -23,7 +23,7 @@
   },
   "devDependencies": {
     "@jest/globals": "^30.5.2",
-    "@types/express-serve-static-core": "^5.1.4",
+    "@types/express-serve-static-core": "^5.1.5",
     "@types/jest": "^30.0.0",
     "@types/node": "^26.6.12",
     "ioredis": "^6.1.1",

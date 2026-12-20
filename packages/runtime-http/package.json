@@ -42,7 +42,7 @@
     "@opentelemetry/exporter-trace-otlp-http": "^0.303.0",
     "@opentelemetry/instrumentation-express": "^0.74.1",
     "@opentelemetry/instrumentation-http": "^0.303.0",
-    "@opentelemetry/instrumentation-ioredis": "^0.74.1",
+    "@opentelemetry/instrumentation-ioredis": "^0.75.0",
     "@opentelemetry/instrumentation-mysql2": "^0.72.1",
     "@opentelemetry/resources": "^3.2.0",
     "@opentelemetry/sdk-node": "^0.303.0",
@@ -52,7 +52,7 @@
   "devDependencies": {
     "@jest/globals": "^30.5.2",
     "@types/express": "^5.0.6",
-    "@types/express-serve-static-core": "^5.1.4",
+    "@types/express-serve-static-core": "^5.1.5",
     "@types/jest": "^30.0.0",
     "@types/node": "^26.6.12",
     "jest": "^30.5.2",
