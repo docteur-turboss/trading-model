@@ -15,6 +15,8 @@ services:
     pdb: {minAvailable: null, maxUnavailable: 1}
   risk-execution:
     pdb: {maxUnavailable: 1}
+    # Spot only while RISK_LIMITS_JSON sets no maxLeverage; paper broker (ADR-0064).
+    config: {FEATURE_ALLOCATOR_LEVERAGE: "true"}
   trader-trainer:
     config:
       # Issue #4381: event-driven decisions, market input groups and extra detectors (ADR-0076 par.5, ADR-0099).
@@ -27,8 +29,23 @@ services:
       FEATURE_ALLOCATOR_EVENTS: "true"
       TRAINER_SYMBOL_ASSETS: BTCUSDT:BTC,ETHUSDT:ETH
       TRAINER_ASSETS: AAPL:equity
+      # The other trainer genes and inputs (ADR-0076, ADR-0081, ADR-0082), as the owner's compose .env (2026-12-20).
+      # FEATURE_SHARED_TRUNK stays off: it refuses TRAINER_ASSETS (daily) mixed with intraday symbols.
+      FEATURE_ACTION_SPACE_GENE: "true"
+      FEATURE_TOPOLOGY_GENES: "true"
+      FEATURE_SHARED_ENCODERS: "true"
+      FEATURE_INPUT_MASK_GENE: "true"
+      TRAINER_INPUT_MASK_PROTECT_CANDLE: "true"
+      FEATURE_ANALYST_SIGNAL_VECTOR: "true"
+      FEATURE_ANCHORED_EVENT_DECISIONS: "true"
+      FEATURE_ALLOCATOR_LEVERAGE: "true"
+      FEATURE_SIGNAL_INPUTS: "true"
+      TRAINER_SIGNAL_FEATURES: BTC:social:pageviews,ETH:social:pageviews
+      TRAINER_FITNESS_TYPE: composite
   decision-consumer:
-    config: {FEATURE_TRAINED_DECISION_BARS: "true"}
+    config:
+      FEATURE_TRAINED_DECISION_BARS: "true"
+      FEATURE_HIERARCHY_DECISIONS: "true"
 
 persistentVolumeClaims:
   trainer-checkpoints-pvc:

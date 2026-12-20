@@ -904,6 +904,9 @@ verify_bus() {
 		eval "$cli XINFO GROUPS $key'" 2>&1 | tail -40
 		$KN get pods -o wide | grep -E 'redis|model-evaluator|trader-trainer'
 		$KN logs deploy/trader-trainer -c trader-trainer --tail=60 2>&1 | grep -iE "train|publish|error" | grep -v ENOTFOUND | tail -30
+		# Entries model-evaluator read but never acknowledged, and what it logged about them.
+		eval "$cli XPENDING $key model-evaluator - + 20'" 2>&1 | tail -40
+		$KN logs deploy/model-evaluator -c model-evaluator --tail=80 2>&1 | grep -iE "evaluat|replay|error|warn" | tail -40
 		return 1
 	}
 	$KN exec deploy/audit-logger -c audit-logger -- node services/audit-logger/dist/application/dlq-cli.js kind list training.model.published

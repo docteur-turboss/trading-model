@@ -123,6 +123,10 @@ async function replay(
 		// Allocates nothing: replayed only inside a sector (ADR-0076 §7).
 		return { replay: "failed", reason: "analyst-alone" };
 	}
+	if (manifest.role === "encoder") {
+		// Has no symbol to read: replayed only inside the asset model naming it (ADR-0076 §7).
+		return { replay: "failed", reason: "encoder-alone" };
+	}
 	if (!isSupportedInterval(window.intervalMs)) {
 		return {
 			replay: "failed",

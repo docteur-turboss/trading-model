@@ -654,7 +654,7 @@ groups:
       # A failed replay is a delivered message: only this counter shows it. The excluded
       # outcomes are expected (ADR-0076 §7, ADR-0081 §5).
       - alert: ModelReplayFailing
-        expr: sum by (job) (increase(model_evaluations_total{outcome!~"done|analyst-alone|signals-unsupported"}[12h])) > 2
+        expr: sum by (job) (increase(model_evaluations_total{outcome!~"done|analyst-alone|encoder-alone|signals-unsupported"}[12h])) > 2
         labels:
           severity: warning
         annotations:
