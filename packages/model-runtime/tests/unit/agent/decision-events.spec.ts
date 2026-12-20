@@ -110,21 +110,21 @@ describe("decision event detectors", () => {
 	});
 
 	it("a masked-off group silences its detector; a genome without the genes ignores the inputs", () => {
-		const inputs = { "OrderBook:Imbalance10": 0.9, "Trades:MaxSize": 9 };
-		const steps = market(20, { at: [5], inputs });
+		const book = market(20, {
+			at: [5],
+			inputs: { "OrderBook:Imbalance10": 0.9 },
+		});
+		const trade = market(20, { at: [7], inputs: { "Trades:MaxSize": 9 } });
 		const genes = horizonOf({ bookImbalance: 0.5, tradeMultiple: 8 }) as never;
 		const mask = (off: string) =>
 			MARKET_GROUPS.map((group) => group.name !== off);
-		expect(decisionBars(steps, genes)).toEqual([5]);
-		expect(decisionBars(steps, genes, mask("order-book"))).toEqual([5]);
-		expect(
-			decisionBars(
-				steps,
-				genes,
-				MARKET_GROUPS.map(() => false)
-			)
-		).toEqual([]);
-		expect(decisionBars(steps, horizonOf() as never)).toEqual([]);
+		expect(decisionBars(book, genes)).toEqual([5]);
+		expect(decisionBars(book, genes, mask("order-book"))).toEqual([]);
+		expect(decisionBars(book, genes, mask("trades"))).toEqual([5]);
+		expect(decisionBars(trade, genes)).toEqual([7]);
+		expect(decisionBars(trade, genes, mask("trades"))).toEqual([]);
+		expect(decisionBars(trade, genes, mask("order-book"))).toEqual([7]);
+		expect(decisionBars(book, horizonOf() as never)).toEqual([]);
 	});
 
 	it("the moving average cross fires on the bar where the averages swap, from closed bars", () => {
