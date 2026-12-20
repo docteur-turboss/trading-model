@@ -2,8 +2,8 @@
 
 ## SLIs
 
-The HTTP SLIs exclude `/ping`, `/health/ready` and `/metrics` (in the alert
-rules only: dashboards keep the raw counters).
+The HTTP SLIs exclude `/ping`, `/health/ready` and `/metrics` (alert
+rules and dashboards).
 
 ### 1. API Availability
 
