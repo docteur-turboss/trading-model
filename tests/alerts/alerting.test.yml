@@ -88,6 +88,9 @@ tests:
       # Every message goes to the DLQ: no successful delivery series at all.
       - series: 'mm_messages_dlq_total{job="audit-logger",instance="m",topic="market-data",reason="timeout"}'
         values: '0+5x30'
+      # One dead letter a minute, no delivery: under the volume guard, stays quiet.
+      - series: 'mm_messages_dlq_total{job="decision-consumer",instance="m",topic="market-data",reason="timeout"}'
+        values: '0+1x30'
 
       - series: 'mm_journal_trimmed_pending_total{job="audit-logger",instance="m",topic="market.candle",service="trader-trainer"}'
         values: '0 0 3 3 3 3'
@@ -516,7 +519,7 @@ tests:
       - eval_time: 100m
         alertname: TrainingCompletionRateCritical
         exp_alerts:
-          - exp_labels: {severity: critical, slo: training_completion, job: trader-trainer}
+          - exp_labels: {severity: warning, slo: training_completion, job: trader-trainer}
             exp_annotations:
               summary: &training-completion-rate-below-50 'Training completion rate below 50%'
               description: 'Trainer completion rate is 40% over 12h: most or all training sessions fail. Inhibits TrainingCompletionRateLow.'
@@ -614,7 +617,7 @@ tests:
       - eval_time: 250m
         alertname: TrainerNoModelStored
         exp_alerts: &trader-trainer-has-stored-no-model-for-h
-          - exp_labels: {severity: critical, job: trader-trainer}
+          - exp_labels: {severity: warning, job: trader-trainer}
             exp_annotations:
               summary: 'trader-trainer has stored no model for hours'
               description: 'No model artifact stored for at least 13 hours (4 hours after a start) while the trainer runs: every session fails or produces nothing to store. Check the "Training failed" logs and the deployed version (build_info).'
@@ -677,7 +680,7 @@ tests:
       - eval_time: 100m
         alertname: TrainingCompletionRateCritical
         exp_alerts:
-          - exp_labels: {severity: critical, slo: training_completion, job: trader-trainer}
+          - exp_labels: {severity: warning, slo: training_completion, job: trader-trainer}
             exp_annotations:
               summary: *training-completion-rate-below-50
               description: 'Trainer completion rate is 0% over 12h: most or all training sessions fail. Inhibits TrainingCompletionRateLow.'

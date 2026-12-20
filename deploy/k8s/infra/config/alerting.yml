@@ -451,7 +451,7 @@ groups:
       # ── Application SLI Alerts ────────────────────────────────────
 
       - alert: MessageDeliveryLowSuccessRate
-        expr: (sum by (job) (rate(mm_messages_delivered_total{status="success"}[5m])) or sum by (job) (rate(mm_messages_dlq_total[5m])) * 0) / ((sum by (job) (rate(mm_messages_delivered_total{status="success"}[5m])) or sum by (job) (rate(mm_messages_dlq_total[5m])) * 0) + (sum by (job) (rate(mm_messages_dlq_total[5m])) or sum by (job) (rate(mm_messages_delivered_total{status="success"}[5m])) * 0)) < 0.995
+        expr: (sum by (job) (rate(mm_messages_delivered_total{status="success"}[5m])) or sum by (job) (rate(mm_messages_dlq_total[5m])) * 0) / ((sum by (job) (rate(mm_messages_delivered_total{status="success"}[5m])) or sum by (job) (rate(mm_messages_dlq_total[5m])) * 0) + (sum by (job) (rate(mm_messages_dlq_total[5m])) or sum by (job) (rate(mm_messages_delivered_total{status="success"}[5m])) * 0)) < 0.995 and sum by (job) (increase({__name__=~"mm_messages_(delivered|dlq)_total"}[5m])) > 20
         for: 5m
         labels:
           severity: critical
@@ -519,7 +519,7 @@ groups:
         expr: (sum by (job) (rate(tt_training_sessions_total{result="success"}[12h])) or sum by (job) (rate(tt_training_sessions_total[12h])) * 0) / sum by (job) (rate(tt_training_sessions_total[12h])) < 0.5
         for: 1h
         labels:
-          severity: critical
+          severity: warning
           slo: training_completion
         annotations:
           summary: 'Training completion rate below 50%'
@@ -599,7 +599,7 @@ groups:
       # also covers the 429, 418 and 403 bans, which has no other alert.
       - alert: BinanceQuarantined
         expr: max(fs_signal_source_quarantined{source="binance"}) == 1
-        for: 0m
+        for: 30m
         labels:
           severity: critical
         annotations:
@@ -661,7 +661,7 @@ groups:
         expr: sum by (job) (increase(tt_model_artifacts_total{result="stored"}[9h])) == 0
         for: 4h
         labels:
-          severity: critical
+          severity: warning
         annotations:
           summary: 'trader-trainer has stored no model for hours'
           description: 'No model artifact stored for at least 13 hours (4 hours after a start) while the trainer runs: every session fails or produces nothing to store. Check the "Training failed" logs and the deployed version (build_info).'
