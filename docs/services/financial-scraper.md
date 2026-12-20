@@ -33,7 +33,7 @@ Tickers and candles answer `{ "rows": [...], "nextCursor": "..." | null,
 `nextCursor` as `after` until it is `null`. The signals route is described in [Signals](#signals-adr-0036).
 
 Order books (ADR-0053): the collector writes each snapshot to `market_order_books`;
-read by `order-book-replay` and the service-to-service route
+read by the service-to-service route
 `GET /v2/order-books/symbols/:symbol?from&to&limit` (ADR-0099, never public). No process keeps them in memory.
 
 Trades (ADR-0099, issue #4204): individual trades are not stored. Each cycle reads the
