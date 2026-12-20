@@ -1,4 +1,5 @@
 import type { Message } from "@trading-model/contracts/message-types";
+import { logger } from "@trading-model/runtime-http/logger";
 import { messageManagerError } from "../shared/errors";
 import type { JournalGroup } from "./journal.port";
 import type { RedisMessageJournal } from "./redis-journal";
@@ -14,6 +15,9 @@ export interface DeadLetter {
 	message: Message;
 	deadAt: number;
 }
+
+/** Guard length of a dead stream (`XTRIM MAXLEN ~`), beside the age cap. */
+const DEAD_LETTER_MAX_LEN = 50_000;
 
 /**
  * Age kept in a dead stream (ADR-0073 §4, issue #2195): each new dead letter trims the
@@ -62,12 +66,25 @@ export class DeadStreams {
 			"message",
 			JSON.stringify(message)
 		);
+		tx.call(
+			"XTRIM",
+			this._dead(group.topic),
+			"MAXLEN",
+			"~",
+			String(DEAD_LETTER_MAX_LEN)
+		);
 		tx.call("XACK", this._journal.stream(group.topic), group.service, entryId);
 		const results = await tx.exec();
 		const failed = results?.find(([err]) => err)?.[0];
 		if (!results || failed) {
 			throw messageManagerError("Dead letter not stored", {
 				cause: failed ?? undefined,
+			});
+		}
+		const cut = Number(results[1]?.[1]);
+		if (cut > 0) {
+			logger.warn("Dead stream length guard trimmed entries", {
+				context: { topic: group.topic, trimmed: cut },
 			});
 		}
 		return results[0]?.[1] as string;
