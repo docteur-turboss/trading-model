@@ -534,6 +534,26 @@ describe("SignalCollector", () => {
 		expect(confirm).toHaveBeenCalledTimes(1);
 	});
 
+	it("restores the last success saved beyond a stale stored row", async () => {
+		const saved: Record<string, number>[] = [];
+		const successStore = {
+			load: async () => ({ other: 9000 }),
+			save: async (v: Record<string, number>) => {
+				saved.push(v);
+			},
+		};
+		await collector({ successStore }).restore();
+		await collector({ successStore }).collect(ONE_REQUEST);
+		expect(saved.at(-1)).toEqual({ "test-source": clock });
+		const newestBySource = async () =>
+			new Map([["test-source", { ingestedAt: 5000, observedAt: null }]]);
+		await restoreFreshness([SOURCE], { newestBySource } as any, NOW, {
+			load: async () => ({ "test-source": 8000 }),
+			save: async () => {},
+		});
+		expect(await gauge(SIGNAL_LAST_SUCCESS)).toEqual([8]);
+	});
+
 	it("restores the gauges from the store, the threshold from the cron", async () => {
 		const newestBySource = async () =>
 			new Map([["test-source", { ingestedAt: 5000, observedAt: 2000 }]]);
