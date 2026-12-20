@@ -349,7 +349,7 @@ describe("SignalCollector", () => {
 
 	it.each([
 		{ ratio: 0.5, down: false, pages: 2, closes: [50, 50] },
-		// Exclusive `end_date` (unverified, #4652): shared page bounds lose no session.
+		// Exclusive `end_date` (checked 2026-12-20, #4652): shared page bounds lose no session.
 		{ ratio: 0.5, down: false, pages: 2, closes: [50, 50], exclusive: true },
 		{ ratio: 0.96, down: false, pages: 0, closes: [96, 100] },
 		// A failed reread stores nothing: the series keeps its old scale, the next tick retries.
