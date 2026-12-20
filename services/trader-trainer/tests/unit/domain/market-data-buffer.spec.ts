@@ -145,9 +145,22 @@ describe("MarketDataBuffer", () => {
 				expect(timestamps).toEqual(range(121, 140).map((m) => m * 60_000));
 			});
 
+			it("should keep a 1-minute series across one missing bar (#4509)", () => {
+				const timestamps = feed(60_000, [...range(0, 20), ...range(21, 40)]);
+
+				expect(timestamps).toEqual(
+					[...range(1, 20), ...range(21, 40)].map((m) => m * 60_000)
+				);
+			});
+
 			it.each([
 				["keep a weekend inside", [0, 1, 2, 5, 6], [1, 2, 5, 6]],
-				["cut after a 5-day gap", [0, 1, 2, 7, 8], [8]],
+				[
+					"keep one missing day next to a weekend",
+					[0, 1, 2, 7, 8],
+					[1, 2, 7, 8],
+				],
+				["cut after a 6-day gap", [0, 1, 2, 8, 9], [9]],
 			])("should %s a daily series", (_label, days, kept) => {
 				const day = 86_400_000;
 				expect(feed(day, days)).toEqual(kept.map((d) => d * day));

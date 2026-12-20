@@ -1,5 +1,6 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import type { CandleData } from "@trading-model/contracts/market-data.types";
+import { Price } from "@trading-model/primitives/primitives";
 import { AGENT_STATE_DIM } from "../../src/agent/agent-state";
 import { decisionBars, playEpisode } from "../../src/agent/decision-events";
 import { TradingAgent } from "../../src/agent/trading-agent";
@@ -211,10 +212,26 @@ describe("decideOnLastBar (ADR-0087)", () => {
 		const decideAfterGap = (kept: number) =>
 			decideOnLastBar({
 				...replayInput(),
-				candles: [...candles.slice(0, 100), ...candles.slice(101, 101 + kept)],
+				// Two bars missing: wider than the one tolerated.
+				candles: [...candles.slice(0, 100), ...candles.slice(102, 102 + kept)],
 			});
 		expect(decideAfterGap(MIN_DECISION_BARS - 1)).toBeUndefined();
 		expect(decideAfterGap(MIN_DECISION_BARS)).toBeDefined();
+	});
+
+	it("keeps the window across one missing or inconsistent bar, with nothing invented (#4509)", () => {
+		// Ten bars after the hole: too few if the window restarted there.
+		const window = candles.slice(0, 111);
+		const decide = (bars: CandleData[]) =>
+			decideOnLastBar({ ...replayInput(), candles: bars });
+		const missing = [...window.slice(0, 100), ...window.slice(101)];
+		// low above open: dropped, which leaves the same one-bar hole.
+		const broken = window.map((candle, idx) =>
+			idx === 100 ? { ...candle, low: Price.of(candle.high + 1) } : candle
+		);
+		expect(decide(missing)?.barTimestamp).toBe(window[110].timestamp);
+		// The bad bar is dropped, not replaced: same answer as without it.
+		expect(decide(broken)).toEqual(decide(missing));
 	});
 
 	it("decides on a daily series with weekends and holidays", () => {
