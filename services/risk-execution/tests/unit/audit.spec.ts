@@ -11,6 +11,9 @@ jest.mock("../../src/config/env", () => ({
 	ENV: { INSTANCE_ID: "risk-execution-1", SERVICE_NAME: "risk-execution" },
 }));
 
+import { randomUUID } from "node:crypto";
+import { CorrelationId } from "@trading-model/primitives/primitives";
+import { runWithCorrelationId } from "@trading-model/runtime-http/correlation-id";
 import { createRiskOutbox, publishRiskEvent } from "../../src/config/audit";
 
 /** An outbox file in memory. */
@@ -62,6 +65,16 @@ describe("publishRiskEvent", () => {
 		expect(payload).toMatchObject({ mode: "paper" });
 		expect(published).toBe(topic);
 		expect(options.requireSubscriber).toBe(true);
+	});
+
+	it("carries the request correlationId; an old file entry without one replays", async () => {
+		const id = CorrelationId.of(randomUUID());
+		runWithCorrelationId(id, () => publish("order.transition", {}));
+		await outbox.replay();
+		expect(POST.mock.calls[0][2].correlationId).toBe(id);
+		POST.mockClear();
+		await init(file([{ topic: "risk.limits.loaded", fields: {} }]));
+		expect(POST).toHaveBeenCalledTimes(1);
 	});
 
 	it("keeps a refused event in the file, replays it once, then empties the file", async () => {

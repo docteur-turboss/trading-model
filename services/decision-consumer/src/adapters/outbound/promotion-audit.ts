@@ -1,5 +1,6 @@
 import { DecisionEvent } from "@trading-model/contracts/decision-events";
 import type BusClient from "@trading-model/messaging-client";
+import { getBusCorrelationId } from "@trading-model/runtime-http/correlation-id";
 import type { PromotedModel } from "../../domain/decision";
 
 /**
@@ -13,6 +14,7 @@ export class PromotionAudit {
 		fields: PromotedModel & { sha256: string }
 	): Promise<void> {
 		await this._messages.publish(DecisionEvent.PromotionLoaded, fields, {
+			correlationId: getBusCorrelationId(),
 			requireSubscriber: true,
 		});
 	}
