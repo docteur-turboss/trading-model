@@ -100,6 +100,21 @@ const ARGS = args("2026-01-01", "2026-01-25");
 const WIDE = args("2026-01-01", "2026-02-15");
 
 describe("signal-backfill", () => {
+	it("loses no session when `end_date` is inclusive", async () => {
+		const t = setup(SOURCE);
+		const seen = new Set<string>();
+		const collector = {
+			backfillPage: async (_s: unknown, { url }: { url: string }) => {
+				const [from, to] = (url.split("?")[1] as string).split("&") as string[];
+				for (let d = Date.parse(from); d <= Date.parse(to); d += 864e5) {
+					seen.add(new Date(d).toISOString().slice(0, 10));
+				}
+			},
+		};
+		await runBackfill(ARGS, { ...t.deps, collector } as never);
+		expect(seen.size).toBe(26); // 01-01..01-26: the last page ends one day after 01-25
+	});
+
 	it("pages the range, spaced by maxRequestsPerMinute, with ids a normal collection gives", async () => {
 		const t = setup(SOURCE);
 		expect(await runBackfill(ARGS, t.deps)).toBe(0);
