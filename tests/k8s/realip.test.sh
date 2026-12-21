@@ -22,13 +22,13 @@ docker network create --subnet 172.30.9.0/24 "$P-out" >/dev/null
 # the rate-limit block, which needs edge-limit-key.inc (not mounted here).
 awk '/^map \$remote_addr /{f=1} /^# Rate limit per real/{exit} f' deploy/helm/trading-model/files/edge-proxy/default.conf > "$W/maps.conf"
 fail=0
-check() { # environment net peer-ip want
+check() { # environment net peer-ip want [x-forwarded-for]
   docker rm -f "$P-nginx" >/dev/null 2>&1 || true
   docker run -d --name "$P-nginx" --network "$P-$2" -v "$W/maps.conf:/etc/nginx/conf.d/00-maps.conf:ro" \
     -v "$W/server.conf:/etc/nginx/conf.d/default.conf:ro" -v "$W/realip-$1.inc:/etc/nginx/conf.d/realip.inc:ro" "$IMAGE" >/dev/null
   ip=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$P-$2\").IPAddress}}" "$P-nginx")
   sleep 1
-  docker run --rm --network "$P-$2" "$CURL_IMAGE" -s -o /dev/null -H 'X-Forwarded-For: 1.2.3.4, 5.6.7.8' "http://$ip:8080/"
+  docker run --rm --network "$P-$2" "$CURL_IMAGE" -s -o /dev/null -H "X-Forwarded-For: ${5:-1.2.3.4, 5.6.7.8}" "http://$ip:8080/"
   got=$(docker logs "$P-nginx" 2>&1 | grep -o '"remote_addr":"[^"]*"' | tail -1)
   if [ "$got" = "\"remote_addr\":\"$4\"" ]; then echo "ok   $1 $2 $got"; else echo "FAIL $1 $2: got $got, want $4"; fail=1; fi
 }
@@ -44,6 +44,8 @@ for env in staging staging-local; do
     awk '/^  realip.inc: \|/ { f = 1; next } f && !/^    / { f = 0 } f { sub(/^    /, ""); print }' >"$W/realip-$env.inc"
   grep -q set_real_ip_from "$W/realip-$env.inc" || { echo "FAIL $env: no realip.inc rendered"; exit 1; }
   check "$env" in x 5.6.7.0
+  check "$env" in x 2001:db8:1:: "2001:db8:1:2:3:4:5:6"
+  check "$env" in x :: "2a01::5:6:7:8"
   check "$env" out x 172.30.9.0
 done
 exit $fail
