@@ -7,7 +7,7 @@ Paper only. The switch state is in `/data/risk-execution/state.json` on its PVC;
 
 ## Operate the service
 
-`scripts/risk-admin.sh status` runs `GET /admin/status` from the pod. Engage, reduce and re-arm go through the gateway with an API key (`RISK_ADMIN_URL` = edge-proxy base URL, `RISK_ADMIN_KEY`): scope `risk:admin` to engage or reduce, `risk:rearm` to re-arm. The key name is the recorded actor; the owner is the key named `RISK_OWNER_ACTOR` (default `owner`). With the gateway down, no one can engage or re-arm.
+`scripts/risk-admin.sh status` runs `GET /admin/status` from the pod. Engage, reduce and re-arm go through the gateway with an API key (`RISK_ADMIN_URL` = edge-proxy base URL, `RISK_ADMIN_KEY`): scope `risk:admin` to engage or reduce, `risk:rearm` to re-arm. The key name is the recorded actor; the owner is the key named `RISK_OWNER_ACTOR` (default `op-owner`). With the gateway down, no one can engage or re-arm.
 
 ```bash
 bash scripts/risk-admin.sh status

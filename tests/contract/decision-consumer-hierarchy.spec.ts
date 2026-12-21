@@ -206,7 +206,7 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 			admission: { admission: async () => ({ admissible: true }) },
 			prices: { latest: async () => ({ BTCUSDT: { price: 60_000, at: NOW } }) },
 			mode: "paper",
-			ownerActor: "owner",
+			ownerActor: "op-owner",
 			emit: () => undefined,
 			now: () => NOW,
 		});
