@@ -2,10 +2,9 @@ import { parseCommaSeparated } from "@trading-model/primitives/comma-separated";
 import { BaseEnvSchema } from "@trading-model/runtime-http/config/env";
 import { weakSecretReason } from "@trading-model/runtime-http/config/secret-strength";
 import { validateEnv } from "@trading-model/runtime-http/config/validate-env";
-import { logger } from "@trading-model/runtime-http/logger";
 import { z } from "zod";
 
-import { isPseudonymName, parseApiKey } from "../shared/api-keys";
+import { parseApiKey } from "../shared/api-keys";
 
 const API_GATEWAY_ENV_SHAPE = {
 	RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60000),
@@ -37,11 +36,6 @@ const API_GATEWAY_ENV_SCHEMA = BaseEnvSchema.extend(
 				`AUTH_TOKENS: ${key.error} (format name:scope1+scope2:secret, ADR-0059)`
 			);
 			continue;
-		}
-		if (!isPseudonymName(key.name)) {
-			logger.warn(
-				`AUTH_TOKENS: key name "${key.name}" should match (op|svc)-[a-z0-9-]{1,32}; old form accepted for now`
-			);
 		}
 		const weak = ["development", "test"].includes(data.NODE_ENV)
 			? undefined
