@@ -370,8 +370,7 @@ mysql_users() {
 
 # GET https URL $3 from container $2 of $1 with the pod's own SVID (node: the images ship no curl).
 svid_get() {
-  kubectl exec -n "$NAMESPACE" "$1" -c "$2" -- \
-    node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/";require("https").get(process.argv[1],{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),ca:f.readFileSync(d+"ca.crt"),servername:process.env.SERVICE_NAME},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("error",()=>process.exit(1))' "$3"
+  kubectl exec -n "$NAMESPACE" "$1" -c "$2" -- node /app/probe.js "$3"
 }
 
 cmd_migrate_down() {
