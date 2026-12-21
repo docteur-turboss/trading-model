@@ -39,6 +39,8 @@
 #       Rollback input of deploy.yml: fails when the live schema has migrations the checkout lacks.
 #   release.sh prune-network-policies <ns> < app-scope.yaml
 #       Rollback input of deploy.yml: deletes the overlay NetworkPolicies the render lacks.
+#   release.sh prune-promtail
+#       After the node agents: deletes the Promtail objects Alloy replaced (#4688).
 #   release.sh smoke-test <ns> | verify-market-data <ns> | verify-release <ns> | firing-critical <ns>
 #       Post-deploy gates: health of every service, market data back, the release window.
 #   release.sh migrate-down <ns> [N|all]
@@ -325,6 +327,12 @@ prune_network_policies() {
 	comm -13 <(echo "$keep") <(kubectl get networkpolicies -n "$ns" -l app.kubernetes.io/part-of=trading-model -o json |
 		jq -r '.items[] | select(.metadata.annotations["meta.helm.sh/release-name"] == null) | "networkpolicy.networking.k8s.io/" + .metadata.name' | sort) |
 		xargs -r kubectl delete -n "$ns"
+}
+
+# Promtail was replaced by Alloy (#4586); `kubectl apply` of the node agents never deletes it.
+prune_promtail() {
+	kubectl -n trading-model-node delete --ignore-not-found daemonset/promtail serviceaccount/promtail configmap/promtail service/promtail &&
+		kubectl delete --ignore-not-found clusterrole/promtail clusterrolebinding/promtail
 }
 
 # Revision of the Redis StatefulSet before the release ("redis <ControllerRevision>"): the
@@ -664,6 +672,7 @@ cluster-prereqs) [ $# -eq 0 ] || usage; cluster_prereqs ;;
 pre-migrate-backup) [ $# -eq 3 ] || usage; pre_migrate_backup "$@" ;;
 schema-check) [ $# -eq 2 ] || usage; schema_check "$1" "$2" ;;
 prune-network-policies) [ $# -eq 1 ] || usage; prune_network_policies "$1" ;;
+prune-promtail) [ $# -eq 0 ] || usage; prune_promtail ;;
 smoke-test | verify-market-data | verify-release | firing-critical | migrate-down)
 	[ $# -ge 1 ] || usage
 	NAMESPACE="$1"
