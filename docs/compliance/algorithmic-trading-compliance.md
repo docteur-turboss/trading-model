@@ -1,6 +1,6 @@
 # Algorithmic Trading Compliance — MiFID II & MAR
 
-> **Applies to:** trader-trainer service (GA + DQN agents), financial-scraper (market data inputs)  
+> **Applies to:** trader-trainer service (GA + DQN agents), financial-scraper (market data inputs), risk-execution, decision-consumer  
 > **Regulatory framework:** MiFID II (Art. 17, RTS 6 = Delegated Regulation (EU) 2017/589), MAR (Art. 12, 16), MiCA title VI (Art. 86-92), ESMA guidelines  
 > **Last review:** 2026-11-19
 

@@ -1,6 +1,6 @@
 # Loss Limits and Kill Switch Policy
 
-> **Applies to:** any order flow, paper or live (none exists today)  
+> **Applies to:** any order flow, paper (simulated broker, no real order); live forbidden  
 > **Regulatory framework:** MiFID II Art. 17, RTS 6 Art. 12 (kill functionality) and Art. 15-17 (limits, monitoring)  
 > **Architecture:** [ADR-0064](../adr/0064-risk-and-execution-context-before-order-flow.md) (Accepted, option A, owner, 2026-11-20)  
 > **Last review:** 2026-11-20
