@@ -298,6 +298,7 @@ apply_release() {
 	fi
 	# "Apply node agents": the node agents of this checkout (node-exporter is new in it, ADR-0056).
 	$K kustomize "$1/deploy/k8s/overlays/staging/node-agents" | $K apply -f - || return 1
+	[ "$1" = "$PREVIOUS" ] || release_script prune-promtail || return 1
 	echo "$rendered" >"$WORK/app.yaml"
 	# As deploy.yml, whose rollback takes this verb from the workflow's own revision ($ROOT).
 	release_script apply "$NS" <"$WORK/app.yaml"
@@ -705,6 +706,8 @@ prometheus_targets_down() {
 verify() {
 	verify_network
 	verify_observability
+	[ -z "$($K -n trading-model-node get ds promtail --ignore-not-found -o name)$($K get clusterrole promtail --ignore-not-found -o name)" ] ||
+		fail "promtail left after the upgrade" || return 1
 	verify_backup_group
 	log "OK: the staging overlay works on Kubernetes"
 }
