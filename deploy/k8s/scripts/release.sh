@@ -357,7 +357,7 @@ mysql_users() {
 	[ -n "$job" ] || return 1
 	kubectl delete job db-migrate-user -n "$ns" --ignore-not-found &&
 		kubectl apply -n "$ns" -f - <<<"$job" &&
-		bash "$ROOT/deploy/k8s/scripts/wait-job.sh" "$ns" db-migrate-user "$((180 * FACTOR))"
+		bash "$ROOT/deploy/k8s/scripts/wait-job.sh" "$ns" db-migrate-user 180
 }
 
 # GET https URL $3 from container $2 of $1 with the pod's own SVID (node: the images ship no curl).
