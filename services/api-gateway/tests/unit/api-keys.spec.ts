@@ -1,5 +1,9 @@
 import { describe, expect, it } from "@jest/globals";
-import { parseApiKey, requiredScope } from "../../src/shared/api-keys";
+import {
+	isPseudonymName,
+	parseApiKey,
+	requiredScope,
+} from "../../src/shared/api-keys";
 import { PUBLIC_ROUTES } from "../../src/shared/public-routes";
 
 describe("parseApiKey", () => {
@@ -14,7 +18,8 @@ describe("parseApiKey", () => {
 	it.each([
 		["bad name!:read:s", "key name"],
 		["first.last:read:s", "key name"],
-		["jean_dupont:read:s", "key name"],
+		["jean dupont:read:s", "key name"],
+		[`${"a".repeat(65)}:read:s`, "key name"],
 		["op-01:admin:s", "scopes"],
 		["op-01:s", "scopes"],
 		["op-01:read:", "empty secret"],
@@ -25,6 +30,16 @@ describe("parseApiKey", () => {
 
 		expect(result.error).toContain(reason);
 		expect(result.error).not.toContain(":s");
+	});
+
+	it("accepts an old-form name, flagged as not pseudonymous", () => {
+		expect(parseApiKey("owner:risk:rearm:s3cr3t")).toEqual({
+			name: "owner",
+			scopes: ["risk:rearm"],
+			secret: "s3cr3t",
+		});
+		expect(isPseudonymName("owner")).toBe(false);
+		expect(isPseudonymName("svc-e2e")).toBe(true);
 	});
 
 	it("refuses a bare secret without quoting it", () => {
