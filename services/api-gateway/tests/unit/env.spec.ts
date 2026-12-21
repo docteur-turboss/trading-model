@@ -42,7 +42,7 @@ describe("env", () => {
 	});
 
 	describe("in production", () => {
-		const STRONG_KEY = "ops:read:0123456789abcdef0123456789abcdef";
+		const STRONG_KEY = "op-01:read:0123456789abcdef0123456789abcdef";
 
 		beforeEach(() => {
 			process.env.NODE_ENV = "production";
@@ -68,16 +68,16 @@ describe("env", () => {
 		});
 
 		it("refuses to start with a malformed API key, without logging its secret", () => {
-			process.env.AUTH_TOKENS = "ops:admin:top-secret-value";
+			process.env.AUTH_TOKENS = "op-01:admin:top-secret-value";
 			const issues = refusal();
 			expect(issues).toContain("scopes must be among read");
 			expect(issues).not.toContain("top-secret-value");
 		});
 
 		it.each([
-			["production", "ops:read:abc"],
-			["production", "ops:read:change-me-0123456789abcdef0123456789abcdef"],
-			["staging", "ops:read:abc"],
+			["production", "op-01:read:abc"],
+			["production", "op-01:read:change-me-0123456789abcdef0123456789abcdef"],
+			["staging", "op-01:read:abc"],
 		])(
 			"refuses a weak API key secret in %s without logging it: %#",
 			(nodeEnv, entry) => {
@@ -93,8 +93,8 @@ describe("env", () => {
 			"accepts a weak secret in %s",
 			(nodeEnv) => {
 				process.env.NODE_ENV = nodeEnv;
-				process.env.AUTH_TOKENS = "ops:read:abc";
-				expect(loadEnv().AUTH_TOKENS).toBe("ops:read:abc");
+				process.env.AUTH_TOKENS = "op-01:read:abc";
+				expect(loadEnv().AUTH_TOKENS).toBe("op-01:read:abc");
 			}
 		);
 	});

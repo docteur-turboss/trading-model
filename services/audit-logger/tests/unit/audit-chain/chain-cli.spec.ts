@@ -75,9 +75,11 @@ describe("chain-cli", () => {
 	it("refuses an operator that is not a pseudonym, without echoing it", async () => {
 		const { run, err, audit } = cli();
 
-		await expect(run(["acknowledge-loss", "a@b", "4", "r"])).resolves.toBe(2);
+		await expect(
+			run(["acknowledge-loss", "jean_dupont", "4", "r"])
+		).resolves.toBe(2);
 		expect(err[0]).toContain("pseudonym");
-		expect(err[0]).not.toContain("a@b");
+		expect(err[0]).not.toContain("jean_dupont");
 		expect(audit.acknowledgeLoss).not.toHaveBeenCalled();
 	});
 

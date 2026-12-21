@@ -36,7 +36,7 @@ KNODE="$K -n trading-model-node"
 REDIS_TLS="--tls --cacert /etc/redis-tls/ca.crt --sni redis"
 CERT_MANAGER="v1.21.3" # same as deploy/staging-local/bootstrap.sh
 CURL_IMAGE="curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69" # multi-arch index, as realip.test.sh
-API_KEY="dev-token-0123456789abcdef0123456789abcdef" # secret of the AUTH_TOKENS key dev:read+audit:read+risk:admin+risk:rearm:<secret> injected by ci-render.mjs
+API_KEY="dev-token-0123456789abcdef0123456789abcdef" # secret of the AUTH_TOKENS key svc-dev:read+audit:read+risk:admin+risk:rearm:<secret> injected by ci-render.mjs
 SERVICES="$(bash "$ROOT/deploy/k8s/scripts/release.sh" deployments | grep -vx edge-proxy | tr '\n' ' ')" # nginx
 # First-party images: the IMAGES of deploy.yml.
 IMAGES="$SERVICES backup-tools db-migrate"
@@ -909,7 +909,7 @@ verify_bus() {
 		$KN logs deploy/model-evaluator -c model-evaluator --tail=80 2>&1 | grep -iE "evaluat|replay|error|warn" | tail -40
 		return 1
 	}
-	$KN exec deploy/audit-logger -c audit-logger -- node services/audit-logger/dist/application/dlq-cli.js kind list training.model.published
+	$KN exec deploy/audit-logger -c audit-logger -- node services/audit-logger/dist/application/dlq-cli.js op-01 list training.model.published
 }
 
 # MySQL TLS (issue #767, ADR-0060), from the tls-reload sidecar of mysql-0 (mysql
@@ -1013,7 +1013,7 @@ audit_chain() {
 # topic (the ACL only lets audit-logger write the dead streams of those); exit 1 is expected.
 seed_audit_event() {
 	$KN exec deployment/audit-logger -c audit-logger -- \
-		node services/audit-logger/dist/application/dlq-cli.js drill delete training.model.published none >/dev/null 2>&1 || true
+		node services/audit-logger/dist/application/dlq-cli.js op-01 delete training.model.published none >/dev/null 2>&1 || true
 }
 
 # Waits up to 300 s for field `$1` (count or last) of the audit chain to exceed

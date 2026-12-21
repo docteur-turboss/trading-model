@@ -78,7 +78,7 @@ The shared `admin` account (`GRAFANA_PASSWORD`) is used only when the identity p
 | SVID audit | Continuous | All SVIDs auto-rotated (1 h TTL, ADR-0011); expired SVIDs rejected |
 | Emergency access log review | Quarterly | Review break-glass incidents for compliance |
 | Grafana account review | Quarterly | List Grafana users (Administration > Users): remove leavers, keep Admin to named operators, check `GRAFANA_PASSWORD` was rotated after any break-glass use. Logins are in Loki (logger `context`). Delete the account of each leaver (register activity 8) |
-| API key review | Quarterly | List the names and scopes of `AUTH_TOKENS`: remove keys nobody owns, check every name is a pseudonym (ADR-0059), rewrite old-format keys (bare secret, ADR-0059) |
+| API key review | Quarterly | List the names and scopes of `AUTH_TOKENS`: remove keys nobody owns (the name format `op-…` / `svc-…` is enforced at startup, ADR-0059), rewrite old-format keys (bare secret, ADR-0059) |
 
 ## 7. Enforcement & Violations
 
