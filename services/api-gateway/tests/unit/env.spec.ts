@@ -62,19 +62,12 @@ describe("env", () => {
 			expect(loadEnv().AUTH_TOKENS).toBe(STRONG_KEY);
 		});
 
-		it("warns once per old-form key name, never logging the secret", () => {
+		it("refuses an old-form key name, without logging its secret", () => {
 			const secret = "0123456789abcdef".repeat(3);
-			process.env.AUTH_TOKENS = `ops:read:${secret},owner:risk:rearm:${secret},op-01:read:${secret},svc-e2e:read:${secret}`;
-			const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
-
-			loadEnv();
-
-			const lines = warned.mock.calls.map(String);
-			warned.mockRestore();
-			expect(lines).toHaveLength(2);
-			expect(lines[0]).toContain("ops");
-			expect(lines[1]).toContain("owner");
-			expect(lines.join()).not.toContain(secret);
+			process.env.AUTH_TOKENS = `owner:risk:rearm:${secret}`;
+			const issues = refusal();
+			expect(issues).toContain("key name must match");
+			expect(issues).not.toContain(secret);
 		});
 
 		it.each(["", " , "])("refuses to start with AUTH_TOKENS=%j", (tokens) => {
