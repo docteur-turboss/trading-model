@@ -128,7 +128,9 @@ describe("risk-execution routes: each caller only reaches its own routes (ADR-00
 		await expect(
 			status("adminRearm", viaGateway("op"), global)
 		).rejects.toThrow("disk full");
-		expect(await status("adminRearm", viaGateway("owner"), global)).toBe(200);
+		expect(await status("adminRearm", viaGateway("op-owner"), global)).toBe(
+			200
+		);
 	});
 
 	it("position: the consumer only, 0 when flat", async () => {

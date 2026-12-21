@@ -146,7 +146,7 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		await ctx.svc.engage(GLOBAL, "drawdown", "system");
 		expect(ctx.global()).toBe("drawdown");
 		await expect(ctx.svc.rearm(GLOBAL, "x", "ops")).rejects.toThrow(/owner/);
-		await ctx.svc.rearm(GLOBAL, "reviewed", "owner");
+		await ctx.svc.rearm(GLOBAL, "reviewed", "op-owner");
 		expect(ctx.global()).toBeNull();
 	});
 
@@ -222,12 +222,12 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(ctx.svc.status().drawdownRatio).toBeGreaterThanOrEqual(1);
 		expect(ctx.state().orders[resting.clientOrderId].status).toBe("cancelled");
 		expect(ctx.svc.status().positions.BTCUSDT).toBeCloseTo(0); // sold by the stop itself
-		await ctx.svc.rearm(GLOBAL, "strategy reviewed", "owner");
+		await ctx.svc.rearm(GLOBAL, "strategy reviewed", "op-owner");
 		const state = ctx.state();
 		expect(state.hwm).toBe(equity(state));
 		expect(emitted[0]).toMatchObject({ hwm: state.hwm });
 		expect(emitted[0].previousHwm).toBeGreaterThan(state.hwm);
-		await ctx.svc.rearm(GLOBAL, "again", "owner"); // not engaged any more
+		await ctx.svc.rearm(GLOBAL, "again", "op-owner"); // not engaged any more
 		expect(emitted).toHaveLength(1);
 		await ctx.svc.tick();
 		expect(ctx.global()).toBeNull();
@@ -245,7 +245,7 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		await ctx.svc.tick();
 		world.clock += 1; // a second read confirms the fall
 		await ctx.svc.tick();
-		await ctx.svc.rearm(GLOBAL, "reviewed", "owner");
+		await ctx.svc.rearm(GLOBAL, "reviewed", "op-owner");
 		await ctx.submit({ referencePrice: 48_000 }); // the stop sold the first position: buy again
 		world.market.BTCUSDT = 42_000; // -300 more: drawdown and floor both crossed
 		await ctx.svc.tick();
@@ -257,7 +257,7 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 			.map((e) => e.split(":")[1]);
 		expect(engaged).toEqual(["drawdown", "drawdown", "cumulative_loss"]);
 		expect(ctx.svc.status().positions.BTCUSDT).toBeCloseTo(0); // sold by the cumulative_loss stop
-		await expect(ctx.svc.rearm(GLOBAL, "reviewed", "owner")).rejects.toThrow(
+		await expect(ctx.svc.rearm(GLOBAL, "reviewed", "op-owner")).rejects.toThrow(
 			RearmRefusedError
 		);
 		const lowered = await started({
@@ -266,7 +266,7 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		});
 		// The 365-day loss budget (policy §3) is still consumed: lowering the capital no longer lifts the stop.
 		await expect(
-			lowered.svc.rearm(GLOBAL, "capital lowered", "owner")
+			lowered.svc.rearm(GLOBAL, "capital lowered", "op-owner")
 		).rejects.toThrow(/365 days/);
 	});
 
@@ -332,7 +332,7 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(ctx.global()).toBe("state_unreadable");
 		expect(ctx.svc.isReady()).toBe(false);
 		expect((await ctx.submit()).reason).toBe("kill_switch");
-		await expect(ctx.svc.rearm(GLOBAL, "x", "owner")).rejects.toThrow(
+		await expect(ctx.svc.rearm(GLOBAL, "x", "op-owner")).rejects.toThrow(
 			/unreadable/
 		);
 	});

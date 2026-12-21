@@ -104,7 +104,7 @@ export function build(
 			},
 		},
 		mode: "paper",
-		ownerActor: "owner",
+		ownerActor: "op-owner",
 		now: () => world.clock,
 		emit: (e, f) => events.push(`${e}:${f.reason ?? f.status ?? ""}`),
 		...over,
