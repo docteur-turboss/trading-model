@@ -175,3 +175,4 @@ deploy/k8s/overlays/.deploy-*/
 
 # OpenAPI generated on demand (bun run api:write, ADR-0021)
 docs/services/openapi/
+!deploy/compose/services.env

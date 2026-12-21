@@ -9,7 +9,7 @@ NS=trading-model-staging
 
 ## TrainingCompletionRateLow
 
-`TrainingCompletionRateCritical` (critical, pages) is the same ratio under 50%; it inhibits the warning of the same job.
+`TrainingCompletionRateCritical` (warning) is the same ratio under 50%; it inhibits the lower warning of the same job.
 
 A failure is an exception during the GA / DQN session (log `Training failed`
 with the symbol and the error); the previous models stay valid.
@@ -229,6 +229,5 @@ deliveries go back through the bus journal: nothing to replay by hand.
 
 ## Escalation
 
-Warnings: handle within business hours. `TrainerNoModelStored` pages: handle it
-at once. Open an incident ([on-call.md](../on-call.md)) if
+Warnings: handle within business hours. `TrainerNoModelStored` is a warning too: the trainer is offline research, no capital is at stake. Open an incident ([on-call.md](../on-call.md)) if
 no model has been stored for 24 hours (`increase(tt_model_artifacts_total{result="stored"}[24h]) == 0`).

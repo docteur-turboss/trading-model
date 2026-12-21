@@ -11,7 +11,7 @@ const USAGE = `Audit chain tools (ADR-0027), run inside an audit-logger pod:
       Records that the events from <fromSequence> on were lost (restore from
       an older backup). Immutable: it stays in every report.
 <operator> is stored with the reason: a pseudonym (op-01) matching
-[A-Za-z0-9_-]{1,64}.`;
+op-[0-9]{2,4}.`;
 
 export interface ChainCliDeps {
 	open(): Promise<{

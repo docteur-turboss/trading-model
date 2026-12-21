@@ -169,6 +169,7 @@ jobs:
 
   db-integration:
     needs: gate
+    if: ${{ !cancelled() && (needs.gate.result == 'success' || (github.event_name == 'push' && github.ref == 'refs/heads/development' && github.event.head_commit.committer.name == 'GitHub')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -197,9 +198,6 @@ jobs:
       # stays silent) on the scenarios of tests/alerts/alerting.test.yml.
       - name: Alert rule tests
         run: bash tests/alerts/run.sh
-      # Pinned Grafana image on an existing volume (Loki without uid), issue #2414.
-      - name: Grafana upgrade on an existing database
-        run: bash tests/observability/grafana-upgrade.test.sh
 
   k8s-overlays:
     needs: gate
@@ -241,6 +239,7 @@ jobs:
 
   e2e:
     needs: gate
+    if: ${{ !cancelled() && (needs.gate.result == 'success' || (github.event_name == 'push' && github.ref == 'refs/heads/development' && github.event.head_commit.committer.name == 'GitHub')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:

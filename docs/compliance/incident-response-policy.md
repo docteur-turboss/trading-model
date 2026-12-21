@@ -30,7 +30,7 @@ Detection → Triage → Containment → Eradication → Recovery → Post-Morte
 | **Health checks** | Kubernetes liveness/readiness probes, service health endpoints | `/ping` and `/health/ready` on every service ([on-call](../operations/on-call.md#health-check-endpoints)) |
 | **Audit chain verification** | Audit-logger | Hash chain verified every 15 min, alert `AuditChainBroken` ([runbook-audit-chain-broken](../operations/runbooks/runbook-audit-chain-broken.md)) |
 | **SVID rotation / trust bundle update** | cert-manager CSI driver | SVIDs renewed in place, re-read within 5 s |
-| **Log monitoring** | Loki + Promtail | Structured log aggregation and querying |
+| **Log monitoring** | Loki + Alloy | Structured log aggregation and querying |
 
 ### 3.2 Triage
 

@@ -118,26 +118,39 @@ export class BusConsumer {
 	/** Sets the backlog and dead-letter gauges of this service's groups; a failed read drops the series (a stale value would fake or hide a backlog). */
 	private async _publishLag(topics: readonly string[]): Promise<void> {
 		const { journal, deadStreams, service } = this._options;
+		// Both reads first, then reset + set in one turn (no await between): a scrape never sees the gauges empty. Each read fails alone.
+		const read = async <Result>(what: string, get: () => Promise<Result>) => {
+			try {
+				return await get();
+			} catch (err) {
+				getLogger().error(`Bus ${what} not published`, {
+					context: { service },
+					error: normalizeError(err),
+				});
+			}
+		};
+		const [lags, dead] = await Promise.all([
+			// Only the consumed topics: a dropped one keeps its group (issue #2479) but may have left the ACL.
+			read("lag", () => journal.lag(service, topics)),
+			read("dead letters", () =>
+				Promise.all(topics.map((topic) => deadStreams.length(topic)))
+			),
+		]);
 		JOURNAL_PENDING_ENTRIES.reset();
 		JOURNAL_OLDEST_PENDING_AGE_SECONDS.reset();
-		try {
-			// Only the consumed topics: a dropped one keeps its group (issue #2479) but may have left the ACL.
-			for (const lag of await journal.lag(service, topics)) {
-				const labels = { topic: lag.topic, service };
-				JOURNAL_PENDING_ENTRIES.set(labels, lag.pending);
-				JOURNAL_OLDEST_PENDING_AGE_SECONDS.set(
-					labels,
-					lag.oldestPendingAgeMs / 1000
-				);
+		BUS_DEAD_LETTERS.reset();
+		for (const lag of lags ?? []) {
+			const labels = { topic: lag.topic, service };
+			JOURNAL_PENDING_ENTRIES.set(labels, lag.pending);
+			JOURNAL_OLDEST_PENDING_AGE_SECONDS.set(
+				labels,
+				lag.oldestPendingAgeMs / 1000
+			);
+		}
+		for (const [index, topic] of topics.entries()) {
+			if (dead) {
+				BUS_DEAD_LETTERS.set({ topic }, dead[index] ?? 0);
 			}
-			for (const topic of topics) {
-				BUS_DEAD_LETTERS.set({ topic }, await deadStreams.length(topic));
-			}
-		} catch (err) {
-			getLogger().error("Bus lag not published", {
-				context: { service },
-				error: normalizeError(err),
-			});
 		}
 	}
 

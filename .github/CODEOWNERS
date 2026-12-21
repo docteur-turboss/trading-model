@@ -1,17 +1,21 @@
 # CODEOWNERS — required reviewers for PRs
 # Order matters: last matching pattern wins.
+# VidharHorus and Camille-Camomi publish the orchestrator's automated reviews: their approval
+# unblocks the merge of agent PRs on these paths. /.github/, /certs/ and secrets stay owner-only.
 
 # CI/CD pipeline changes require engineer review
 /.github/   @docteur-turboss
 
 # Security-sensitive paths require security review
-/deploy/k8s/secrets/    @docteur-turboss
 /certs/                  @docteur-turboss
 
 # Core shared packages require architecture review
-/packages/messaging-client/ @docteur-turboss
+/packages/messaging-client/ @docteur-turboss @VidharHorus @Camille-Camomi
 
 # Production infrastructure requires ops review
-/deploy/                 @docteur-turboss
-/docker-compose.yml      @docteur-turboss
-/observability/          @docteur-turboss
+/deploy/                 @docteur-turboss @VidharHorus @Camille-Camomi
+/docker-compose.yml      @docteur-turboss @VidharHorus @Camille-Camomi
+/observability/          @docteur-turboss @VidharHorus @Camille-Camomi
+
+# After /deploy/ so that it wins
+/deploy/k8s/secrets/    @docteur-turboss

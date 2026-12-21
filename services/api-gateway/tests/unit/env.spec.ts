@@ -42,7 +42,7 @@ describe("env", () => {
 	});
 
 	describe("in production", () => {
-		const STRONG_KEY = "ops:read:0123456789abcdef0123456789abcdef";
+		const STRONG_KEY = "op-01:read:0123456789abcdef0123456789abcdef";
 
 		beforeEach(() => {
 			process.env.NODE_ENV = "production";
@@ -62,22 +62,37 @@ describe("env", () => {
 			expect(loadEnv().AUTH_TOKENS).toBe(STRONG_KEY);
 		});
 
+		it("warns once per old-form key name, never logging the secret", () => {
+			const secret = "0123456789abcdef".repeat(3);
+			process.env.AUTH_TOKENS = `ops:read:${secret},owner:risk:rearm:${secret},op-01:read:${secret},svc-e2e:read:${secret}`;
+			const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
+
+			loadEnv();
+
+			const lines = warned.mock.calls.map(String);
+			warned.mockRestore();
+			expect(lines).toHaveLength(2);
+			expect(lines[0]).toContain("ops");
+			expect(lines[1]).toContain("owner");
+			expect(lines.join()).not.toContain(secret);
+		});
+
 		it.each(["", " , "])("refuses to start with AUTH_TOKENS=%j", (tokens) => {
 			process.env.AUTH_TOKENS = tokens;
 			expect(refusal()).toContain("AUTH_TOKENS cannot be empty in production");
 		});
 
 		it("refuses to start with a malformed API key, without logging its secret", () => {
-			process.env.AUTH_TOKENS = "ops:admin:top-secret-value";
+			process.env.AUTH_TOKENS = "op-01:admin:top-secret-value";
 			const issues = refusal();
 			expect(issues).toContain("scopes must be among read");
 			expect(issues).not.toContain("top-secret-value");
 		});
 
 		it.each([
-			["production", "ops:read:abc"],
-			["production", "ops:read:change-me-0123456789abcdef0123456789abcdef"],
-			["staging", "ops:read:abc"],
+			["production", "op-01:read:abc"],
+			["production", "op-01:read:change-me-0123456789abcdef0123456789abcdef"],
+			["staging", "op-01:read:abc"],
 		])(
 			"refuses a weak API key secret in %s without logging it: %#",
 			(nodeEnv, entry) => {
@@ -93,8 +108,8 @@ describe("env", () => {
 			"accepts a weak secret in %s",
 			(nodeEnv) => {
 				process.env.NODE_ENV = nodeEnv;
-				process.env.AUTH_TOKENS = "ops:read:abc";
-				expect(loadEnv().AUTH_TOKENS).toBe("ops:read:abc");
+				process.env.AUTH_TOKENS = "op-01:read:abc";
+				expect(loadEnv().AUTH_TOKENS).toBe("op-01:read:abc");
 			}
 		);
 	});

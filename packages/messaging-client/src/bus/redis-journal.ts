@@ -3,6 +3,7 @@ import type { Message } from "@trading-model/contracts/message-types";
 import { logger } from "@trading-model/runtime-http/logger";
 import { messageManagerError } from "../shared/errors";
 import {
+	JOURNAL_MAX_LEN,
 	JOURNAL_RETENTION_MS,
 	type JournalEntry,
 	type JournalGroup,
@@ -193,6 +194,19 @@ export class RedisMessageJournal {
 			JSON.stringify(message),
 			...(onlyFor ? [ONLY_FIELD, onlyFor] : [])
 		);
+		// XADD takes one trim strategy: the age above, the length guard here.
+		const cut = await writer.call(
+			"XTRIM",
+			this.stream(topic),
+			"MAXLEN",
+			"~",
+			String(JOURNAL_MAX_LEN)
+		);
+		if (Number(cut) > 0) {
+			logger.warn("Journal length guard trimmed entries", {
+				context: { topic, trimmed: Number(cut) },
+			});
+		}
 	}
 
 	/** True when a consumer group reads the topic (cached 1 s): without one a message would reach nobody. */

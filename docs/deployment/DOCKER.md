@@ -32,4 +32,4 @@ Published tags and registry: [release.md](../contributing/release.md#2-workflow-
 
 ## Ports, networks, volumes and health checks
 
-All are in [`docker-compose.yml`](../../docker-compose.yml) (`docker compose config`). Every published port is bound to `127.0.0.1`: only the Docker host reaches them, never the LAN. Loki has no authentication and the edge speaks plain HTTP. Variables come from `.env` ([`.env.example`](../../.env.example)); those written `${X:?}` are required.
+All are in [`docker-compose.yml`](../../docker-compose.yml) (`docker compose config`). Every published port is bound to `127.0.0.1`: only the Docker host reaches them, never the LAN. Loki has no authentication and the edge speaks plain HTTP. Variables come from `.env` ([`.env.example`](../../.env.example)), except the behaviour options of the services, versioned in [`deploy/compose/services.env`](../../deploy/compose/services.env) (override: `TRAINER_GENERATIONS=5 docker compose up -d`, or a line in `.env`); those written `${X:?}` are required.

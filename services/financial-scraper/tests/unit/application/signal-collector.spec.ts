@@ -349,6 +349,8 @@ describe("SignalCollector", () => {
 
 	it.each([
 		{ ratio: 0.5, down: false, pages: 2, closes: [50, 50] },
+		// Exclusive `end_date` (checked 2026-12-20, #4652): shared page bounds lose no session.
+		{ ratio: 0.5, down: false, pages: 2, closes: [50, 50], exclusive: true },
 		{ ratio: 0.96, down: false, pages: 0, closes: [96, 100] },
 		// A failed reread stores nothing: the series keeps its old scale, the next tick retries.
 		{ ratio: 0.5, down: true, pages: 1, closes: [100, 100] },
@@ -363,7 +365,7 @@ describe("SignalCollector", () => {
 		},
 	])(
 		"keeps one price scale after a close restated by $ratio (history down: $down, lost: $lost, gap: $gap)",
-		async ({ ratio, down, lost, gap, pages, closes }) => {
+		async ({ ratio, down, lost, gap, pages, closes, exclusive }) => {
 			const stored = new Map<string, Signal>();
 			const days = ["2024-01-02", "2025-06-02", "2026-11-02", "2026-11-03"];
 			const recent = days.slice(2);
@@ -380,7 +382,10 @@ describe("SignalCollector", () => {
 					}
 					const wanted = from
 						? days.filter(
-								(day) => day >= from && day <= (to as string) && day !== lost
+								(day) =>
+									day >= from &&
+									(exclusive ? day < (to as string) : day <= (to as string)) &&
+									day !== lost
 							)
 						: recent;
 					return wanted.map((day) => ({
@@ -429,6 +434,11 @@ describe("SignalCollector", () => {
 			await instance.collect(source);
 
 			expect(urls).toHaveLength(1 + pages);
+			// Each page ends where the next one starts.
+			const bounds = urls.map((u) => /from=(.*)&to=(.*)/.exec(u)?.slice(1));
+			for (let i = 1; i + 1 < bounds.length; i++) {
+				expect(bounds[i]?.[1]).toBe(bounds[i + 1]?.[0]);
+			}
 			// The whole history is read for a rewrite only.
 			expect(froms.includes(0)).toBe(pages > 0);
 			expect(sleep).toHaveBeenCalledTimes(pages);
@@ -534,6 +544,26 @@ describe("SignalCollector", () => {
 		expect(confirm).toHaveBeenCalledTimes(1);
 	});
 
+	it("restores the last success saved beyond a stale stored row", async () => {
+		const saved: Record<string, number>[] = [];
+		const successStore = {
+			load: async () => ({ other: 9000 }),
+			save: async (v: Record<string, number>) => {
+				saved.push(v);
+			},
+		};
+		await collector({ successStore }).restore();
+		await collector({ successStore }).collect(ONE_REQUEST);
+		expect(saved.at(-1)).toEqual({ "test-source": clock });
+		const newestBySource = async () =>
+			new Map([["test-source", { ingestedAt: 5000, observedAt: null }]]);
+		await restoreFreshness([SOURCE], { newestBySource } as any, NOW, {
+			load: async () => ({ "test-source": 8000 }),
+			save: async () => {},
+		});
+		expect(await gauge(SIGNAL_LAST_SUCCESS)).toEqual([8]);
+	});
+
 	it("restores the gauges from the store, the threshold from the cron", async () => {
 		const newestBySource = async () =>
 			new Map([["test-source", { ingestedAt: 5000, observedAt: 2000 }]]);
@@ -610,6 +640,15 @@ describe("quarantine of a failing source", () => {
 		clock += 1;
 		await c.collect(ONE_REQUEST);
 		expect(worker).toHaveBeenCalledTimes(2);
+	});
+
+	it("counts a 429 as rate_limited, not fetch_error, and still quarantines", async () => {
+		const c = collector();
+		fail(429, "60");
+		await c.collect(ONE_REQUEST);
+		const counts = await counted();
+		expect(counts["test-source:rate_limited"]).toBe(1);
+		expect(counts["test-source:fetch_error"]).toBeUndefined();
 	});
 
 	it("counts a 404 as no fact, never a failure, when the source opts in, and stores the 200s", async () => {

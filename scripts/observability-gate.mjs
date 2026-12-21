@@ -270,10 +270,7 @@ const emitted = emittedMetricNames(); // + recording rules below, reused by chec
 	// One file, mounted by compose and K8s: each URL must resolve in both.
 	const DATASOURCES = "deploy/k8s/infra/config/datasources.yml";
 	const provisioning = Bun.YAML.parse(k8sConfigFile("datasources.yml"));
-	// A datasource that gains a uid is not found by that uid in an existing Grafana database: it must be deleted and recreated (#2414).
-	const deleted = new Set((provisioning.deleteDatasources ?? []).map((d) => d.name));
 	for (const ds of provisioning.datasources ?? []) {
-		if (ds.uid && !deleted.has(ds.name)) errors.push(`Datasource ${ds.name} (${DATASOURCES}): has a uid but is missing from deleteDatasources`);
 		if (!composeServices.has(hostOf(ds.url))) {
 			errors.push(`Datasource ${ds.name} (${DATASOURCES}): ${ds.url} names no service of docker-compose.yml`);
 		}

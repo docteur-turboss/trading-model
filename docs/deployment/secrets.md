@@ -73,7 +73,7 @@ staging-local file, `NAMESPACE` default `trading-model-staging`), applies the Se
 afterwards. It needs the environment's age key (`SOPS_AGE_KEY_FILE`).
 
 ```bash
-bash scripts/rotate-secrets.sh --component tokens      # AUTH_TOKENS entry API_KEY_NAME (default ops) -> api-gateway
+bash scripts/rotate-secrets.sh --component tokens      # AUTH_TOKENS entry API_KEY_NAME (default op-01) -> api-gateway
 bash scripts/rotate-secrets.sh --component mysql       # MYSQL_PASSWORD (user scraper)
 bash scripts/rotate-secrets.sh --component migrator    # MYSQL_MIGRATE_PASSWORD
 bash scripts/rotate-secrets.sh --component retention   # MYSQL_RETENTION_PASSWORD

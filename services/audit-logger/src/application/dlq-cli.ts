@@ -16,7 +16,7 @@ const USAGE = `Dead letters of the bus (ADR-0073), run inside an audit-logger po
       Gives each entry back to the one group that failed, then removes it.
   node services/audit-logger/dist/application/dlq-cli.js <operator> delete <topic> <id>...
 <operator> is recorded as the actor of the dlq.* audit event: a pseudonym
-(op-01) matching [A-Za-z0-9_-]{1,64}.`;
+(op-01) matching op-[0-9]{2,4}.`;
 
 export interface DlqCliDeps {
 	streams: {

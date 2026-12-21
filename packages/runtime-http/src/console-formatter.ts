@@ -31,7 +31,7 @@ function ambientFields(): JsonObject {
 }
 
 /**
- * Formats a log entry as a single-line JSON object (promtail `json` stage).
+ * Formats a log entry as a single-line JSON object (Alloy `stage.json`).
  * A `context` field wins over an ambient one of the same name, except
  * `service` / `instance`, which always identify the emitting process (use e.g.
  * `targetService` for another one). Sensitive keys are redacted.

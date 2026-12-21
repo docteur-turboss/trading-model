@@ -1,11 +1,15 @@
 import { describe, expect, it } from "@jest/globals";
-import { parseApiKey, requiredScope } from "../../src/shared/api-keys";
+import {
+	isPseudonymName,
+	parseApiKey,
+	requiredScope,
+} from "../../src/shared/api-keys";
 import { PUBLIC_ROUTES } from "../../src/shared/public-routes";
 
 describe("parseApiKey", () => {
 	it("reads name, scopes and secret, the secret after the last colon", () => {
-		expect(parseApiKey("ops-alice:read:s3cr3t")).toEqual({
-			name: "ops-alice",
+		expect(parseApiKey("op-alice:read:s3cr3t")).toEqual({
+			name: "op-alice",
 			scopes: ["read"],
 			secret: "s3cr3t",
 		});
@@ -14,16 +18,28 @@ describe("parseApiKey", () => {
 	it.each([
 		["bad name!:read:s", "key name"],
 		["first.last:read:s", "key name"],
-		["ops:admin:s", "scopes"],
-		["ops:s", "scopes"],
-		["ops:read:", "empty secret"],
+		["jean dupont:read:s", "key name"],
+		[`${"a".repeat(65)}:read:s`, "key name"],
+		["op-01:admin:s", "scopes"],
+		["op-01:s", "scopes"],
+		["op-01:read:", "empty secret"],
 		// Removed scope.
-		["ops:read+dlq:write:s3cr3t", "scopes"],
+		["op-01:read+dlq:write:s3cr3t", "scopes"],
 	])("refuses %j without quoting the secret", (entry, reason) => {
 		const result = parseApiKey(entry) as { error: string };
 
 		expect(result.error).toContain(reason);
 		expect(result.error).not.toContain(":s");
+	});
+
+	it("accepts an old-form name, flagged as not pseudonymous", () => {
+		expect(parseApiKey("owner:risk:rearm:s3cr3t")).toEqual({
+			name: "owner",
+			scopes: ["risk:rearm"],
+			secret: "s3cr3t",
+		});
+		expect(isPseudonymName("owner")).toBe(false);
+		expect(isPseudonymName("svc-e2e")).toBe(true);
 	});
 
 	it("refuses a bare secret without quoting it", () => {

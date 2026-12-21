@@ -36,7 +36,7 @@ KNODE="$K -n trading-model-node"
 REDIS_TLS="--tls --cacert /etc/redis-tls/ca.crt --sni redis"
 CERT_MANAGER="v1.21.3" # same as deploy/staging-local/bootstrap.sh
 CURL_IMAGE="curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69" # multi-arch index, as realip.test.sh
-API_KEY="dev-token-0123456789abcdef0123456789abcdef" # secret of the AUTH_TOKENS key dev:read+audit:read+risk:admin+risk:rearm:<secret> injected by ci-render.mjs
+API_KEY="dev-token-0123456789abcdef0123456789abcdef" # secret of the AUTH_TOKENS key svc-dev:read+audit:read+risk:admin+risk:rearm:<secret> injected by ci-render.mjs
 SERVICES="$(bash "$ROOT/deploy/k8s/scripts/release.sh" deployments | grep -vx edge-proxy | tr '\n' ' ')" # nginx
 # First-party images: the IMAGES of deploy.yml.
 IMAGES="$SERVICES backup-tools db-migrate"
@@ -298,6 +298,7 @@ apply_release() {
 	fi
 	# "Apply node agents": the node agents of this checkout (node-exporter is new in it, ADR-0056).
 	$K kustomize "$1/deploy/k8s/overlays/staging/node-agents" | $K apply -f - || return 1
+	[ "$1" = "$PREVIOUS" ] || release_script prune-promtail || return 1
 	echo "$rendered" >"$WORK/app.yaml"
 	# As deploy.yml, whose rollback takes this verb from the workflow's own revision ($ROOT).
 	release_script apply "$NS" <"$WORK/app.yaml"
@@ -705,6 +706,8 @@ prometheus_targets_down() {
 verify() {
 	verify_network
 	verify_observability
+	[ -z "$($K -n trading-model-node get ds promtail --ignore-not-found -o name)$($K get clusterrole promtail --ignore-not-found -o name)" ] ||
+		fail "promtail left after the upgrade" || return 1
 	verify_backup_group
 	log "OK: the staging overlay works on Kubernetes"
 }
@@ -739,7 +742,7 @@ verify_observability() {
 	# A failed probe turns the restart of a pod into SLOAvailabilityFastBurn (issue #3849).
 	wait_for 180 '[ "$(prometheus_value "min(probe_success{job=\"blackbox-exporter\"})")" = 1 ]'
 
-	log "Loki receives the pod logs (promtail)"
+	log "Loki receives the pod logs (alloy)"
 	wait_for 180 "$KN get --raw /api/v1/namespaces/$NS/services/loki:http/proxy/loki/api/v1/label/component/values | grep -q audit-logger"
 
 	verify_alerts
@@ -776,11 +779,12 @@ verify_backup_group() {
 # Issue #599 (telemetry started after Express recorded nothing). Jaeger is read through a
 # port-forward, which the NetworkPolicies do not filter.
 traces_span_services() {
-	# The trace ID is the one verify_traces sends in `traceparent`: looking it up
-	# tells a lost propagation (api-gateway spans only) from an absent trace.
-	curl -sf "http://localhost:18686/api/traces/$TRACE_ID" |
+	# The edge drops the client traceparent: find the trace by the unique `trace=` query value
+	# of verify_traces; it tells a lost propagation (api-gateway spans only) from an absent trace.
+	curl -sf "http://localhost:18686/api/traces?service=api-gateway&limit=100&lookback=1h" |
 		node -e '
-			const [trace] = JSON.parse(require("fs").readFileSync(0, "utf8")).data ?? [];
+			const marker = `trace=${process.argv[1]}`;
+			const trace = (JSON.parse(require("fs").readFileSync(0, "utf8")).data ?? []).find((t) => JSON.stringify(t).includes(marker));
 			const names = [...new Set(Object.values(trace?.processes ?? {}).map((p) => p.serviceName))];
 			console.error(`trace=${process.argv[1]} widest=${names.join(",")}`);
 			process.exit(names.includes("api-gateway") && names.includes("trader-trainer") ? 0 : 1)' "$TRACE_ID"
@@ -795,11 +799,10 @@ verify_traces() {
 	local result=0 codes=""
 	TRACE_ID="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 	wait_for 30 'curl -s -o /dev/null http://localhost:18451/ && curl -s -o /dev/null http://localhost:18686/' || result=1
-	# ci-render.mjs samples 100 % and the sent traceparent is sampled: all requests join one trace.
+	# ci-render.mjs samples 100 %.
 	if [ "$result" = 0 ]; then
 		codes="$(for _ in $(seq 30); do
 			curl -s -o /dev/null -w '%{http_code}\n' -H "x-api-key: $API_KEY" \
-				-H "traceparent: 00-$TRACE_ID-00f067aa0ba902b7-01" \
 				"http://localhost:18451/v1/trader-trainer/training-status?trace=$TRACE_ID"
 		done | sort | uniq -c | tr '\n' ' ')"
 	fi
@@ -904,9 +907,12 @@ verify_bus() {
 		eval "$cli XINFO GROUPS $key'" 2>&1 | tail -40
 		$KN get pods -o wide | grep -E 'redis|model-evaluator|trader-trainer'
 		$KN logs deploy/trader-trainer -c trader-trainer --tail=60 2>&1 | grep -iE "train|publish|error" | grep -v ENOTFOUND | tail -30
+		# Entries model-evaluator read but never acknowledged, and what it logged about them.
+		eval "$cli XPENDING $key model-evaluator - + 20'" 2>&1 | tail -40
+		$KN logs deploy/model-evaluator -c model-evaluator --tail=80 2>&1 | grep -iE "evaluat|replay|error|warn" | tail -40
 		return 1
 	}
-	$KN exec deploy/audit-logger -c audit-logger -- node services/audit-logger/dist/application/dlq-cli.js kind list training.model.published
+	$KN exec deploy/audit-logger -c audit-logger -- node services/audit-logger/dist/application/dlq-cli.js op-01 list training.model.published
 }
 
 # MySQL TLS (issue #767, ADR-0060), from the tls-reload sidecar of mysql-0 (mysql
@@ -1010,7 +1016,7 @@ audit_chain() {
 # topic (the ACL only lets audit-logger write the dead streams of those); exit 1 is expected.
 seed_audit_event() {
 	$KN exec deployment/audit-logger -c audit-logger -- \
-		node services/audit-logger/dist/application/dlq-cli.js drill delete training.model.published none >/dev/null 2>&1 || true
+		node services/audit-logger/dist/application/dlq-cli.js op-01 delete training.model.published none >/dev/null 2>&1 || true
 }
 
 # Waits up to 300 s for field `$1` (count or last) of the audit chain to exceed
@@ -1370,10 +1376,10 @@ dump() {
 	done
 	echo "===== mysql-0 (mysql)"
 	$KN logs mysql-0 -c mysql --tail=60 2>&1 | cut -c1-300 || true
-	echo "===== loki-0 (loki), promtail warnings, loki labels"
+	echo "===== loki-0 (loki), alloy warnings, loki labels"
 	$KN logs loki-0 -c loki --tail=200 2>&1 | cut -c1-300 || true
 	$KN logs loki-0 -c loki --previous --tail=100 2>&1 | cut -c1-300 || true
-	$KNODE logs ds/promtail --tail=200 2>&1 | grep -E "level=(warn|error)" | cut -c1-300 | tail -40 || true
+	$KNODE logs ds/alloy --tail=200 2>&1 | grep -E "level=(warn|error)" | cut -c1-300 | tail -40 || true
 	$KN get --raw /api/v1/namespaces/$NS/services/loki:http/proxy/loki/api/v1/labels 2>&1 || true
 	# The market data path and the audit trail, even when their pods look healthy (verify checks them).
 	for workload in binance-stub financial-scraper audit-logger api-gateway trader-trainer otel-collector; do

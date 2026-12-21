@@ -33,7 +33,7 @@ Tickers and candles answer `{ "rows": [...], "nextCursor": "..." | null,
 `nextCursor` as `after` until it is `null`. The signals route is described in [Signals](#signals-adr-0036).
 
 Order books (ADR-0053): the collector writes each snapshot to `market_order_books`;
-read by `order-book-replay` and the service-to-service route
+read by the service-to-service route
 `GET /v2/order-books/symbols/:symbol?from&to&limit` (ADR-0099, never public). No process keeps them in memory.
 
 Trades (ADR-0099, issue #4204): individual trades are not stored. Each cycle reads the
@@ -160,7 +160,7 @@ quarantined at once on 401, 403 or `Retry-After`, after 3 failed ticks otherwise
 (see runbook-market-data-stale). The answer is then
 normalized by its adapter, checked against the schema and stored.
 `fs_signal_collections_total{source,result}` counts the requests by result:
-`success`, `not_modified` (304: nothing to store, counts as fresh), `not_found` (404 on a source with `notFoundIsEmpty`: no fact, not a failure), `fetch_error`, `invalid_payload` (the source changed its format: logged,
+`success`, `not_modified` (304: nothing to store, counts as fresh), `not_found` (404 on a source with `notFoundIsEmpty`: no fact, not a failure), `fetch_error`, `rate_limited` (429: quarantined until Retry-After, not an alert), `invalid_payload` (the source changed its format: logged,
 nothing stored), `restatement_gap` (a split reread lacks a stored session: nothing stored, price frozen), `store_error`. Every request sends the User-Agent
 `automated news analysis <SIGNAL_CONTACT_EMAIL>` (rules for that address: [third-party-dpas.md](../compliance/third-party-dpas.md#signal-sources-adr-0036)): SEC EDGAR answers 403
 without the e-mail; NWS and Wikimedia accept the repository URL sent when it

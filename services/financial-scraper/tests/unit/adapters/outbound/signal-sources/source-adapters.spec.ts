@@ -577,6 +577,13 @@ describe("rss", () => {
 		expect(regulation?.title).toMatch(/^CELEX:32026R2711: /);
 	});
 
+	it("reads a bare & in a title or link as text, keeping entities", () => {
+		const xml = `<rss><channel><item><title>AT&T &amp; Fed &#38; Q&A</title><link>${url}?a=1&b=2</link></item></channel></rss>`;
+		expect(RSS.normalizeDocuments(xml)).toMatchObject([
+			{ title: "AT&T & Fed & Q&A", url: `${url}?a=1&b=2` },
+		]);
+	});
+
 	it.each(["<html></html>", "<rss><channel><item>"])("refuses %s", (xml) => {
 		expect(() => RSS.normalizeDocuments(xml)).toThrow();
 	});

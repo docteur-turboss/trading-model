@@ -620,12 +620,17 @@ jobs:
             bash deploy/k8s/scripts/release.sh template "${{ steps.tag.outputs.registry }}" "$RUNNER_TEMP/image-digests" $HELM_VALUES
           } | bash deploy/k8s/scripts/check-prereqs.sh
 
-      # promtail + node-exporter, in the privileged trading-model-node
+      # alloy + node-exporter, in the privileged trading-model-node
       # namespace: the application namespace (restricted) cannot host them.
       - name: Apply node agents
         id: node_agents
         run: |
           kubectl kustomize "deploy/k8s/overlays/$OVERLAY/node-agents" | kubectl apply -f -
+
+      # A rollback re-applies the N-1 node agents, Promtail included: kept until the next upgrade.
+      - name: Remove Promtail (replaced by Alloy)
+        if: ${{ !inputs.rollback }}
+        run: bash deploy/k8s/scripts/release.sh prune-promtail
 
       # MySQL dump from the db-backup CronJob: the restore point of a destructive migration.
       - name: Check the live schema is known to the rollback target

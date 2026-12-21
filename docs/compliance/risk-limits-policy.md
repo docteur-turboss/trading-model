@@ -1,6 +1,6 @@
 # Loss Limits and Kill Switch Policy
 
-> **Applies to:** any order flow, paper or live (none exists today)  
+> **Applies to:** any order flow, paper (simulated broker, no real order); live forbidden  
 > **Regulatory framework:** MiFID II Art. 17, RTS 6 Art. 12 (kill functionality) and Art. 15-17 (limits, monitoring)  
 > **Architecture:** [ADR-0064](../adr/0064-risk-and-execution-context-before-order-flow.md) (Accepted, option A, owner, 2026-11-20)  
 > **Last review:** 2026-11-20
@@ -52,7 +52,7 @@ This cap is set here because it bounds the loss once the kill switch is on (§6)
 | Global | No new order on any symbol. Open orders are cancelled. Positions are kept, except after a `drawdown` or `cumulative_loss` stop: the service then sells them itself by limit orders at the far end of the price band (sells, or buys covering a short; no pre-trade check). |
 | Per symbol | Same, limited to one symbol. Other symbols keep trading within their limits. |
 
-Other stops never close positions: a forced close in a fast or illiquid market can lose more than holding. Cancelling orders stays possible while the switch is on. The operator closes through the service, not at the broker (a close outside the system is a reconciliation mismatch that engages the global switch): `scripts/risk-admin.sh reduce --symbol <S> --quantity <N>` (gateway, scope `risk:admin`, the API key name is the actor in the audit trail, issue #2801) sells a long, or buys back a short, of at most the position net of the open orders of that side, under the switch too. Every other pre-trade check applies to it (stale price, price band, order size and notional, order rate); a buy that does not cover a short and every intent of the decision consumer stay rejected.
+Other stops never close positions: a forced close in a fast or illiquid market can lose more than holding. Cancelling orders stays possible while the switch is on. The operator closes through the service, not at the broker (a close outside the system is a reconciliation mismatch that engages the global switch): `scripts/risk-admin.sh reduce --symbol <S> --quantity <N>` (gateway, scope `risk:admin`, the API key name is the actor in the audit trail, issue #2801) sells a long, or buys back a short, of at most the position net of the open orders of that side, under the switch too. Every other pre-trade check applies to it (stale price, price band, order size and notional, order rate); a buy that does not cover a short and every intent of the decision consumer stay rejected. During a reconciliation mismatch, or while the broker is unreachable, the reduction is rejected too (`not_reconciled`, owner decision 2026-12-20, issue #4525): the operator leaves the mismatch by the `ReconciliationMismatch` procedure of the [risk-execution runbook](../operations/runbooks/runbook-risk-execution.md) (align the store and the broker, restart, `ready: true`, re-arm). In live, an urgent close would be made at the broker, then aligned by hand the same way.
 
 ### 4.2 Manual triggers
 

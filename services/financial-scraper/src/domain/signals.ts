@@ -155,7 +155,7 @@ export const Source = z.strictObject({
 	accessPolicy: AccessPolicy,
 	/**
 	 * History request of `signal-backfill`: `url` holds `{from}` and `{to}` (YYYY-MM-DD;
-	 * the backfill sends `{to}` one day after its page, the collector shares page bounds: either bound semantics loses no session) and the asset holes of a template; `pageDays` is the widest window one request may cover.
+	 * the backfill sends `{to}` one day after its page, the collector shares page bounds: Twelve Data's `end_date` is exclusive, checked 2026-12-20, #4652) and the asset holes of a template; `pageDays` is the widest window one request may cover.
 	 * Absent: the source cannot be backfilled.
 	 */
 	history: z

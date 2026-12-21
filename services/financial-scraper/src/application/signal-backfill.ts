@@ -117,9 +117,8 @@ export async function runBackfill(
 					...request,
 					url: template
 						.replace("{from}", _day(start))
-						// Twelve Data docs (time_series) do not say whether `end_date` is
-						// inclusive: ask one day more so an exclusive bound loses no session
-						// (signal ids are deterministic, a repeated day is stored once).
+						// Twelve Data's `end_date` is exclusive (checked 2026-12-20, #4652):
+						// ask one day more so the page's last session is returned.
 						.replace("{to}", _day(end + DAY_MS)),
 				});
 			} catch (err) {

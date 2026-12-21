@@ -36,27 +36,71 @@ describe("MTLSAuthMiddleware", () => {
 
 	const unresolved = "identity_unresolved";
 
+	const noSpiffe = {
+		error: "Client identity could not be resolved",
+		reason: "Certificate has no SPIFFE SAN of this trust domain and namespace",
+	};
+
 	it.each([
-		["a non-TLS socket", {}, 403, "non_tls"],
-		["a bad handshake", tlsSocket({}, false), 403, "unauthorized_handshake"],
-		["no client certificate", tlsSocket({}), 401, "no_client_certificate"],
-		["a CN only", tlsSocket({ subject: { CN: "x" } }), 401, unresolved],
-		["a non-SPIFFE SAN", withSan("DNS:risk-execution"), 401, unresolved],
+		[
+			"a non-TLS socket",
+			{},
+			403,
+			"non_tls",
+			{
+				error: "Non-TLS connection rejected",
+				reason: "mTLS authentication requires a TLS socket",
+			},
+		],
+		[
+			"a bad handshake",
+			{ ...tlsSocket({}, false), authorizationError: "CERT_EXPIRED" },
+			403,
+			"unauthorized_handshake",
+			{ error: "mTLS authorization failed", reason: "CERT_EXPIRED" },
+		],
+		[
+			"no client certificate",
+			tlsSocket({}),
+			401,
+			"no_client_certificate",
+			{ error: "Client certificate required" },
+		],
+		[
+			"a CN only",
+			tlsSocket({ subject: { CN: "x" } }),
+			401,
+			unresolved,
+			noSpiffe,
+		],
+		[
+			"a non-SPIFFE SAN",
+			withSan("DNS:risk-execution"),
+			401,
+			unresolved,
+			noSpiffe,
+		],
 		[
 			"another namespace",
 			withSan(svid("autre", "api-gateway")),
 			401,
 			unresolved,
+			noSpiffe,
 		],
-	])("should reject and count %s", async (_case, socket, status, reason) => {
-		const before = await countDenial(reason);
+	])(
+		"should reject and count %s",
+		async (_case, socket, status, reason, body) => {
+			const before = await countDenial(reason);
 
-		const { next } = await run(socket);
+			const { next } = await run(socket);
 
-		expect(next).toHaveBeenCalledTimes(1);
-		expect(next).toHaveBeenCalledWith(expect.objectContaining({ status }));
-		expect(await countDenial(reason)).toBe(before + 1);
-	});
+			expect(next).toHaveBeenCalledTimes(1);
+			expect(next).toHaveBeenCalledWith(
+				expect.objectContaining({ status, data: body })
+			);
+			expect(await countDenial(reason)).toBe(before + 1);
+		}
+	);
 });
 
 describe("mtlsDenialsTotal", () => {

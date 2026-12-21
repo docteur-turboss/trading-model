@@ -24,15 +24,17 @@ export function isConsistentCandle(candle: CandleData): boolean {
 
 /**
  * The candles after the last gap: the series never links two candles further
- * apart than one bar (1 min), or than DAILY_MAX_DATA_AGE_MS for daily bars
- * (weekends and holidays stay inside), so no step carries a gap's return.
+ * apart than two bars (2 min), or than DAILY_MAX_DATA_AGE_MS plus one day for
+ * daily bars (weekends and holidays stay inside). One missing or dropped bar is
+ * tolerated, nothing is invented in its place: the next step carries a 2-bar
+ * return, as a weekend does (issue #4509); a wider gap cuts the series.
  */
 export function contiguousCandles(candles: CandleData[]): CandleData[] {
 	let start = 0;
 	for (let idx = 1; idx < candles.length; idx++) {
 		const { timestamp, closeTimestamp } = candles[idx - 1];
 		const barMs = closeTimestamp - timestamp + 1;
-		const maxGapMs = barMs >= DAY_MS ? DAILY_MAX_DATA_AGE_MS : barMs;
+		const maxGapMs = (barMs >= DAY_MS ? DAILY_MAX_DATA_AGE_MS : barMs) + barMs;
 		if (candles[idx].timestamp - timestamp > maxGapMs) {
 			start = idx;
 		}

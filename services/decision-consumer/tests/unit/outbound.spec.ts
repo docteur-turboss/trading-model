@@ -1,4 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { describe, expect, it, jest } from "@jest/globals";
+import { CorrelationId } from "@trading-model/primitives/primitives";
+import { runWithCorrelationId } from "@trading-model/runtime-http/correlation-id";
 
 const post = jest.fn<(...args: any[]) => any>();
 const get = jest.fn<(...args: any[]) => any>();
@@ -70,5 +73,11 @@ it("PromotionAudit posts decision.promotion.loaded on the bus", async () => {
 	await new PromotionAudit({ publish } as never).promotionLoaded(fields);
 	expect(publish).toHaveBeenCalledWith("decision.promotion.loaded", fields, {
 		requireSubscriber: true,
+		correlationId: undefined,
 	});
+	const id = CorrelationId.of(randomUUID());
+	await runWithCorrelationId(id, () =>
+		new PromotionAudit({ publish } as never).promotionLoaded(fields)
+	);
+	expect(publish.mock.calls[1][2]).toMatchObject({ correlationId: id });
 });

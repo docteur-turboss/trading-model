@@ -81,7 +81,11 @@ const withZone = (date: string) =>
 export const RSS: DocumentAdapter = {
 	dimensions: Dimension.options,
 	normalizeDocuments(payload) {
-		const xml = z.string().parse(payload);
+		// GDELT puts bare `&` in titles and links (issue #4648): escape any `&` that starts no entity.
+		const xml = z
+			.string()
+			.parse(payload)
+			.replace(/&(?!(?:[a-z][\w.-]*|#\d+|#x[\da-f]+);)/gi, "&amp;");
 		// The parser alone accepts truncated XML.
 		const valid = XMLValidator.validate(xml);
 		if (valid !== true) {
