@@ -14,6 +14,11 @@ export interface ApiKey {
 }
 
 const NAME = /^(op|svc)-[a-z0-9-]{1,32}$/;
+// shortcut: the old name form (a superset of NAME) stays accepted (env.ts warns) while the staging-local secret and the compose .env hold such names; drop it once both use op-/svc- names.
+const LEGACY_NAME = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** True for a key name of the pseudonymous form; an old-form name is accepted with a startup warning. */
+export const isPseudonymName = (name: string): boolean => NAME.test(name);
 
 const isScope = (scope: string): scope is ApiScope =>
 	(API_SCOPES as readonly string[]).includes(scope);
@@ -32,7 +37,7 @@ export function parseApiKey(entry: string): ApiKey | { error: string } {
 	const name = entry.slice(0, first);
 	const scopes = first === last ? [] : entry.slice(first + 1, last).split("+");
 	const secret = entry.slice(last + 1);
-	if (!NAME.test(name)) {
+	if (!LEGACY_NAME.test(name)) {
 		return { error: "key name must match (op|svc)-[a-z0-9-]{1,32}" };
 	}
 	if (scopes.length === 0 || !scopes.every(isScope)) {
