@@ -909,7 +909,7 @@ verify_bus() {
 		$KN logs deploy/model-evaluator -c model-evaluator --tail=80 2>&1 | grep -iE "evaluat|replay|error|warn" | tail -40
 		return 1
 	}
-	$KN exec deploy/audit-logger -c audit-logger -- node services/audit-logger/dist/application/dlq-cli.js kind list training.model.published
+	$KN exec deploy/audit-logger -c audit-logger -- node services/audit-logger/dist/application/dlq-cli.js op-01 list training.model.published
 }
 
 # MySQL TLS (issue #767, ADR-0060), from the tls-reload sidecar of mysql-0 (mysql
@@ -1013,7 +1013,7 @@ audit_chain() {
 # topic (the ACL only lets audit-logger write the dead streams of those); exit 1 is expected.
 seed_audit_event() {
 	$KN exec deployment/audit-logger -c audit-logger -- \
-		node services/audit-logger/dist/application/dlq-cli.js drill delete training.model.published none >/dev/null 2>&1 || true
+		node services/audit-logger/dist/application/dlq-cli.js op-01 delete training.model.published none >/dev/null 2>&1 || true
 }
 
 # Waits up to 300 s for field `$1` (count or last) of the audit chain to exceed
