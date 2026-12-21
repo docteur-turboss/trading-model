@@ -16,8 +16,9 @@ DRY_RUN=${DRY_RUN:-false}
 NAMESPACE=${NAMESPACE:-trading-model-staging}
 SECRETS_FILE=${SECRETS_FILE:-deploy/k8s/overlays/staging-local/secrets.enc.yaml}
 # Gateway API key `name:scopes:secret` (ADR-0059); only the entry named API_KEY_NAME is replaced.
+# It keeps its scopes unless API_KEY_SCOPES is set; a new key defaults to `read`. The name must match api-keys.ts.
 API_KEY_NAME=${API_KEY_NAME:-op-01}
-API_KEY_SCOPES=${API_KEY_SCOPES:-read}
+API_KEY_SCOPES=${API_KEY_SCOPES:-}
 
 log() { echo "[rotate-secrets] $(date -u +%Y-%m-%dT%H:%M:%SZ) $*"; }
 die() { echo "[rotate-secrets] ERROR: $*" >&2; exit 1; }
@@ -26,6 +27,18 @@ die() { echo "[rotate-secrets] ERROR: $*" >&2; exit 1; }
 TMP_FILES=()
 trap 'rm -f "${TMP_FILES[@]}"' EXIT
 tmpfile() { local f; f=$(umask 077; mktemp); TMP_FILES+=("$f"); echo "$f"; }
+
+# Scopes of the rotated key: API_KEY_SCOPES, else those of its live entry, else read.
+token_scopes() {
+  local entry scopes=$API_KEY_SCOPES
+  local IFS=,
+  if [ -z "$scopes" ]; then
+    for entry in $(sops decrypt --extract '["stringData"]["AUTH_TOKENS"]' "$SECRETS_FILE"); do
+      [ "${entry%%:*}" != "$API_KEY_NAME" ] || { scopes=${entry#*:}; scopes=${scopes%:*}; }
+    done
+  fi
+  echo "${scopes:-read}"
+}
 
 # Keep every AUTH_TOKENS entry except the one named $API_KEY_NAME, then add the new key ($1).
 merge_tokens() {
@@ -82,6 +95,7 @@ rotate_secret() {
   entry="${prefix}$(openssl rand -hex "$bytes")"
   new_value="$entry"
   if [ "$key" = AUTH_TOKENS ]; then
+    entry="${API_KEY_NAME}:$(token_scopes):${entry##*:}"
     new_value=$(merge_tokens "$entry")
     value_file=$(umask 077; mktemp)
     printf '%s\n' "$entry" >"$value_file"
@@ -111,7 +125,9 @@ mysql_rotate() { # $1 MySQL user, $2 Secret key, rest: workloads restarted
 
 rotate_component() {
   case "$1" in
-    tokens) rotate_secret AUTH_TOKENS 24 "${API_KEY_NAME}:${API_KEY_SCOPES}:" deployment/api-gateway ;;
+    tokens)
+      [[ "$API_KEY_NAME" =~ ^(op|svc)-[a-z0-9-]{1,32}$ ]] || die "API_KEY_NAME '${API_KEY_NAME}' must match (op|svc)-[a-z0-9-]{1,32}: api-gateway refuses any other name"
+      rotate_secret AUTH_TOKENS 24 "${API_KEY_NAME}:${API_KEY_SCOPES}:" deployment/api-gateway ;;
     mysql) mysql_rotate scraper MYSQL_PASSWORD deployment/financial-scraper ;;
     migrator) mysql_rotate migrator MYSQL_MIGRATE_PASSWORD ;;
     retention) mysql_rotate retention MYSQL_RETENTION_PASSWORD ;;
