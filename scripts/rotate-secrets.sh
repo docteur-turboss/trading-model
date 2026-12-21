@@ -16,7 +16,7 @@ DRY_RUN=${DRY_RUN:-false}
 NAMESPACE=${NAMESPACE:-trading-model-staging}
 SECRETS_FILE=${SECRETS_FILE:-deploy/k8s/overlays/staging-local/secrets.enc.yaml}
 # Gateway API key `name:scopes:secret` (ADR-0059); only the entry named API_KEY_NAME is replaced.
-API_KEY_NAME=${API_KEY_NAME:-ops}
+API_KEY_NAME=${API_KEY_NAME:-op-01}
 API_KEY_SCOPES=${API_KEY_SCOPES:-read}
 
 log() { echo "[rotate-secrets] $(date -u +%Y-%m-%dT%H:%M:%SZ) $*"; }

@@ -45,7 +45,7 @@ kubectl exec -n "$NS" "$POD" -c audit-logger -- \
   node services/audit-logger/dist/application/chain-cli.js acknowledge-loss <operator> <first lost sequence> "restore of <date>, incident <id>"
 ```
 
-`<operator>` is a pseudonym (`op-01`, `[A-Za-z0-9_-]{1,64}`), stored with the
+`<operator>` is a pseudonym (`op-01`, `op-[0-9]{2,4}`), stored with the
 reason. The first lost sequence is the restored head + 1: `head.chainSequence` + 1 in
 the report before new events are appended, afterwards the `chainSequence` of the
 first event received since the restore. It must lie within

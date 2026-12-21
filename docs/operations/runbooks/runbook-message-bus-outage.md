@@ -50,7 +50,7 @@ The undelivered entries of that group are lost. A group of a live topic that a s
 
 **Symptoms:** `BusDeadLetters` (warning). Dead letters are in the stream `trading-model:message-manager:dead:<topic>`.
 
-**Inspect, replay, delete** (inside an audit-logger pod; `<operator>` is recorded as the actor of the `dlq.*` audit event: a pseudonym (`op-01`) matching `[A-Za-z0-9_-]{1,64}`):
+**Inspect, replay, delete** (inside an audit-logger pod; `<operator>` is recorded as the actor of the `dlq.*` audit event: a pseudonym (`op-01`) matching `op-[0-9]{2,4}`):
 
 ```
 node services/audit-logger/dist/application/dlq-cli.js <operator> list <topic> [after]

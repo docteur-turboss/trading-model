@@ -35,7 +35,7 @@ describe("dlq-cli", () => {
 	])("lists the dead letters of a topic after %j", async (cursor, after) => {
 		const { run, out, streams } = cli();
 
-		await expect(run(["alice", "list", "t", ...cursor])).resolves.toBe(0);
+		await expect(run(["op-01", "list", "t", ...cursor])).resolves.toBe(0);
 
 		expect(streams.list).toHaveBeenCalledWith("t", after);
 		expect(JSON.parse(out[0] as string)).toEqual([{ id: "1-0" }]);
@@ -44,7 +44,7 @@ describe("dlq-cli", () => {
 	it("replays entries and records dlq.replay.completed with the operator as actor", async () => {
 		const { run, publish } = cli({ "2-0": false });
 
-		await expect(run(["alice", "replay", "t", "1-0", "2-0"])).resolves.toBe(1);
+		await expect(run(["op-01", "replay", "t", "1-0", "2-0"])).resolves.toBe(1);
 
 		expect(publish).toHaveBeenCalledWith(
 			"dlq.replay.completed",
@@ -53,7 +53,7 @@ describe("dlq-cli", () => {
 				ids: ["1-0"],
 				replayed: 1,
 				failed: 1,
-				actor: "alice",
+				actor: "op-01",
 			})
 		);
 		const [[, asked], [, done]] = publish.mock.calls;
@@ -63,7 +63,7 @@ describe("dlq-cli", () => {
 			ids: ["1-0", "2-0"],
 			replayed: 0,
 			failed: 0,
-			actor: "alice",
+			actor: "op-01",
 		});
 	});
 
@@ -73,7 +73,7 @@ describe("dlq-cli", () => {
 			.mockResolvedValueOnce(true)
 			.mockRejectedValueOnce(new Error("redis down"));
 
-		await expect(run(["alice", "replay", "t", "1-0", "2-0"])).rejects.toThrow(
+		await expect(run(["op-01", "replay", "t", "1-0", "2-0"])).rejects.toThrow(
 			"redis down"
 		);
 		expect(publish).toHaveBeenCalledWith(
@@ -83,19 +83,19 @@ describe("dlq-cli", () => {
 		expect(err).toEqual([]);
 
 		streams.delete.mockRejectedValueOnce(new Error("redis down"));
-		await expect(run(["alice", "delete", "t", "1-0"])).rejects.toThrow(
+		await expect(run(["op-01", "delete", "t", "1-0"])).rejects.toThrow(
 			"redis down"
 		);
 		expect(err).toEqual(["not deleted: 1-0"]);
 
 		streams.delete.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
 		publish.mockClear();
-		await run(["alice", "delete", "t", "1-0", "2-0"]);
+		await run(["op-01", "delete", "t", "1-0", "2-0"]);
 		expect(publish).toHaveBeenLastCalledWith("dlq.entries.deleted", {
 			topic: "t",
 			ids: ["1-0"],
 			deleted: 1,
-			actor: "alice",
+			actor: "op-01",
 		});
 	});
 
@@ -105,7 +105,7 @@ describe("dlq-cli", () => {
 			const { run, publish, streams } = cli();
 			publish.mockRejectedValueOnce(new Error("bus down"));
 
-			await expect(run(["alice", command, "t", "1-0"])).rejects.toThrow(
+			await expect(run(["op-01", command, "t", "1-0"])).rejects.toThrow(
 				"bus down"
 			);
 			expect(streams[command]).not.toHaveBeenCalled();
@@ -115,18 +115,18 @@ describe("dlq-cli", () => {
 	it("deletes entries and records dlq.entries.deleted", async () => {
 		const { run, publish, streams } = cli();
 
-		await expect(run(["alice", "delete", "t", "1-0"])).resolves.toBe(0);
+		await expect(run(["op-01", "delete", "t", "1-0"])).resolves.toBe(0);
 
 		expect(streams.delete).toHaveBeenCalledWith("t", "1-0");
 		expect(publish).toHaveBeenCalledWith("dlq.entries.deleted", {
 			topic: "t",
 			ids: ["1-0"],
 			deleted: 1,
-			actor: "alice",
+			actor: "op-01",
 		});
 	});
 
-	it.each(["a@b", "first last", "first.last"])(
+	it.each(["a@b", "first last", "first.last", "jean_dupont"])(
 		"refuses the operator %j before any stream access",
 		async (actor) => {
 			const { run, err, publish, streams } = cli();
@@ -142,9 +142,9 @@ describe("dlq-cli", () => {
 
 	it.each([
 		[[]],
-		[["alice", "replay", "t"]],
-		[["alice", "list", "t", "1-0", "2-0"]],
-		[["alice", "purge", "t"]],
+		[["op-01", "replay", "t"]],
+		[["op-01", "list", "t", "1-0", "2-0"]],
+		[["op-01", "purge", "t"]],
 	])("prints the usage and exits 2 for %j", async (args) => {
 		const { run, err, publish } = cli();
 

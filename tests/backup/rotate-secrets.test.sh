@@ -69,11 +69,11 @@ run --component tokens
 grep -q "MYSQL_ROOT_PASSWORD: old" "$WORK/secrets.yaml" && ! grep -q "AUTH_TOKENS: old$" "$WORK/secrets.yaml" && [ -f "$WORK/state/live_MYSQL_ROOT_PASSWORD" ] && pass "set keeps other keys, replaces the rotated one, applies" || failed "set result: $(cat "$WORK/secrets.yaml")"
 ! grep -q SECRETVALUE <<<"$OUT" && pass "no value printed" || failed "value printed"
 
-SEED_TOKENS='ops:read:old1,team:read:keep2' run --component tokens
+SEED_TOKENS='op-01:read:old1,svc-team:read:keep2' run --component tokens
 tok=$(sed -n 's/^  AUTH_TOKENS: //p' "$WORK/secrets.yaml")
-[ "$(restarts)" = "api-gateway" ] && [ "$tok" = "team:read:keep2,ops:read:SECRETVALUE24" ] && pass "tokens: other key kept, ops replaced, api-gateway restarted" || failed "tokens: restarts=$(restarts) value=$tok"
+[ "$(restarts)" = "api-gateway" ] && [ "$tok" = "svc-team:read:keep2,op-01:read:SECRETVALUE24" ] && pass "tokens: other key kept, op-01 replaced, api-gateway restarted" || failed "tokens: restarts=$(restarts) value=$tok"
 vf=$(sed -n 's/.*written to \(.*\) (0600).*/\1/p' <<<"$OUT")
-[ -f "$vf" ] && grep -q '^ops:read:SECRETVALUE24$' "$vf" && pass "new API key delivered in a 0600 file" || failed "key file: '$vf'"
+[ -f "$vf" ] && grep -q '^op-01:read:SECRETVALUE24$' "$vf" && pass "new API key delivered in a 0600 file" || failed "key file: '$vf'"
 rm -f "$vf"
 ! grep -rq SECRETVALUE "$WORK/state/calls" && pass "no value in kubectl/sops argv" || failed "value in argv"
 
