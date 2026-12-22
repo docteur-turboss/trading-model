@@ -19,7 +19,7 @@ Columns and types: the DDL in `scripts/migrations/`; entity types: `packages/con
 
 audit-logger stores the audit trail (hash chain, ADR-0027) in the same `financial_scraper` database: tables `audit_events` and `audit_chain_state` (migration `017_add_audit_trail`). The payload is JSON text, with metadata columns (`topic`, `event_type`, `publisher`, `instance_id`, `message_id`, `correlation_id`) and `expires_at`. One writer at a time on the chain head: the named lock `GET_LOCK('audit_chain_head')` per batch (ADR-0050). The `db-retention` CronJob deletes expired rows.
 
-K8s: MySQL user `audit-logger`, bound to its client Certificate `mysql-client-audit-logger` (`REQUIRE ISSUER / SUBJECT`, Job `db-migrate-user`), with SELECT, INSERT on `audit_events` and SELECT, INSERT, UPDATE on `audit_chain_state` (Job `db-migrate-grants`). Compose: the scraper user.
+K8s: MySQL user `audit-logger`, bound to its client Certificate `mysql-client-audit-logger` (`REQUIRE ISSUER / SUBJECT`, Job `db-migrate-user`), with SELECT, INSERT on `audit_events` and SELECT, INSERT, UPDATE on `audit_chain_state` (Job `db-migrate-grants`). Compose: the same user, created by the one-shot `audit-db-user` (`deploy/compose/audit-user.sh`, grants in `scripts/audit-grants.sql`), password `MYSQL_AUDIT_PASSWORD`. The audit tables stay in `financial_scraper`: a separate schema means copying a hash chain, left to an ADR.
 
 Network access (K8s, issues #727, #747): each database port accepts only its listed clients (`mysql-network-policy`, `redis-network-policy` in `deploy/k8s/infra/mysql.yaml`, `redis.yaml`). A new client is a label there, checked on kind by `verify_db_ingress`. Backups and restores go through `kubectl exec`.
 
