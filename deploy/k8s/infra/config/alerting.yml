@@ -801,7 +801,7 @@ groups:
           severity: warning
         annotations:
           summary: 'trader-trainer stored a model but could not publish it'
-          description: 'decision-consumer and model-evaluator never learn about the stored model until the next one is published.'
+          description: 'decision-consumer and model-evaluator never learn about the stored model until a retry (at every training cycle) succeeds.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#modelpublishfailing'
 
       - alert: TrainerSignalReadErrors
