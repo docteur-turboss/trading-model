@@ -53,7 +53,9 @@ kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
      then, stop the collection (empty `SYMBOLS_TO_TRACK`).
    - **403** (WAF), **418** (IP ban) or **429** (rate limit): quarantined until
      `Retry-After` (doubling backoff if absent). Lower the request weight (fewer
-     `SYMBOLS_TO_TRACK`, longer `SCRAPE_INTERVAL`) and wait for the ban to expire.
+     `SYMBOLS_TO_TRACK`) and wait for the ban to expire. Do not lengthen
+     `SCRAPE_INTERVAL`: `services/financial-scraper/src/config/env.ts` refuses
+     a gap over `TRADE_WINDOW_MINUTES` (3) and the pod fails to start.
    - Network errors: the scraper NetworkPolicy allows egress to any public
      address on 443; check DNS and the node's outbound access.
 4. **MySQL writes failing**: cycles fail (`ScrapeCyclesFailing`), MySQL errors
@@ -129,8 +131,11 @@ By `result`:
   reached. SEC EDGAR answers 403 without contact e-mail: check that the
   GitHub environment secret `SIGNAL_CONTACT_EMAIL` is set and that the
   `signal-contact` ConfigMap holds it, then restart financial-scraper (it reads
-  the e-mail at start). A 429 means the source rate-limits us: lower
-  `maxRequestsPerMinute` or move the schedule in `signal-registry.json`.
+  the e-mail at start).
+- **`rate_limited`** (HTTP 429): the source rate-limits us. Not a
+  `fetch_error`: this alert ignores it (`SignalSourceStale` catches a long
+  one). Lower `maxRequestsPerMinute` or move the schedule in
+  `signal-registry.json`.
 - **`invalid_payload`**: the source changed its format. Compare the logged
   error with the adapter of `src/adapters/outbound/signal-sources/` and its
   fixture; nothing is stored until the adapter is fixed.
@@ -142,7 +147,8 @@ By `result`:
 **Quarantine.** After 3 consecutive ticks with a `fetch_error`, at once on
 a 401 or 403 or an answer with `Retry-After`, the scraper skips the ticks
 of the source (counted `result="skipped_quarantine"`, so this alert stays on)
-until a deadline: 1 h doubling to 24 h, never before `Retry-After`. One trial
+until a deadline: 24 h at once on a 401 or 403, otherwise 1 h doubling to
+24 h, never before `Retry-After`. One trial
 request follows; a success closes it. Read it: gauge
 `fs_signal_source_quarantined{source}` = 1 and the "Source
 quarantined" log (`until`). A restart does not force a new trial (the
