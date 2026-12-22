@@ -219,6 +219,10 @@ jobs:
             values=(-f "deploy/helm/trading-model/values-$env.yaml")
             [ "$env" != staging-local ] || values=(-f deploy/helm/trading-model/values-staging.yaml "${values[@]}")
             helm lint --strict deploy/helm/trading-model "${values[@]}" --set signalRegistry=x
+            # ADR-0094: the Role backup-volumes-runner execs only into <statefulset>-0
+            sts=$(helm template t deploy/helm/trading-model "${values[@]}" --set signalRegistry=x | awk '/^kind: /{k=$2;n=0} k=="StatefulSet" && !n && /^  name: /{print $2;n=1}' | sort | tr '\n' ' ')
+            [ "$sts" = "risk-execution trader-trainer " ] || { echo "::error::StatefulSets of $env: '$sts'"; exit 1; }
+            for s in $sts; do grep -qE "resourceNames: \[.*\"$s-0\"" deploy/k8s/jobs/backup-cronjob.yaml || { echo "::error::backup-volumes-runner lacks $s-0"; exit 1; }; done
           done
       - name: Test the release N-1 resolution (stub git and docker)
         run: bash tests/k8s/resolve-previous-release.test.sh

@@ -89,8 +89,8 @@ flowchart TB
       al["Deployment audit-logger: 2 fixed replicas<br/>(PDB, topologySpreadConstraints)"]
       me["Deployment model-evaluator: 1 replica"]
       fs["Deployment financial-scraper: 1 replica,<br/>Recreate, API and crons"]
-      tt["Deployment trader-trainer: 1 replica, Recreate"]
-      re["Deployment risk-execution: 1 replica, own PVC"]
+      tt["StatefulSet trader-trainer: 1 replica"]
+      re["StatefulSet risk-execution: 1 replica, own PVC"]
       dc["Deployment decision-consumer: 1 replica"]
       dc -->|"POST /intents"| re
       dc -->|"candles"| fs

@@ -59,8 +59,8 @@ spec:
   revisionHistoryLimit: {{ . }}
   {{- end }}
   {{- if $s.stateful }}
-  # Stable pod name <service>-0 (ADR-0094): the backup Role limits pods/exec to it. The
-  # old pod stops before the new one starts, so a ReadWriteOnce volume is never shared.
+  # Stable pod name <service>-0 (ADR-0094): the backup Role limits pods/exec to it. A StatefulSet
+  # update stops the old pod first; Deployment -> StatefulSet is handled by `release.sh app`.
   serviceName: {{ $name }}
   {{- else }}
   {{- with $root.Values.progressDeadlineSeconds }}

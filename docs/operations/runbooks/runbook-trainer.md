@@ -124,7 +124,7 @@ kubectl -n $NS logs pod/trader-trainer-0 -c trader-trainer --tail=500 \
 
 # 2. The version that runs: compare it with the release that fixed the error
 #    (Prometheus: build_info{service="trader-trainer"}, labels version + git_sha)
-kubectl -n $NS get deploy trader-trainer -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
+kubectl -n $NS get pod trader-trainer-0 -o jsonpath='{.spec.containers[0].image}{"\n"}'
 ```
 
 Compose: `docker logs trading-trainer 2>&1 | grep ...` and

@@ -255,7 +255,7 @@ restore_checkpoints() {
 # restore_into_volume <component> <volume> <file> <script>
 # Writes backup <file> into volume <volume> of statefulset <component>: stops
 # it, runs <script> (stdin: the plaintext backup) in a helper pod mounting the
-# volume at /data as the deployment's user, then starts it again. Returns 0
+# volume at /data as the StatefulSet's user, then starts it again. Returns 0
 # once written, 1 after `fail`, 2 in dry-run.
 restore_into_volume() {
   local component="$1" volume="$2" file="$3" script="$4"
