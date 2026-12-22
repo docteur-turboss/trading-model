@@ -186,6 +186,8 @@ async function load(
 	return value;
 }
 
+const MAX_CONSECUTIVE_DUPLICATES = 20;
+
 /** Sends the slices of one order; answers the quantity risk-execution did not take, and why. */
 async function sendSlices(
 	ctx: Ctx,
@@ -210,6 +212,7 @@ async function sendSlices(
 	const done = ctx.slicesSent.get(symbol);
 	let rank = done?.bar === bar ? done.count : 0;
 	let reason = "";
+	let duplicates = 0;
 	while (remaining > 0) {
 		const part = Math.min(remaining, slice);
 		const sent = await ctx.deps.risk.send({
@@ -251,6 +254,11 @@ async function sendSlices(
 		}
 		if (!duplicate) {
 			remaining = floor8(remaining - part);
+			duplicates = 0;
+		} else if (++duplicates >= MAX_CONSECUTIVE_DUPLICATES) {
+			// Bounded: the next bar recomputes the gap.
+			reason = sent.reason ?? "";
+			break;
 		}
 		ctx.slicesSent.set(symbol, { bar, count: rank });
 	}
