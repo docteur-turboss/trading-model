@@ -224,7 +224,12 @@ describe("kill switch drill (policy §7)", () => {
 		const { svc } = build({
 			limits: RiskLimits.parse({ ...LIMITS, drawdownPct: 0.005 }),
 			broker: new RestingBroker(
-				new PaperBroker(new JsonFile(join(dir, "ledger.json")), CAPITAL)
+				new PaperBroker(
+					new JsonFile(join(dir, "ledger.json")),
+					CAPITAL,
+					DEFAULT_FEE_BPS,
+					DEFAULT_SLIPPAGE_BPS
+				)
 			),
 			store,
 		});
