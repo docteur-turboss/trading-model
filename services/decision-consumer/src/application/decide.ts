@@ -64,7 +64,6 @@ interface Audit {
 interface Loaded {
 	manifest: ModelManifest;
 	weights: Float32Array;
-	intervalMs: number;
 	replay: NonNullable<ModelManifest["replay"]>;
 	/** The model reads the market groups (ADR-0099). */
 	marketGroups: boolean;
@@ -198,7 +197,6 @@ async function load(
 		manifest,
 		// A copy: float32 needs 4-byte alignment, a Buffer slice may not have it.
 		weights: new Float32Array(new Uint8Array(weights.bytes).buffer),
-		intervalMs: replay.intervalMs,
 		replay,
 		marketGroups,
 	};
@@ -336,7 +334,8 @@ async function decide(
 	model: PromotedModel,
 	current: Loaded
 ): Promise<void> {
-	const { manifest, intervalMs, replay } = current;
+	const { manifest, replay } = current;
+	const { intervalMs } = replay;
 	const bar = lastClosedBar(ctx, model.symbol, intervalMs);
 	if (bar === undefined) {
 		return;
