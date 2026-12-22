@@ -188,8 +188,8 @@ credentials, and must not be able to delete the off-site copies.
   to 30 days), lifecycle rules, and bucket region in
   `BACKUP_S3_ALLOWED_REGIONS` ([ENV.md](ENV.md)), read with the GitHub
   environment's credentials, or else those of the `trading-model-backup-s3`
-  Secret. The audit-anchor bucket has no region check yet
-  (`docs/compliance/third-party-dpas.md`).
+  Secret. `deploy.yml` checks `AUDIT_ANCHOR_REGION` against the EU
+  regions (warning only, never blocking).
 - `scripts/backup-config-check.sh` (issue #331): refuses a production deploy
   without age recipients (variable `BACKUP_AGE_RECIPIENTS` or ConfigMap
   `backup-encryption`), off-site bucket (variable or Secret) or
@@ -198,7 +198,7 @@ credentials, and must not be able to delete the off-site copies.
 
 **Fallbacks** (GitHub environment variables): `BACKUP_S3_IMMUTABILITY_CHECK=warn`
 downgrades the immutability error while the bucket is set up (`enforce` makes a
-staging deploy fail too; no value skips the check), and
+staging deploy fail too; without a value: `enforce` in production, `warn` elsewhere, never skipped), and
 `BACKUP_S3_SECONDARY_CHECK=warn` the missing second bucket (emergency only).
 
 ### Retention
@@ -586,7 +586,7 @@ credentials of the cloud account (not the ones stored in the cluster);
    | secret | `KUBECONFIG_STAGING` | base64 kubeconfig of the new cluster (`bash deploy/staging-local/bootstrap.sh kubeconfig`) |
    | variables | `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, `BACKUP_S3_ENDPOINT` | only if the bucket changed |
    | secrets | `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | only if the credentials changed |
-   | variable | `BACKUP_AGE_RECIPIENTS` | unchanged (two distinct recipients in production, `BACKUP_MIN_RECIPIENTS=2`) |
+   | variable | `BACKUP_AGE_RECIPIENTS` | unchanged (two distinct recipients in production) |
    | variables | `AUDIT_ANCHOR_BUCKET`, `AUDIT_ANCHOR_REGION`, `AUDIT_ANCHOR_ENDPOINT` | only if the bucket changed |
    | secrets | `AUDIT_ANCHOR_ACCESS_KEY_ID`, `AUDIT_ANCHOR_SECRET_ACCESS_KEY` | only if the credentials changed |
 
@@ -617,8 +617,8 @@ credentials of the cloud account (not the ones stored in the cluster);
 7. **Verify the restore**: [Recovery Verification](#recovery-verification),
    then all Prometheus targets `up` (SPIFFE mTLS works).
 
-8. **Switch the entry point.** The hosts are in `deploy/k8s/ingress/`
-   (`gateway-ingress.yaml`, `grafana-ingress.yaml`). Read the address of the
+8. **Switch the entry point.** The hosts are in
+   `deploy/k8s/overlays/<env>/ingress-hosts.yaml` ([KUBERNETES.md](KUBERNETES.md#2-set-the-ingress-hosts)). Read the address of the
    new ingress controller Service (`kubectl get svc -A | grep ingress`),
    point the DNS records of the API and Grafana hosts to it (lower the TTL
    beforehand if you can), and wait for cert-manager to issue the

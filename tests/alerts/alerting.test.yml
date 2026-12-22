@@ -942,7 +942,7 @@ tests:
           - exp_labels: {severity: critical}
             exp_annotations:
               summary: 'Backups are not encrypted'
-              description: 'No age recipient configured (BACKUP_AGE_RECIPIENTS; ConfigMap backup-encryption in K8s), or fewer distinct recipients than BACKUP_MIN_RECIPIENTS (2 in production): backups are refused or written in clear.'
+              description: 'No age recipient configured (BACKUP_AGE_RECIPIENTS; ConfigMap backup-encryption in K8s): backups are refused or written in clear.'
               runbook_url: *backup-dr-monitoring-runbook
       - eval_time: 30h
         alertname: DecisionIntentsRejected
