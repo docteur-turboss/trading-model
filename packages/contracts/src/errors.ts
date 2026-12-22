@@ -23,6 +23,7 @@ export function errorProp(err: unknown, key: string): unknown {
 export enum ErrorCode {
 	MessageManager = "MessageManagerError",
 	DeadLetter = "DeadLetterError",
+	Unavailable = "UnavailableError",
 	Agent = "AgentError",
 	Configuration = "ConfigurationError",
 	AppError = "AppErrorError",

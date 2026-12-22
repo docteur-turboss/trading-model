@@ -10,6 +10,7 @@ The HTTP status is the `httpStatus` passed by the code's factory to `makeErrorCo
 | ---- | ---- | ----- | ------------------------ |
 | `MessageManagerError` | 503 | Bus call failed (journal publish or read, Redis unavailable). | Retry with backoff; check Redis health. |
 | `DeadLetterError` | 503 | A message must be dead-lettered at once: payload rejected by the subscriber (`Invalid payload format`). The bus copies it to a dead stream. | Do not retry the message; read it with `audit-dlq list`, fix the cause, then `replay` (runbook-message-bus-outage). |
+| `UnavailableError` | 503 | A dependency (MySQL) is unreachable while a bus message is handled. The delivery attempt is given back: no dead-lettering for this cause. | Restore the database; the journal redelivers the message (trimmed after 24 h). |
 | `AgentError` | 503 | A trading agent (training or inference) failed, or audit-logger cannot persist an audit event (write queue full, chain lease, database not ready). | Check the logs of the emitting service (trainer or audit-logger); retry. |
 | `ConfigurationError` | 500 | Missing or invalid configuration (env var, file). | Fix the configuration (see `docs/deployment/ENV.md`) and restart; retrying does not help. |
 | `AppErrorError` | 500 | Default code of `createAppError` when the caller gave none. | Treat as unclassified; read the message and `cause`; give it a specific code if recurring. |
