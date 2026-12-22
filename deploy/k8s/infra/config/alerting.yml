@@ -336,7 +336,7 @@ groups:
           severity: critical
         annotations:
           summary: 'risk-execution state differs from the broker ({{ $labels.mode }})'
-          description: 'The last reconciliation that reached the broker found a position, open order or balance difference. The global kill switch is on and the service is not ready; the store is never fixed to match the broker.'
+          description: 'The last reconciliation that reached the broker found a position, open order or balance difference. The global kill switch is on and `status` reports not ready; the store is never fixed to match the broker.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#reconciliationmismatch'
 
       - alert: RiskMarketDataStale
