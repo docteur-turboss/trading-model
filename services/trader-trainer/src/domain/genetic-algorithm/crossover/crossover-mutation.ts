@@ -1,9 +1,11 @@
 import type { MutationGenome } from "../genome-mutation";
+import { either as eitherOf } from "../utils";
 
 /** Picks a key from one parent: one `rng` draw per call. */
 function _coin<TSection>(left: TSection, right: TSection, rng: () => number) {
+	const either = eitherOf(rng);
 	return <TKey extends keyof TSection>(key: TKey): TSection[TKey] =>
-		rng() < 0.5 ? left[key] : right[key];
+		either(left[key], right[key]);
 }
 
 export function crossoverMutation(

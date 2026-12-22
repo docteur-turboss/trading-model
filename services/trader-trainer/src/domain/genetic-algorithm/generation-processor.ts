@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import {
@@ -114,7 +115,7 @@ export class GenerationProcessor {
 				best = { genome: updatedGenome, fitness: meta.efficiencyScore, meta };
 			}
 			// Macrotask yield: the worker reads its `stop` message (ADR-0044).
-			await new Promise<void>((resolve) => setImmediate(resolve));
+			await setImmediate();
 		}
 		this._finalBest = best;
 	}

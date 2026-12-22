@@ -1,6 +1,7 @@
 import type { NormalizationStats } from "@trading-model/model-runtime/features/normalization-stats";
 import type { LamarckGenome } from "./genome";
 import type { DeepReadonly } from "./shared-types";
+import { clamp } from "./utils";
 
 type RewardShapingGenes = DeepReadonly<LamarckGenome["rl"]["rewardShaping"]>;
 
@@ -11,10 +12,7 @@ function _scaleAndClip(raw: number, config: RewardShapingGenes): number {
 	}
 	if (config.clip) {
 		// Numbers only: a genome read back from JSON or sent to a worker has no NumericRange methods.
-		shaped = Math.min(
-			config.clipBounds.hi,
-			Math.max(config.clipBounds.lo, shaped)
-		);
+		shaped = clamp(shaped, config.clipBounds.lo, config.clipBounds.hi);
 	}
 	return shaped;
 }
