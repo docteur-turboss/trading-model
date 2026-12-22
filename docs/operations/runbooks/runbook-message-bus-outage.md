@@ -8,7 +8,7 @@ NS=trading-model-staging
 
 ## Architecture Context
 
-The bus is a library in the 5 bus services over the shared Redis ([ADR-0073](../../adr/0073-message-bus-as-a-redis-streams-library.md)); there is no broker service to restart. Journal key: `trading-model:message-manager:journal:<topic>`, one consumer group per subscriber service. Inspect a backlog with `XPENDING <journal key> <service>` as the ACL user of that service (3); `operator` has no `XPENDING`; never `KEYS`. Messages for a service that is down wait up to the 24 h trim of the journal.
+The bus is a library in the 5 bus services over the shared Redis ([ADR-0073](../../adr/0073-message-bus-as-a-redis-streams-library.md)); there is no broker service to restart. Journal key: `trading-model:message-manager:journal:<topic>`, one consumer group per subscriber service. Inspect a backlog with `XPENDING <journal key> <service>` as `audit-logger` or `model-evaluator` (3), the only users with `+xpending`; `operator` has no `XPENDING`; never `KEYS`. Messages for a service that is down wait up to the 24 h trim of the journal.
 
 ## Initial Triage
 
@@ -34,7 +34,7 @@ Consumers reconnect on their own; publishes refused meanwhile are logged by the 
 **Symptoms:** `XPENDING <journal key> <service>` shows old entries; the subscriber is down or its handler throws.  
 **Fix:** bring the service back; the backlog drains by itself. Past 24 h: see 5.
 
-Run `XPENDING` on `redis-0` as the ACL user named like the subscriber service (`--user <service>`, e.g. `risk-execution`), the only users with `+xpending` on the journals they subscribe to. Its password is the `REDIS_<SERVICE>_PASSWORD` env var of the `redis` container (`<SERVICE>` upper case, `-` as `_`):
+Run `XPENDING` on `redis-0` as `audit-logger` (its subscribed topics) or `model-evaluator` (`training.model.published` only): `redis.sh` grants `+xpending` only on subscribed topics, and `risk-execution`, `trader-trainer` and `decision-consumer` subscribe to none (no group to inspect). `--user <service>` is the group owner; password is the `REDIS_<SERVICE>_PASSWORD` env var of the `redis` container (`<SERVICE>` upper case, `-` as `_`):
 
 ```sh
 kubectl exec -n "$NS" redis-0 -c redis -- sh -c '
@@ -92,5 +92,5 @@ node services/audit-logger/dist/application/dlq-cli.js <operator> delete <topic>
 # 1. Readiness of the affected service
 kubectl exec -n "$NS" deployment/<service> -- wget -qO- http://localhost:3001/health/ready
 
-# 2. Pending entries drain: `XPENDING <journal key> <service>` (as the `<service>` user, see 3) falls to 0, JournalBacklogOld resolves
+# 2. Pending entries drain: `XPENDING <journal key> <service>` (as `audit-logger` or `model-evaluator`, see 3) falls to 0, JournalBacklogOld resolves
 ```
