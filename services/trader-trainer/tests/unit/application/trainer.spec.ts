@@ -85,7 +85,7 @@ describe("Trainer", () => {
 	it("should return failure result if already training", async () => {
 		const trainer = build();
 		feed();
-		(trainer as any)._status = "training";
+		(trainer as any)._trainingSymbol = BTC;
 
 		const result = await trainer.train(BTC);
 

@@ -33,7 +33,7 @@ Service unreachable, last resort: revoke the broker API key at the exchange, or 
 
 ## ReconciliationMismatch
 
-The service state and the broker differ (a position, an open order, or a balance beyond 0.1 % of allocated capital). The service never fixes its store: the global switch is on and the pod is not ready. `risk-admin.sh reduce` is refused (`not_reconciled`) until the mismatch is gone (issue #4525): follow the steps below first.
+The service state and the broker differ (a position, an open order, or a balance beyond 0.1 % of allocated capital). The service never fixes its store: the global switch is on and `status` reports `ready: false` (the pod stays in the Service, the admin routes stay reachable). `risk-admin.sh reduce` is refused (`not_reconciled`) until the mismatch is gone (issue #4525): follow the steps below first.
 
 1. Read the `reconciliation.mismatch` log line (`diffs`: `position:<symbol>`, `open_orders`, `balance`).
 2. Paper mode: compare `state.json` and `paper-ledger.json`. Someone or something changed one of them (restore of one file only, manual edit, crash between the two writes of a fill).
@@ -102,7 +102,7 @@ A price older than 15 min (2 bars of its model when longer): that symbol is swit
 
 The periodic tick threw for 5 min (`risk tick failed` log line): state is no longer persisted.
 
-1. Read the `risk tick failed` error: PVC full or read-only (`df` in the pod), broker unreachable, state file unwritable. `state write timeout` (slow or stuck volume): the pod stays not ready and writes nothing until that write settles (`state.write_error` log line if it failed), then resumes; a write that never settles needs the volume fixed, then a restart.
+1. Read the `risk tick failed` error: PVC full or read-only (`df` in the pod), broker unreachable, state file unwritable. `state write timeout` (slow or stuck volume): `status` reports `ready: false` and nothing is written until that write settles (`state.write_error` log line if it failed), then resumes; a write that never settles needs the volume fixed, then a restart.
 2. Fix the cause, then check `GET /admin/status`. Copy `state.json` out of the pod before restarting (the newest backup may be older).
 
 ## RiskIntentSlow

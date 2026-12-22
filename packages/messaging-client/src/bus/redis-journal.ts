@@ -235,6 +235,26 @@ export class RedisMessageJournal {
 		return value;
 	}
 
+	/** Gives back the delivery attempt just taken (a retry owed to an outage, not to the message); the retry delay restarts now. */
+	async refundDelivery(
+		group: JournalGroup,
+		consumer: string,
+		id: string,
+		deliveries: number
+	): Promise<void> {
+		await this._deps.redis.call(
+			"XCLAIM",
+			this.stream(group.topic),
+			group.service,
+			consumer,
+			"0",
+			id,
+			"RETRYCOUNT",
+			String(Math.max(0, deliveries - 1)),
+			"JUSTID"
+		);
+	}
+
 	async groups(): Promise<JournalGroup[]> {
 		const members = await this._deps.redis.smembers(this._groupsKey());
 		return members.map((member) => {

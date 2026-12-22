@@ -1,5 +1,8 @@
 import { describe, expect, it } from "@jest/globals";
-import { deadLetterError } from "@trading-model/messaging-client/shared/errors";
+import {
+	deadLetterError,
+	unavailableError,
+} from "@trading-model/messaging-client/shared/errors";
 import type { SequenceNumber } from "@trading-model/primitives/primitives";
 import {
 	classifyDeliveryError,
@@ -18,6 +21,12 @@ describe("classifyDeliveryError", () => {
 			DlqReason.RejectedBySubscriber,
 		],
 		["nothing below the retry budget (retry)", transient, 1, undefined],
+		[
+			"nothing for an unavailable dependency, even past the budget",
+			unavailableError("db down"),
+			MAX_RETRIES,
+			undefined,
+		],
 		[
 			"a failure once the budget is spent",
 			transient,

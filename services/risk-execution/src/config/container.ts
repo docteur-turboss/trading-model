@@ -97,11 +97,8 @@ export async function createRiskExecutionApp() {
 		env: ENV,
 		serviceId: ServiceId.of("risk-execution"),
 		routes: (app) => mountRiskRoutes(app, handlers),
-		// No `redis`: the kill switch stays reachable during a bus outage.
-		readiness: [
-			svidReadinessCheck(ENV),
-			{ name: "reconciliation", check: () => risk.isReady() },
-		],
+		// No `redis`, no reconciliation: the kill switch stays reachable through the gateway during a bus outage or a mismatch (orders are refused `not_reconciled`).
+		readiness: [svidReadinessCheck(ENV)],
 	});
 	return { server, stop };
 }
