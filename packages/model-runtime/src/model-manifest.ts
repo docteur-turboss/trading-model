@@ -110,7 +110,8 @@ export type ManifestGenome = z.infer<typeof ManifestGenome>;
 /**
  * Manifest of a stored model, the contract between trader-trainer (producer),
  * model-evaluator and risk-execution (readers). Lives here, not in contracts:
- * its genome is typed by the model-runtime enums (`PolicyGenome`).
+ * its genome is typed by the model-runtime enums (`PolicyGenome`). Its JSON Schema is in
+ * `docs/services/events/schemas.json`, so `contracts:compat` (ADR-0061) guards it.
  */
 export const ModelManifestSchema = z.object({
 	formatVersion: z.literal(1),
