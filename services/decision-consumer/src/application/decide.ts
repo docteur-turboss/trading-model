@@ -204,6 +204,8 @@ async function load(
 	return value;
 }
 
+const MAX_CONSECUTIVE_DUPLICATES = 20;
+
 /** Sends the slices of one order; answers the quantity risk-execution did not take, and why. */
 async function sendSlices(
 	ctx: Ctx,
@@ -228,6 +230,7 @@ async function sendSlices(
 	const done = ctx.slicesSent.get(symbol);
 	let rank = done?.bar === bar ? done.count : 0;
 	let reason = "";
+	let duplicates = 0;
 	while (remaining > 0) {
 		const part = Math.min(remaining, slice);
 		const sent = await ctx.deps.risk.send({
@@ -245,7 +248,9 @@ async function sendSlices(
 		// A duplicate id means risk-execution already took the intent (an answer lost to our timeout):
 		// success, unless it says that first order was rejected.
 		let result = sent;
-		if (sent.reason === "duplicate_client_order_id") {
+		// A duplicate the position already counts (restart mid-bar) must not shrink the gap: next rank.
+		const duplicate = sent.reason === "duplicate_client_order_id";
+		if (duplicate) {
 			const { original } = sent;
 			result =
 				original && REJECTIONS.has(original.status)
@@ -265,7 +270,14 @@ async function sendSlices(
 			reason = result.reason ?? result.status;
 			break;
 		}
-		remaining = floor8(remaining - part);
+		if (!duplicate) {
+			remaining = floor8(remaining - part);
+			duplicates = 0;
+		} else if (++duplicates >= MAX_CONSECUTIVE_DUPLICATES) {
+			// Bounded: the next bar recomputes the gap.
+			reason = sent.reason ?? "";
+			break;
+		}
 		ctx.slicesSent.set(symbol, { bar, count: rank });
 	}
 	return { remaining, reason };
