@@ -19,11 +19,11 @@ bash scripts/risk-admin.sh rearm --reason "<what you checked>"
 bash scripts/risk-admin.sh reduce --symbol BTCUSDT --quantity 0.5
 ```
 
-Service unreachable, last resort: revoke the broker API key at the exchange, or scale `risk-execution` to zero (ADR-0064 §5). Closing positions is never automatic: decide it explicitly, and use `reduce` rather than the broker (a close at the broker engages the switch on reconciliation).
+Service unreachable, last resort: revoke the broker API key at the exchange, or scale `risk-execution` to zero (ADR-0064 §5). After a `drawdown` or `cumulative_loss` stop the service sells by itself (policy §4.1): do not `reduce` or sell at the broker in parallel (reconciliation mismatch, and a double sale in live). For any other stop, decide the close explicitly and use `reduce` rather than the broker (a close at the broker engages the switch on reconciliation).
 
 ## KillSwitchEngaged
 
-1. `GET /admin/status`: `killSwitch.global` / `killSwitch.symbols` name the reason: `daily_loss`, `daily_loss_symbol`, `drawdown`, `stale_data`, `reconciliation`, `rejects`, `state_missing`, `state_unreadable`, `audit_outbox_overflow`, `operator`.
+1. `GET /admin/status`: `killSwitch.global` / `killSwitch.symbols` name the reason: `daily_loss`, `daily_loss_symbol`, `drawdown`, `cumulative_loss`, `stale_data`, `reconciliation`, `rejects`, `state_missing`, `state_unreadable`, `audit_outbox_overflow`, `operator`.
 2. Check the cause is gone, then re-arm (policy §4.4):
    - `daily_loss`, `daily_loss_symbol`: the limit restarts at 00:00 UTC but the switch does not; re-arm after review.
    - `drawdown`: only the owner (`RISK_OWNER_ACTOR`) re-arms, after reviewing the strategy.
@@ -79,7 +79,7 @@ Promote a new allocator version (a new version starts at 1).
 
 ## RiskMarketDataStale
 
-A price older than 15 min (2 bars of its model when longer): that symbol is switched off, the global switch when every priced symbol is stale. An instrument never priced is not stale. Intents decided on a price older than 1 min are rejected without engaging anything.
+A price older than 15 min (2 bars of its model when longer): that symbol is switched off, the global switch when every priced symbol is stale. An instrument never priced is not stale. Below that threshold, an intent decided more than 1 min ago (`referenceAt`, its decision time) is rejected without engaging anything.
 
 1. The service reads the last closed candle of each instrument from financial-scraper at every tick: check the `prices.error` log lines, then [runbook-market-data-stale](runbook-market-data-stale.md) for the feed.
 2. When fresh prices flow, re-arm the symbol (and the global switch if engaged).
