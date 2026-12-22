@@ -152,14 +152,15 @@ describe("risk-execution routes: each caller only reaches its own routes (ADR-00
 		).toEqual([false, false]);
 	});
 
-	it("cancel: the consumer or the operator, 404 for an unknown order", async () => {
+	it("cancel: the operator only, 404 for an unknown order", async () => {
 		const { status } = build();
 		const cancel = (clientOrderId: string, who: string) =>
 			status("cancel", caller(who), undefined, { clientOrderId });
 		expect([
 			await cancel("rx-1", "api-gateway"),
 			await cancel("rx-1", "decision-consumer"),
+			await cancel("rx-1", "risk-execution"),
 			await cancel("none", "risk-execution"),
-		]).toEqual([403, 200, 404]);
+		]).toEqual([403, 403, 200, 404]);
 	});
 });

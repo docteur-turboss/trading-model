@@ -6,7 +6,11 @@ import {
 	type RiskExecutionDeps,
 } from "../src/application/risk-execution";
 import type { KillTarget } from "../src/domain/accounting";
-import { RiskLimits } from "../src/domain/limits";
+import {
+	DEFAULT_FEE_BPS,
+	DEFAULT_SLIPPAGE_BPS,
+	RiskLimits,
+} from "../src/domain/limits";
 import type { BrokerPort, StatePort } from "../src/domain/ports";
 import { preTradeReject } from "../src/domain/pre-trade";
 import { newState, type RiskState } from "../src/domain/state";
@@ -69,7 +73,10 @@ export function build(
 	const store = new MemoryStore<RiskState>();
 	store.value = newState((over.limits ?? LIMITS).allocatedCapital, T0); // an installed service: a missing state engages the switch
 	const broker =
-		over.broker ?? new RestingBroker(new PaperBroker(ledger, CAPITAL));
+		over.broker ??
+		new RestingBroker(
+			new PaperBroker(ledger, CAPITAL, DEFAULT_FEE_BPS, DEFAULT_SLIPPAGE_BPS)
+		);
 	const events: string[] = [];
 	const svc = new RiskExecution({
 		limits: LIMITS,
@@ -156,7 +163,12 @@ export const eth = (over: Partial<Intent> = {}) =>
 	});
 
 export const paper = (capital = CAPITAL) =>
-	new PaperBroker(new MemoryStore<never>(), capital);
+	new PaperBroker(
+		new MemoryStore<never>(),
+		capital,
+		DEFAULT_FEE_BPS,
+		DEFAULT_SLIPPAGE_BPS
+	);
 
 /** `inner`, except the calls a test replaces. */
 export const brokerOver = (

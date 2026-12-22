@@ -1,4 +1,3 @@
-import { DEFAULT_FEE_BPS, DEFAULT_SLIPPAGE_BPS } from "../../domain/limits";
 import type {
 	BrokerAccount,
 	BrokerOrderRequest,
@@ -21,8 +20,7 @@ interface Ledger {
 /**
  * Simulated broker (ADR-0064 §6): an internal paper ledger, no exchange, no key.
  * Fills at the reference price moved against the order by `slippageBps`, with
- * `feeBps` of fee (defaults: the simulator's costs); a limit that is not
- * marketable is cancelled at once (no matching engine would ever fill it).
+ * `feeBps` of fee; a limit that is not marketable is cancelled at once (no matching engine would ever fill it).
  * Final orders leave the ledger SEEN_HORIZON_MS after their last status change.
  * shortcut: fills are all-or-nothing, partial fills come with a real adapter.
  */
@@ -32,8 +30,8 @@ export class PaperBroker implements BrokerPort {
 	constructor(
 		private readonly _store: StatePort<Ledger>,
 		private readonly _capital: number,
-		private readonly _feeBps = DEFAULT_FEE_BPS,
-		private readonly _slippageBps = DEFAULT_SLIPPAGE_BPS,
+		private readonly _feeBps: number,
+		private readonly _slippageBps: number,
 		private readonly _now: () => number = Date.now
 	) {}
 
