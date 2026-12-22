@@ -65,6 +65,7 @@ interface Loaded {
 	manifest: ModelManifest;
 	weights: Float32Array;
 	intervalMs: number;
+	replay: NonNullable<ModelManifest["replay"]>;
 	/** The model reads the market groups (ADR-0099). */
 	marketGroups: boolean;
 }
@@ -89,17 +90,18 @@ interface Deps {
 	allocatedCapital: number;
 	/** FEATURE_HIERARCHY_DECISIONS: the promoted `allocator.default` decides its assets from the hierarchy, `highWater` keeps its drawdown peak. */
 	highWater?: {
-		read(
-			version: string
-		): Promise<{ peak: number; equity: number; bar: number } | undefined>;
-		update(
-			version: string,
-			state: { peak: number; equity: number; bar: number }
-		): Promise<number>;
+		read(version: string): Promise<HighWater | undefined>;
+		update(version: string, state: HighWater): Promise<number>;
 	};
 	/** Per-order caps of risk-execution (same limits): a larger gap is split into several orders. */
 	orderLimits: ReturnType<typeof orderLimitsFromEnv>;
 	now?: () => number;
+}
+
+interface HighWater {
+	peak: number;
+	equity: number;
+	bar: number;
 }
 
 /** The dependencies of a pass and the state it keeps between passes. */
@@ -131,6 +133,24 @@ function skip(ctx: Ctx, model: PromotedModel, reason: string): boolean {
 	return true;
 }
 
+const lastClosedBar = (ctx: Ctx, symbol: string, ms: number) => {
+	const bar = Math.floor(ctx.now() / ms) * ms - ms;
+	return (ctx.decided.get(symbol) ?? 0) >= bar ? undefined : bar;
+};
+
+function markDecided(ctx: Ctx, symbol: string, bar: number) {
+	ctx.decided.set(symbol, bar);
+	ctx.skipped.delete(symbol);
+}
+
+// Fail closed: no decision before the promotion event is on the bus.
+async function auditOnce(ctx: Ctx, model: PromotedModel, sha256: string) {
+	if (!ctx.audited.has(model.symbol)) {
+		await ctx.deps.audit.promotionLoaded({ ...model, sha256 });
+		ctx.audited.add(model.symbol);
+	}
+}
+
 async function load(
 	ctx: Ctx,
 	model: PromotedModel
@@ -152,8 +172,8 @@ async function load(
 		refuse("not-admissible");
 		return undefined;
 	}
-	const intervalMs = manifest.replay?.intervalMs;
-	if (intervalMs === undefined || !isSupportedInterval(intervalMs)) {
+	const { replay } = manifest;
+	if (replay === undefined || !isSupportedInterval(replay.intervalMs)) {
 		refuse("unsupported-interval");
 		return undefined;
 	}
@@ -179,7 +199,8 @@ async function load(
 		manifest,
 		// A copy: float32 needs 4-byte alignment, a Buffer slice may not have it.
 		weights: new Float32Array(new Uint8Array(weights.bytes).buffer),
-		intervalMs,
+		intervalMs: replay.intervalMs,
+		replay,
 		marketGroups,
 	};
 	ctx.loaded.set(model.symbol, value);
@@ -316,9 +337,9 @@ async function decide(
 	model: PromotedModel,
 	current: Loaded
 ): Promise<void> {
-	const { manifest, intervalMs } = current;
-	const bar = Math.floor(ctx.now() / intervalMs) * intervalMs - intervalMs;
-	if ((ctx.decided.get(model.symbol) ?? 0) >= bar) {
+	const { manifest, intervalMs, replay } = current;
+	const bar = lastClosedBar(ctx, model.symbol, intervalMs);
+	if (bar === undefined) {
 		return;
 	}
 	const read = (from: number) =>
@@ -349,20 +370,17 @@ async function decide(
 				AbortSignal.timeout(SCRAPER_READ_TIMEOUT_MS)
 			)
 		: undefined;
-	const replay = manifest.replay;
-	const decision =
-		replay &&
-		decideOnLastBar({
-			genome: manifest.genome,
-			weights: current.weights,
-			simulator: {
-				...replay.simulator,
-				initialCash: ctx.deps.allocatedCapital,
-				maxExposureFraction: manifest.riskLimits?.maxExposureFraction,
-			},
-			candles,
-			records,
-		});
+	const decision = decideOnLastBar({
+		genome: manifest.genome,
+		weights: current.weights,
+		simulator: {
+			...replay.simulator,
+			initialCash: ctx.deps.allocatedCapital,
+			maxExposureFraction: manifest.riskLimits?.maxExposureFraction,
+		},
+		candles,
+		records,
+	});
 	// Too few bars after the last gap, or the bar is not usable: try again on the next pass.
 	if (!decision || decision.barTimestamp !== bar) {
 		skip(
@@ -373,8 +391,7 @@ async function decide(
 		return;
 	}
 	if (ctx.deps.trainedBarsOnly && !decision.decisionBar) {
-		ctx.decided.set(model.symbol, bar);
-		ctx.skipped.delete(model.symbol);
+		markDecided(ctx, model.symbol, bar);
 		return;
 	}
 	await trade(ctx, model, {
@@ -385,8 +402,7 @@ async function decide(
 		price: decision.price,
 		manifest,
 	});
-	ctx.decided.set(model.symbol, bar);
-	ctx.skipped.delete(model.symbol);
+	markDecided(ctx, model.symbol, bar);
 }
 
 /**
@@ -400,9 +416,9 @@ async function decideHierarchy(
 	hierarchy: Hierarchy,
 	highWater: NonNullable<Deps["highWater"]>
 ): Promise<void> {
-	const { intervalMs } = hierarchy;
-	const bar = Math.floor(ctx.now() / intervalMs) * intervalMs - intervalMs;
-	if ((ctx.decided.get(model.symbol) ?? 0) >= bar) {
+	const { intervalMs } = hierarchy.replay;
+	const bar = lastClosedBar(ctx, model.symbol, intervalMs);
+	if (bar === undefined) {
 		return;
 	}
 	const symbols = hierarchySymbols(hierarchy);
@@ -472,8 +488,7 @@ async function decideHierarchy(
 			});
 		}
 	}
-	ctx.decided.set(model.symbol, bar);
-	ctx.skipped.delete(model.symbol);
+	markDecided(ctx, model.symbol, bar);
 }
 
 /** Loads, audits (fail closed) and decides the allocator; answers the symbols it decides. */
@@ -507,13 +522,7 @@ async function runAllocator(
 		hierarchy = result;
 		ctx.hierarchies.set(model.symbol, hierarchy);
 	}
-	if (!ctx.audited.has(model.symbol)) {
-		await ctx.deps.audit.promotionLoaded({
-			...model,
-			sha256: hierarchy.manifest.weights.sha256,
-		});
-		ctx.audited.add(model.symbol);
-	}
+	await auditOnce(ctx, model, hierarchy.manifest.weights.sha256);
 	await decideHierarchy(ctx, model, hierarchy, highWater);
 	return hierarchySymbols(hierarchy);
 }
@@ -575,13 +584,7 @@ export function createDecisionTick(deps: Deps) {
 				if (!current) {
 					return;
 				}
-				if (!ctx.audited.has(model.symbol)) {
-					await deps.audit.promotionLoaded({
-						...model,
-						sha256: current.manifest.weights.sha256,
-					});
-					ctx.audited.add(model.symbol);
-				}
+				await auditOnce(ctx, model, current.manifest.weights.sha256);
 				await decide(ctx, model, current);
 			});
 		}
