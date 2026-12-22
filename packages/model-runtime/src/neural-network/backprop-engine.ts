@@ -38,18 +38,7 @@ function validateLengths(output: Float32Array, target: Float32Array): void {
 	}
 }
 
-/** Mean squared error: the only loss training uses. */
-export function mseLoss(output: Float32Array, target: Float32Array): number {
-	validateLengths(output, target);
-	let sum = 0;
-	for (let i = 0; i < output.length; i++) {
-		const err = target[i] - output[i];
-		sum += err * err;
-	}
-	return sum / output.length;
-}
-
-/** Gradient of {@link mseLoss}: 2 (o - t) / n. */
+/** Gradient of the mean squared error, the only loss training uses: 2 (o - t) / n. */
 export function mseGradient(
 	output: Float32Array,
 	target: Float32Array

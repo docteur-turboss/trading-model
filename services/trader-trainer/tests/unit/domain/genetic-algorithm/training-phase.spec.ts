@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import type { Transition } from "../../../../src/domain/genetic-algorithm/rl-backend";
-import { trainPhase } from "../../../../src/domain/genetic-algorithm/training-phase";
+import { trainSteps } from "../../../../src/domain/genetic-algorithm/training-phase";
 import {
 	genomeWithRl,
 	marketStep,
@@ -46,11 +46,11 @@ const next = (transition: Transition) => transition.nextState[0];
 function trainOn(genes: Parameters<typeof genomeWith>[0]) {
 	const recorded = recordingBackend([1, 2, 3, 4, 5]);
 	const genome = genomeWith(genes);
-	trainPhase({ backend: recorded.backend, trainData: DATA, genome });
+	[...trainSteps({ backend: recorded.backend, trainData: DATA, genome })];
 	return { ...recorded, genome };
 }
 
-describe("trainPhase", () => {
+describe("trainSteps", () => {
 	it("stores each decision with its action and reward, the window end as a truncation", () => {
 		const { stored } = trainOn({});
 
@@ -91,7 +91,7 @@ describe("trainPhase", () => {
 		const seen = new Set<number>();
 		for (let episode = 0; episode < 20; episode++) {
 			const { backend, stored } = recordingBackend([]);
-			trainPhase({ backend, trainData: long, genome, rng });
+			[...trainSteps({ backend, trainData: long, genome, rng })];
 			for (const t of stored) {
 				seen.add(bar(t));
 			}

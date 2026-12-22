@@ -147,10 +147,3 @@ export function* trainSteps(ctx: TrainPhaseContext): Generator<void, void> {
 
 	writer.close(genome.rl.rewardShaping.sparse ? shaper.episodeBonus() : null);
 }
-
-/** {@link trainSteps} run in one go. */
-export function trainPhase(ctx: TrainPhaseContext): void {
-	for (const _ of trainSteps(ctx)) {
-		// Nothing to do between two decisions.
-	}
-}
