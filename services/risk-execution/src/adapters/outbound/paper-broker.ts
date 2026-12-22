@@ -20,8 +20,7 @@ interface Ledger {
 /**
  * Simulated broker (ADR-0064 §6): an internal paper ledger, no exchange, no key.
  * Fills at the reference price moved against the order by `slippageBps`, with
- * `feeBps` of fee; a limit that is not
- * marketable is cancelled at once (no matching engine would ever fill it).
+ * `feeBps` of fee; a limit that is not marketable is cancelled at once (no matching engine would ever fill it).
  * Final orders leave the ledger SEEN_HORIZON_MS after their last status change.
  * shortcut: fills are all-or-nothing, partial fills come with a real adapter.
  */
