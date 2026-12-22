@@ -39,6 +39,13 @@ Secrets of the GitHub **environment** `staging`, never repository secrets:
 |--------|---------|
 | `KUBECONFIG_STAGING` | base64 kubeconfig, admin of the cluster (`bash deploy/staging-local/bootstrap.sh kubeconfig`): the deploy also applies CRDs, ClusterRoles and the node agents |
 | `SOPS_AGE_KEY` | age private key of the environment's secrets file ([secrets.md](secrets.md)) |
+| `ALERTMANAGER_SLACK_WEBHOOK_URL` | Slack webhook of the Alertmanager receiver ([ALERTING.md](../operations/ALERTING.md)) |
+| `ALERTMANAGER_DEADMAN_URL` | Dead man's switch URL that receives `Watchdog` |
+| `ALERTMANAGER_PUSHOVER_USER_KEY` | Pushover user key (paging receiver) |
+| `ALERTMANAGER_PUSHOVER_TOKEN` | Pushover application token (paging receiver) |
+| `GATEWAY_CANARY_KEY` | API key of the api-gateway canary (stored as Secret `gateway-canary-key`); the deploy fails without it |
+
+The deploy fails before any change when an `ALERTMANAGER_*` secret is empty.
 
 ### Protect the environments
 
@@ -63,7 +70,7 @@ Environments that hold secrets are limited by hand (issue #847), then checked by
   scheduled run until someone approves it (ADR-0034). `backup-key-check.yml`
   checks it before the only job that reads the escrow key.
 
-Grafana is reachable only from `GRAFANA_ALLOWED_CIDRS` ([ENV.md](ENV.md)); behind a CDN or proxy, list the proxy address. Unset, the overlay's allow-list applies and none opens it to the Internet (base: private and loopback ranges; `staging`: a placeholder that lets nobody in).
+Grafana is reachable only from `GRAFANA_ALLOWED_CIDRS` ([ENV.md](ENV.md)); behind a CDN or proxy, list the proxy address. Unset, the overlay's allow-list applies and none opens it to the Internet (base: private and loopback ranges; `staging`: a placeholder that lets nobody in; overlay `staging-local`: `172.18.0.0/16`, the kind network).
 
 ### Prerequisites (off-site backup bucket)
 

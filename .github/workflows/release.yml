@@ -208,7 +208,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # Same loop as deploy.yml "Resolve and verify image digests".
-      - name: Resolve image digests
+      - name: Resolve and verify image digests
         env:
           REGISTRY: ${{ needs.version.outputs.registry }}
           TAG: ${{ needs.version.outputs.tag }}
