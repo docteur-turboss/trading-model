@@ -13,7 +13,11 @@ import { RISK_API } from "../../services/risk-execution/src/adapters/inbound/api
 import { createHandlers } from "../../services/risk-execution/src/adapters/inbound/handlers";
 import { PaperBroker } from "../../services/risk-execution/src/adapters/outbound/paper-broker";
 import { RiskExecution } from "../../services/risk-execution/src/application/risk-execution";
-import { DEFAULT_FEE_BPS, DEFAULT_SLIPPAGE_BPS, RiskLimits } from "../../services/risk-execution/src/domain/limits";
+import {
+	DEFAULT_FEE_BPS,
+	DEFAULT_SLIPPAGE_BPS,
+	RiskLimits,
+} from "../../services/risk-execution/src/domain/limits";
 import { newState } from "../../services/risk-execution/src/domain/state";
 
 /**
@@ -142,7 +146,12 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 		store.value = newState(LIMITS.allocatedCapital, NOW) as never;
 		const risk = new RiskExecution({
 			limits: LIMITS,
-			broker: new PaperBroker(new Memory<never>(), 100_000, DEFAULT_FEE_BPS, DEFAULT_SLIPPAGE_BPS),
+			broker: new PaperBroker(
+				new Memory<never>(),
+				100_000,
+				DEFAULT_FEE_BPS,
+				DEFAULT_SLIPPAGE_BPS
+			),
 			store,
 			admission: { admission: async () => ({ admissible: true }) },
 			prices: {
