@@ -90,7 +90,7 @@ export function rankCorrelation(
 	return varLeft * varRight > 0 ? cov / Math.sqrt(varLeft * varRight) : 0;
 }
 
-const average = (values: number[]) =>
+export const average = (values: readonly number[]) =>
 	values.reduce((sum, value) => sum + value, 0) / values.length;
 
 /** Realised over the `horizon` bars after each step: volatility (RMS of 1-bar returns) and mean volume ratio. */

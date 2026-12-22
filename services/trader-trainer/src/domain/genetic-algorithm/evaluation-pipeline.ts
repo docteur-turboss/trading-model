@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import { barsPerYear } from "@trading-model/model-runtime/replay-metrics";
 import type { EvaluationPnl } from "./evaluation-phase";
@@ -204,7 +205,7 @@ export async function sequentialEval<TItem, TResult>(
 		}
 		results.push(await fn(item));
 		// Macrotask yield: the worker reads its `stop` message (ADR-0044) between genomes.
-		await new Promise<void>((resolve) => setImmediate(resolve));
+		await setImmediate();
 	}
 	return results;
 }
