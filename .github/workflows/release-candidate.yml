@@ -6,7 +6,7 @@
 #  release.yml, at the vX.Y.Z tag, takes the recorded digests of the newest run
 #  of the same tree, retags, signs and verifies them (ADR-0038).
 #  A failing scan means no tag has been burnt.
-#  Full-history gitleaks runs in ci.yml on the same pull request.
+#  gitleaks runs in ci.yml on the same pull request (commits of the PR only).
 # =============================================================================
 
 name: Release candidate
