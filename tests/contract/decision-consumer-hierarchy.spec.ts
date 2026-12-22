@@ -20,7 +20,7 @@ import { RISK_API } from "../../services/risk-execution/src/adapters/inbound/api
 import { createHandlers } from "../../services/risk-execution/src/adapters/inbound/handlers";
 import { PaperBroker } from "../../services/risk-execution/src/adapters/outbound/paper-broker";
 import { RiskExecution } from "../../services/risk-execution/src/application/risk-execution";
-import { RiskLimits } from "../../services/risk-execution/src/domain/limits";
+import { DEFAULT_FEE_BPS, DEFAULT_SLIPPAGE_BPS, RiskLimits } from "../../services/risk-execution/src/domain/limits";
 import { newState } from "../../services/risk-execution/src/domain/state";
 import { ModelArtifactService } from "../../services/trader-trainer/src/application/model-artifact-service";
 import { createDefaultGenome } from "../../services/trader-trainer/src/domain/genetic-algorithm/factory";
@@ -201,7 +201,7 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 		store.value = newState(CAPITAL, NOW) as never;
 		const risk = new RiskExecution({
 			limits: LIMITS,
-			broker: new PaperBroker(new Memory<never>(), CAPITAL),
+			broker: new PaperBroker(new Memory<never>(), CAPITAL, DEFAULT_FEE_BPS, DEFAULT_SLIPPAGE_BPS),
 			store,
 			admission: { admission: async () => ({ admissible: true }) },
 			prices: { latest: async () => ({ BTCUSDT: { price: 60_000, at: NOW } }) },

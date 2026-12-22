@@ -13,6 +13,7 @@ import { RISK_API } from "../../src/adapters/inbound/api-routes";
 import { createHandlers } from "../../src/adapters/inbound/handlers";
 import { JsonFile } from "../../src/adapters/outbound/json-file";
 import { PaperBroker } from "../../src/adapters/outbound/paper-broker";
+import { DEFAULT_FEE_BPS, DEFAULT_SLIPPAGE_BPS } from "../../src/domain/limits";
 import type { BrokerPort } from "../../src/domain/ports";
 import type { RiskState } from "../../src/domain/state";
 import { RestingBroker } from "../resting-broker";
@@ -49,7 +50,7 @@ const intent = (
 
 function boot(broker?: BrokerPort) {
 	const ledger = new RestingBroker(
-		new PaperBroker(new JsonFile(join(dir, "ledger.json")), CAPITAL)
+		new PaperBroker(new JsonFile(join(dir, "ledger.json")), CAPITAL, DEFAULT_FEE_BPS, DEFAULT_SLIPPAGE_BPS)
 	);
 	const { svc } = build({
 		broker: broker ?? ledger,
