@@ -25,6 +25,10 @@ jest.mock("../../src/adapters/outbound/scraper-prices", () => ({
 jest.mock("../../src/application/risk-execution", () => ({
 	RiskExecution: jest.fn(() => ({ start: jest.fn() })),
 }));
+jest.mock("../../src/adapters/outbound/json-file", () => ({
+	...(jest.requireActual("../../src/adapters/outbound/json-file") as object),
+	acquireStateLock: jest.fn(),
+}));
 jest.mock("../../src/application/risk-loop", () => ({
 	startRiskLoop: jest.fn(),
 }));
