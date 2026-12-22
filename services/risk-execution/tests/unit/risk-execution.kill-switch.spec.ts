@@ -187,6 +187,23 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(ctx.svc.status().positions.ETHUSDT).toBeCloseTo(0);
 	});
 
+	it("defers the drawdown exit while the mark is stale, then sells at the next fresh one (issue #4711)", async () => {
+		const ctx = await started();
+		await ctx.submit();
+		await ctx.svc.engage(GLOBAL, "drawdown", "system");
+		world.feedDown = true;
+		world.clock += LIMITS.haltAgeMs + 1;
+		await ctx.svc.tick();
+		const exits = () =>
+			Object.keys(ctx.state().orders).filter((id) => id.startsWith("exit-"));
+		expect(exits()).toEqual([]);
+		expect(ctx.events).toContain("exit.deferred:");
+		world.feedDown = false;
+		await ctx.svc.tick();
+		expect(exits()).toHaveLength(1);
+		expect(ctx.svc.status().positions.BTCUSDT).toBeCloseTo(0);
+	});
+
 	it("an operator reduction covers a short under the kill switch, never past it", async () => {
 		const ctx = await started({
 			limits: RiskLimits.parse({

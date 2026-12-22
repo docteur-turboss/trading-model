@@ -97,7 +97,7 @@ The stale data, reconciliation and reject triggers cover the cases where the los
 
 **Decision (project owner, 2026-12-09, issue #3780, [ADR-0095](../adr/0095-portfolio-loss-limit-five-percent.md)): the owner accepts at most 5 % of loss of the total capital per year.** First step, applied: drawdown stop 3 %, cumulative loss floor 5 %, daily loss 1 % (defaults of the service). Second step, implemented in #3799: automatic reduction after a `drawdown` or `cumulative_loss` stop, hard ceilings at these values, re-arming refused while the losses of the last 365 days reach 5 %. The exit loss per stop is to be measured by the paper drill (abandon criterion of the ADR: above 0.5 % of capital on 2027-02-28).
 
-**Operator present (issue #2801).** The exit uses the last mark, without a freshness check. The reduction of §4.1 bounds the loss of the positions to the market move until the operator acts, plus at most the price band (1 %, ceiling 5 %) and fees on the value sold. With the 10 % cap and the 5 % order notional, a symbol at the cap closes in two orders, within the order rate. The unattended worst case above is unchanged.
+**Operator present (issue #2801).** The exit uses the last mark; a symbol whose mark is stale (stale data threshold above) is not sold, logged `exit.deferred`, and retried at each tick until a fresh mark (issue #4711). The reduction of §4.1 bounds the loss of the positions to the market move until the operator acts, plus at most the price band (1 %, ceiling 5 %) and fees on the value sold. With the 10 % cap and the 5 % order notional, a symbol at the cap closes in two orders, within the order rate. The unattended worst case above is unchanged.
 
 ## 7. Drill
 
