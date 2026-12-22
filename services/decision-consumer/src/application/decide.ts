@@ -227,7 +227,9 @@ async function sendSlices(
 		// A duplicate id means risk-execution already took the intent (an answer lost to our timeout):
 		// success, unless it says that first order was rejected.
 		let result = sent;
-		if (sent.reason === "duplicate_client_order_id") {
+		// A duplicate the position already counts (restart mid-bar) must not shrink the gap: next rank.
+		const duplicate = sent.reason === "duplicate_client_order_id";
+		if (duplicate) {
 			const { original } = sent;
 			result =
 				original && REJECTIONS.has(original.status)
@@ -247,7 +249,9 @@ async function sendSlices(
 			reason = result.reason ?? result.status;
 			break;
 		}
-		remaining = floor8(remaining - part);
+		if (!duplicate) {
+			remaining = floor8(remaining - part);
+		}
 		ctx.slicesSent.set(symbol, { bar, count: rank });
 	}
 	return { remaining, reason };

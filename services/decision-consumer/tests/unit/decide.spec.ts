@@ -415,9 +415,25 @@ describe("decision tick", () => {
 			original,
 		});
 		await tick();
-		expect(await counts(DECISION_INTENTS_TOTAL)).toEqual([
-			expect.objectContaining({ labels, value: 1 }),
-		]);
+		expect(await counts(DECISION_INTENTS_TOTAL)).toEqual(
+			expect.arrayContaining([expect.objectContaining({ labels, value: 1 })])
+		);
+	});
+
+	it("keeps the gap after duplicate slices (restart mid-bar) and sends it at a free rank", async () => {
+		target(BAR, 1.5);
+		const { tick, risk } = build({ held: 0, notionalPct: 0.05 });
+		const dup = {
+			status: "rejected",
+			reason: "duplicate_client_order_id",
+			clientOrderId: "o1",
+			original: { status: "filled" },
+		};
+		risk.send.mockResolvedValueOnce(dup).mockResolvedValueOnce(dup);
+		await tick();
+		const ids = risk.send.mock.calls.map((c: any[]) => c[0].decisionId);
+		expect(ids.length).toBeGreaterThan(2);
+		expect(new Set(ids).size).toBe(ids.length);
 	});
 
 	it("counts a rejection by its reason and sends the full gap again on the next bar", async () => {
