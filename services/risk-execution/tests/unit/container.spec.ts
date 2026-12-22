@@ -38,13 +38,13 @@ describe("createRiskExecutionApp", () => {
 		await expect(createRiskExecutionApp()).rejects.toThrow(/ADR-0064 §9/);
 	});
 
-	it("checks the SVID and the reconciliation in readiness", async () => {
+	it("checks only the SVID in readiness: the kill switch stays reachable when not reconciled", async () => {
 		Object.assign(ENV, { EXECUTION_MODE: "paper", BROKER_API_KEY: undefined });
 		await createRiskExecutionApp();
 		expect(
 			MOCK_CREATE_SERVER.mock.calls[0][0].readiness.map(
 				(check: { name: string }) => check.name
 			)
-		).toEqual(["svid", "reconciliation"]);
+		).toEqual(["svid"]);
 	});
 });

@@ -11,6 +11,7 @@ import type { GenomeId } from "@trading-model/primitives/primitives";
 import { AgentExperienceHandler } from "../neural-network/agent-experience-handler";
 import {
 	type AnalystGenome,
+	average,
 	evolve,
 	network,
 	networkConfig,
@@ -131,8 +132,7 @@ export function trainManager(
 	const nn = network(genome, config);
 	const pool = new AgentExperienceHandler(config);
 	for (const bar of bars) {
-		const mean =
-			bar.returns.reduce((sum, ret) => sum + ret, 0) / bar.returns.length;
+		const mean = average(bar.returns);
 		bar.inputs.forEach((input, idx) => {
 			for (const [action, up] of [
 				bar.returns[idx] > mean,

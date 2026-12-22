@@ -1,5 +1,5 @@
 import type { PositiveInt } from "@trading-model/primitives/primitives";
-import { orderedRange } from "../utils";
+import { either as eitherOf, orderedRange } from "../utils";
 import { crossoverDecision } from "./decision";
 import { MaxBufferSize, type RLGenome } from "./types";
 
@@ -10,8 +10,7 @@ export function crossoverRL(ctx: {
 	rng: () => number;
 }): RLGenome {
 	const { left, right, rng } = ctx;
-	const either = <TGene>(geneA: TGene, geneB: TGene): TGene =>
-		rng() < 0.5 ? geneA : geneB;
+	const either = eitherOf(rng);
 	const int = (geneA: number, geneB: number) =>
 		Math.round(either(geneA, geneB)) as PositiveInt;
 	const { rewardShaping: shapeA, horizon: horizonA } = left;
