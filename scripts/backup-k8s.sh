@@ -113,7 +113,7 @@ backup_volume() {
   fi
 }
 
-# db-backup-volumes (`stage`) alone may exec into the Deployment pods; db-backup
+# db-backup-volumes (`stage`) alone may exec into the trader-trainer-0 and risk-execution-0 pods; db-backup
 # (`adopt`) takes its dumps into its own run, so one manifest still holds every
 # component (ADR-0094). Staged name: staging/<component>_<epoch>_<sha256>.age
 VOLUME_MODE="${BACKUP_VOLUME_MODE:-}"

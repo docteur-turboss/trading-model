@@ -553,7 +553,7 @@ critical_alerts() {
 # Reason of the global kill switch of risk-execution (GET /admin/status with its
 # own SVID, from its pod); empty when off or unreachable.
 risk_global_reason() {
-  svid_get deployment/risk-execution risk-execution https://localhost:3000/admin/status \
+  svid_get pod/risk-execution-0 risk-execution https://localhost:3000/admin/status \
     | jq -r '.killSwitch.global // empty' || true
 }
 

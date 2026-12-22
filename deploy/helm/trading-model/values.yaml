@@ -72,7 +72,7 @@ x-env:
     readOnly: true
 
 # Workloads (templates/services.yaml). Keys: image (edge-proxy), config, bus,
-# singleton (one pod, no spread), replicas, strategy, env,
+# singleton (one pod, no spread), stateful (StatefulSet), replicas, strategy, env,
 # envFrom, volumes, volumeMounts, resources, hpa, pdb, vpa, probe and stop timings.
 services:
   api-gateway:
@@ -312,7 +312,7 @@ services:
     # One replica: the state (kill switch, orders, paper ledger, ADR-0064) lives on a
     # ReadWriteOnce volume, so a rollout stops the old pod first.
     singleton: true
-    strategy: {type: Recreate}
+    stateful: true # StatefulSet: stable pod name risk-execution-0 (ADR-0094)
     env:
       - name: NODE_OPTIONS
         value: --max-old-space-size=128
@@ -344,7 +344,7 @@ services:
     # train or write the checkpoint volume together: on SIGTERM it ends its generation,
     # stores and publishes its model, then the new pod starts.
     singleton: true
-    strategy: {type: Recreate}
+    stateful: true # StatefulSet: stable pod name trader-trainer-0 (ADR-0094)
     revisionHistoryLimit: 3
     terminationGracePeriodSeconds: 120
     env:
