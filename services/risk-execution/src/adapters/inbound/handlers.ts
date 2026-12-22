@@ -96,7 +96,7 @@ export function createHandlers(
 		return sendResponse(result, HTTP_STATUS.OK);
 	};
 	const cancel: Handler<"cancel"> = async ({ params }, req) => {
-		const denied = forbidden(req, CONSUMER, OPERATOR);
+		const denied = forbidden(req, OPERATOR);
 		if (denied) {
 			return denied;
 		}
