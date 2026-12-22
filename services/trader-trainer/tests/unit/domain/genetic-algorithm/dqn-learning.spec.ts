@@ -12,7 +12,7 @@ import {
 	type BackendFactory,
 	makeTradingAgentBackend,
 } from "../../../../src/domain/genetic-algorithm/rl-backend";
-import { trainPhase } from "../../../../src/domain/genetic-algorithm/training-phase";
+import { trainSteps } from "../../../../src/domain/genetic-algorithm/training-phase";
 import { type Genome, genomeWithRl } from "../../../support/ga-fixtures";
 
 const BASE = createDefaultGenome("g0_0") as Genome;
@@ -42,7 +42,7 @@ const factory: BackendFactory = (genome) =>
 
 function train(genome: Genome, data: MarketStep[]): Genome {
 	const backend = factory(genome);
-	trainPhase({ backend, trainData: data, genome });
+	[...trainSteps({ backend, trainData: data, genome })];
 	return lamarckianUpdate(genome, backend);
 }
 

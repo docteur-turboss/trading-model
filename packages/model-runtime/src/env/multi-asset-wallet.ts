@@ -31,9 +31,6 @@ export class MultiAssetWallet {
 		this.reset();
 	}
 
-	get cash(): Cash {
-		return this._cash as Cash; // negative when borrowing
-	}
 	/** Fees and execution cost paid since the last reset, in quote currency. */
 	get costsPaid(): { feesPaid: number; executionCostPaid: number } {
 		return {
@@ -195,7 +192,6 @@ export interface WalletAPI {
 	sell: (amount: Volume, fillPrice?: Price) => boolean;
 	setPrice: (newPrice: Price) => void;
 	getPosition: () => Volume;
-	getCash: () => Cash;
 	getValuation: () => Cash;
 	getPrice: () => Price;
 	getPnL: () => Cash;
@@ -213,7 +209,6 @@ export const createWallet = (params: WalletConfigParams): WalletAPI => {
 		sell: (amount, fillPrice) => wallet.sell(ASSET, amount, fillPrice),
 		setPrice: (newPrice) => wallet.setPrice(ASSET, newPrice),
 		getPosition: () => wallet.position(ASSET),
-		getCash: () => wallet.cash,
 		getValuation: () => wallet.valuation(),
 		getPrice: () => wallet.price(ASSET),
 		getPnL: () =>

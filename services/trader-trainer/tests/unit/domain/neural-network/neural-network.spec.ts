@@ -1,5 +1,4 @@
 import { describe, expect, it } from "@jest/globals";
-import { mseLoss } from "@trading-model/model-runtime/neural-network/backprop-engine";
 import {
 	ActivationType,
 	InitialisationType,
@@ -11,6 +10,7 @@ import type {
 	PositiveInt,
 } from "@trading-model/primitives/primitives";
 import { NeuralNetwork } from "../../../../src/domain/neural-network/neural-network";
+import { mseLoss } from "../../../support/mse-loss";
 import { makeNnConfig } from "../../../support/nn-config";
 
 const INPUT = new Float32Array([0.5, -0.3, 0.1, 0.8]);

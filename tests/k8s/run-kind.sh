@@ -1210,16 +1210,16 @@ verify_backup() {
 	[ -z "$claims" ] || fail "restore-runner mounts $claims: the drill would not restore from the off-site copy" || return
 	local started fetch_seconds restore_seconds fetched dir
 	started=$SECONDS
-	runner "bash /scripts/fetch-offsite.sh --pitr --dest /restore"
+	runner "bash /scripts/fetch-offsite.sh --pitr --components mysql,mysql-core,checkpoints,risk --dest /restore"
 	fetch_seconds=$((SECONDS - started))
 	drill_record fetch_offsite "$fetch_seconds"
-	# The daily run: 3 dumps + 1 PITR starting point + the run manifest, plus the
+	# The daily run: 4 dumps (mysql, mysql-core, checkpoints, risk) + 1 PITR starting point + the run manifest, plus the
 	# checkpoints and risk dumps of the db-backup-incremental run and its
 	# manifest (the same staged risk dump, kill switch engaged; taken after
 	# the --until instant below, so restore-k8s.sh takes the daily run's).
 	fetched="$(runner "find /restore -type f \( -name 'financial_scraper_*.sql.gz.age' -o -name 'checkpoints_*.age' -o -name 'risk_*.age' -o -name '*.pitr.age' -o -name 'manifest_*.json.age' \) | wc -l")"
-	[ "$fetched" -eq 8 ] || {
-		log "fetch-offsite.sh fetched $fetched file(s) of the run instead of 8 (3 dumps, 1 PITR starting point, run manifest, 1 newer checkpoints/risk run)"
+	[ "$fetched" -eq 9 ] || {
+		log "fetch-offsite.sh fetched $fetched file(s) of the run instead of 9 (4 dumps, 1 PITR starting point, run manifest, 1 newer checkpoints/risk run)"
 		return 1
 	}
 	for dir in mysql/binlog; do
@@ -1237,6 +1237,27 @@ verify_backup() {
 		return 1
 	}
 	log "  run and archives fetched, an instant past the archives is refused"
+
+	# The mysql-core dump (the only one kept past 30 days, ADR-0032) into the
+	# emptied MySQL; --until is refused for it, so no instant here.
+	log "restore drill: scripts/restore-k8s.sh --components mysql-core --timestamp <run> into the emptied MySQL"
+	started=$SECONDS
+	local core_ts core_audit core_last
+	core_ts="$(runner "ls /restore/mysql-core/financial_scraper_*.sql.gz.age")"
+	core_ts="${core_ts##*financial_scraper_}"
+	core_ts="${core_ts%%.*}"
+	[ -n "$core_ts" ] || fail "fetch-offsite.sh fetched no mysql-core dump" || return
+	with_identity "$restore --components mysql-core --timestamp $core_ts" || fail "restore-k8s.sh failed on mysql-core $core_ts" || return
+	drill_record restore_mysql_core $((SECONDS - started))
+	[ "$(mysql_root "SELECT GROUP_CONCAT(id ORDER BY id) FROM restore_drill.markers")" = "1,2,3" ] || fail "mysql-core: drill markers are not 1,2,3 (the dump holds none of the later writes)" || return
+	[ "$(mysql_root "SELECT COUNT(*) FROM financial_scraper._migrations" | tr -d '\r')" -gt 0 ] || fail "mysql-core: _migrations is empty" || return
+	[ "$(mysql_count market_candles | tr -d '\r')" = "0" ] || fail "mysql-core: market_candles must exist and be empty (excluded table)" || return
+	core_audit="$(audit_chain)"
+	audit_intact "$core_audit" "the audit chain restored from mysql-core is broken" || return 1
+	core_last="$(echo "$core_audit" | json_field last)"
+	[ "$core_last" -gt 0 ] && [ "$core_last" -le "$audit_dumped" ] || fail "mysql-core: audit sequence $core_last outside 1..$audit_dumped" || return
+	log "  mysql-core restored: audit chain intact up to sequence $core_last, markers 1,2,3"
+	mysql_root "DROP DATABASE financial_scraper; DROP DATABASE restore_drill"
 
 	log "restore drill: scripts/restore-k8s.sh --until $until on the fetched run"
 	started=$SECONDS
@@ -1278,7 +1299,11 @@ verify_backup() {
 			return 1
 		}
 	done
-	log "  audit trail restored up to the instant: $(echo "$audit_restored" | json_field count) events" \
+	[ "$(mysql_root "SET SESSION group_concat_max_len = 1073741824; SELECT SHA2(GROUP_CONCAT(data_hash ORDER BY chain_sequence SEPARATOR ''), 256) FROM financial_scraper.audit_events WHERE chain_sequence <= $core_last" | tr -d '\r')" = "$(echo "$core_audit" | json_field digest)" ] || {
+		log "the audit hashes restored from mysql-core differ from the daily dump's up to sequence $core_last"
+		return 1
+	}
+	log "  audit trail restored up to the instant:$(echo "$audit_restored" | json_field count) events" \
 		"(sequence $audit_dumped at the dump, $(echo "$audit_restored" | json_field last) restored), same hashes, chain verified"
 
 	drill_record verify_data $((SECONDS - step_started))
