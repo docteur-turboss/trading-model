@@ -194,10 +194,6 @@ export class TradingAgent {
 		);
 	}
 
-	public get epsilon(): number {
-		return this._epsilon;
-	}
-
 	public resetEpisode(): void {
 		this._pnlBeforeLastTrade = null;
 		this.wallet.reset();

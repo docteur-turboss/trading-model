@@ -10,7 +10,7 @@ import {
 	mutateDecision,
 } from "../../../../src/domain/genetic-algorithm/genome-rl/decision";
 import type { RLBackend } from "../../../../src/domain/genetic-algorithm/rl-backend";
-import { trainPhase } from "../../../../src/domain/genetic-algorithm/training-phase";
+import { trainSteps } from "../../../../src/domain/genetic-algorithm/training-phase";
 import {
 	type Genome,
 	genomeWithRl,
@@ -131,11 +131,13 @@ describe("event-driven decisions", () => {
 			},
 			remember: (transition) => stored.push(transition),
 		});
-		trainPhase({
-			backend,
-			trainData: market(30, [3, 5, 20]),
-			genome: genomeOf(1, 0.5),
-		});
+		[
+			...trainSteps({
+				backend,
+				trainData: market(30, [3, 5, 20]),
+				genome: genomeOf(1, 0.5),
+			}),
+		];
 		expect(seen).toEqual([50, 2, 15]);
 		// transitions are held one behind: the one from bar 3 to bar 5 is stored
 		// when the one from 5 to 20 arrives, and the last is stored at close.

@@ -15,7 +15,7 @@ import {
 	type RLBackend,
 	type Transition,
 } from "../../../../src/domain/genetic-algorithm/rl-backend";
-import { trainPhase } from "../../../../src/domain/genetic-algorithm/training-phase";
+import { trainSteps } from "../../../../src/domain/genetic-algorithm/training-phase";
 import { makeMinimalBestGenome } from "../../../fixtures/genome.fixture";
 
 function makeFeatures(seed: number): FeatureVector {
@@ -187,7 +187,7 @@ describe("makeTradingAgentBackend", () => {
 
 		function trainedWeights(seed: number): Float32Array {
 			const backend = makeTradingAgentBackend(genome, makePRNG(seed));
-			trainPhase({ backend, trainData: MARKET, genome });
+			[...trainSteps({ backend, trainData: MARKET, genome })];
 			return backend.getWeights();
 		}
 
