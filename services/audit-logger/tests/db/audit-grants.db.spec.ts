@@ -32,8 +32,8 @@ describe("MySQL user audit-logger (compose, scripts/audit-grants.sql)", () => {
 		await root.query("CREATE USER 'audit-logger'@'%' IDENTIFIED BY 'audit-pw'");
 		await root.query("CREATE TABLE IF NOT EXISTS scraper_only (id INT)");
 		await root.query(
-			GRANTS.replace(/^--.*$/gm, "").replaceAll(
-				"financial_scraper.",
+			GRANTS.replace(/^--.*$/gm, "").replace(
+				/financial_scraper\./g,
 				`${env.DB_NAME}.`
 			)
 		);
