@@ -143,7 +143,6 @@ function markDecided(ctx: Ctx, symbol: string, bar: number) {
 	ctx.skipped.delete(symbol);
 }
 
-// Fail closed: no decision before the promotion event is on the bus.
 async function auditOnce(ctx: Ctx, model: PromotedModel, sha256: string) {
 	if (!ctx.audited.has(model.symbol)) {
 		await ctx.deps.audit.promotionLoaded({ ...model, sha256 });
