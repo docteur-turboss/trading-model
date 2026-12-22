@@ -102,7 +102,7 @@ A price older than 15 min (2 bars of its model when longer): that symbol is swit
 
 The periodic tick threw for 5 min (`risk tick failed` log line): state is no longer persisted.
 
-1. Read the `risk tick failed` error: PVC full or read-only (`df` in the pod), broker unreachable, state file unwritable. `state write timeout` (slow or stuck volume): the pod stays not ready and writes nothing until that write settles (`state.write_error` log line if it failed), then resumes; a write that never settles needs the volume fixed, then a restart.
+1. Read the `risk tick failed` error: PVC full or read-only (`df` in the pod), broker unreachable, state file unwritable. `state write timeout` (slow or stuck volume): `status` reports `ready: false` and nothing is written until that write settles (`state.write_error` log line if it failed), then resumes; a write that never settles needs the volume fixed, then a restart.
 2. Fix the cause, then check `GET /admin/status`. Copy `state.json` out of the pod before restarting (the newest backup may be older).
 
 ## RiskIntentSlow
