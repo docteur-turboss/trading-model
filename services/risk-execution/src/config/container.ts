@@ -6,7 +6,7 @@ import { buildTlsFromEnv } from "@trading-model/runtime-http/config/tls-paths";
 import { svidReadinessCheck } from "@trading-model/runtime-http/readiness";
 import { createServiceServer } from "@trading-model/runtime-http/service-server-factory";
 import { createHandlers, mountRiskRoutes } from "../adapters/inbound/handlers";
-import { JsonFile } from "../adapters/outbound/json-file";
+import { acquireStateLock, JsonFile } from "../adapters/outbound/json-file";
 import { PaperBroker } from "../adapters/outbound/paper-broker";
 import { ScraperPrices } from "../adapters/outbound/scraper-prices";
 import { TrainerAdmission } from "../adapters/outbound/trainer-admission";
@@ -51,6 +51,7 @@ export async function createRiskExecutionApp() {
 	});
 	const mode = ENV.EXECUTION_MODE;
 	const tls = buildTlsFromEnv(ENV);
+	await acquireStateLock(ENV.RISK_STATE_DIR);
 	const outbox = await createRiskOutbox(
 		new JsonFile(join(ENV.RISK_STATE_DIR, "risk-event-outbox.json")),
 		new JsonFile(join(ENV.RISK_STATE_DIR, "risk-notice-outbox.json")),

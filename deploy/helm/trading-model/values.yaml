@@ -375,9 +375,10 @@ persistentVolumeClaims:
     onlyIfExists: true
     accessModes: [ReadWriteOnce]
     resources: {requests: {storage: 1Gi}}
+  # ReadWriteOncePod: one pod may mount it (single writer, ADR-0064). An existing PVC keeps its access mode (immutable once bound): delete it before the upgrade to switch (staging).
   risk-execution-pvc:
     component: risk-execution
-    accessModes: [ReadWriteOnce]
+    accessModes: [ReadWriteOncePod]
     resources: {requests: {storage: 1Gi}}
   # Checkpoints measure ~28 KB per model; a bound PVC cannot shrink (issue #2393).
   trainer-checkpoints-pvc:
