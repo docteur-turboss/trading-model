@@ -57,7 +57,7 @@
     "glob": "^14.0.6",
     "minimatch": "^11.0.21",
     "typedoc": {
-      "minimatch": "^11.0.21"
+      "minimatch": "^10.2.5"
     }
   }
 }
