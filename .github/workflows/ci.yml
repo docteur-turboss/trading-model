@@ -116,20 +116,16 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup-bun
       - run: bun audit --audit-level=high
-      # The action only scans the commits of the event; a push scans the whole history of the pushed branch.
-      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
-        if: ${{ github.event_name == 'pull_request' }}
+      # A PR scans its own commits; a push scans the whole history of the pushed branch.
+      - name: gitleaks
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_VERSION: 8.30.1 # same as the tag scan below; the action default (8.24.3) ignores [[allowlists]]
-      - name: gitleaks full history
-        if: ${{ github.event_name != 'pull_request' }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
           v=8.30.1
           curl -fsSL -o "$RUNNER_TEMP/gitleaks.tgz" "https://github.com/gitleaks/gitleaks/releases/download/v${v}/gitleaks_${v}_linux_x64.tar.gz"
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
-          "$RUNNER_TEMP/gitleaks" git --log-opts=HEAD -c .gitleaks.toml --redact .
+          "$RUNNER_TEMP/gitleaks" git --log-opts="${BASE_REF:+origin/$BASE_REF..}HEAD" -c .gitleaks.toml --redact .
 
   typecheck:
     needs: gate
