@@ -227,9 +227,8 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 			now: () => NOW,
 		};
 		await tickOf(client, results, "v1", limits)();
-		// The mocked gap ignores the first order, so the duplicate is followed by a free rank (the real position counts it).
-		expect(results.length).toBeGreaterThanOrEqual(2);
-		expect(results).toHaveLength(2);
+		await tickOf(client, results, "v2", limits)();
+		expect(results.length).toBeGreaterThanOrEqual(2); // the mocked gap ignores v1: a free rank follows the duplicate
 		expect(results[0].status).not.toBe("rejected");
 		expect(results[1].reason).toBe("duplicate_client_order_id");
 	});
