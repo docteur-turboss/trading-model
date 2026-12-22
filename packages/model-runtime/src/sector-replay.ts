@@ -417,6 +417,7 @@ export function replaySectors(input: {
 	peak?: number;
 	/** Called after each bar with the target shares of every asset and the equity peak so far. */
 	onBar?: (bar: {
+		timestamp: number;
 		targets: readonly { symbol: string; share: number }[];
 		peak: number;
 		/** Valuation of the portfolio after the bar. */
@@ -590,7 +591,12 @@ export function replaySectors(input: {
 		curve.push(valuation - lastValuation);
 		lastValuation = valuation;
 		meter.record(valuation);
-		input.onBar?.({ targets, peak: meter.peak, equity: valuation });
+		input.onBar?.({
+			timestamp: ts,
+			targets,
+			peak: meter.peak,
+			equity: valuation,
+		});
 	}
 	const marks = timestamps.map((timestamp) => ({
 		timestamp,
