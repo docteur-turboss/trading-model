@@ -13,14 +13,16 @@ import { RISK_API } from "../../src/adapters/inbound/api-routes";
 import { createHandlers } from "../../src/adapters/inbound/handlers";
 import { JsonFile } from "../../src/adapters/outbound/json-file";
 import { PaperBroker } from "../../src/adapters/outbound/paper-broker";
+import { RiskLimits } from "../../src/domain/limits";
 import type { BrokerPort } from "../../src/domain/ports";
-import type { RiskState } from "../../src/domain/state";
+import { equity, type RiskState } from "../../src/domain/state";
 import { RestingBroker } from "../resting-broker";
 import {
 	build,
 	CAPITAL,
 	caller,
 	input,
+	LIMITS,
 	rejectingBroker,
 	viaGateway,
 	world,
@@ -202,5 +204,38 @@ describe("kill switch drill (policy §7)", () => {
 			world.clock += 13_000;
 		}
 		expect(svc.status().killSwitch.symbols.BTCUSDT).toBe("rejects");
+	});
+
+	it("8. drawdown stop sells the position by itself and the exit loss is measured", async () => {
+		await rm(join(dir, "state.json"), { force: true });
+		await rm(join(dir, "ledger.json"), { force: true });
+		world.market = { ...PRICE };
+		world.marketAt = null;
+		const store = new JsonFile<RiskState>(join(dir, "state.json"));
+		const { svc } = build({
+			limits: RiskLimits.parse({ ...LIMITS, drawdownPct: 0.005 }),
+			broker: new RestingBroker(
+				new PaperBroker(new JsonFile(join(dir, "ledger.json")), CAPITAL)
+			),
+			store,
+		});
+		await svc.start();
+		await svc.rearm({ scope: "global" }, "fresh state", "operator");
+		expect(
+			(await svc.submitIntent(intent("BTCUSDT", { quantity: 0.05 }))).status
+		).toBe("filled");
+		world.market.BTCUSDT = 48_000; // -600: past 0.5 %, under the 2 % daily and 1 % symbol limits
+		const t = performance.now();
+		await svc.tick();
+		world.clock += 1; // a second read confirms the fall
+		await svc.tick();
+		timings.drawdownToExitMs = Math.round(performance.now() - t);
+		expect(svc.status().killSwitch.global).toBe("drawdown");
+		expect(svc.status().positions.BTCUSDT).toBeCloseTo(0);
+		timings.exitLoss = Math.round(
+			CAPITAL - equity((await store.load()) as RiskState)
+		);
+		console.info(`drawdown exit loss: ${timings.exitLoss} of ${CAPITAL}`);
+		expect(timings.exitLoss).toBeGreaterThan(0);
 	});
 });
