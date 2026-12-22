@@ -206,6 +206,7 @@ describe("model artifacts (ADR-0022)", () => {
 			}),
 			latest: mockFn(),
 			list: mockFn().mockResolvedValue([]),
+			count: mockFn().mockResolvedValue(0),
 			manifest: mockFn(),
 		};
 	}
@@ -286,7 +287,7 @@ describe("model artifacts (ADR-0022)", () => {
 	it("stores no rankless model when the attempt rank cannot be read", async () => {
 		await useTrainedGenome();
 		const { trainer, models, publish } = publishing();
-		models.list.mockRejectedValueOnce(new Error("EIO"));
+		models.count.mockRejectedValueOnce(new Error("EIO"));
 
 		await trainer.train(BTC);
 		expect(models.save).not.toHaveBeenCalled();
@@ -294,7 +295,7 @@ describe("model artifacts (ADR-0022)", () => {
 
 		// Next session, store readable: the rank still comes from the last manifest.
 		models.latest.mockResolvedValue({ attempt: 57 });
-		models.list.mockResolvedValue(new Array(20).fill({}));
+		models.count.mockResolvedValue(20);
 		await trainer.train(BTC);
 		expect(models.save.mock.calls[0][0]).toMatchObject({ attempt: 58 });
 	});
@@ -309,7 +310,7 @@ describe("model artifacts (ADR-0022)", () => {
 		async (held, latest, expected) => {
 			const store = {
 				latest: async () => latest,
-				list: async () => new Array(held).fill({}),
+				count: async () => held,
 			};
 
 			expect(await nextAttempt(store as any, "BTCUSDT")).toBe(expected);
