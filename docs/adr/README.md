@@ -84,7 +84,7 @@ An ADR documents a significant architectural decision, including the context, al
 | ADR-0074 | Merge the Twelve Shared Packages into Six | Deleted (done; package map in AGENTS.md) | 2026-11 |
 | [ADR-0075](./0075-non-commercial-signal-sources-admitted-and-tagged.md) | Free Personal-Use Signal Sources Are Admitted, Tagged by Their Terms | Accepted | 2026-11 |
 | [ADR-0076](./0076-multi-asset-trainer-shared-encoders-and-agent-hierarchy.md) | Multi-Asset Trainer: Shared Encoders, a Three-Level Agent Hierarchy and a Migration Path in Flagged Steps | Accepted | 2026-11 |
-| [ADR-0077](./0077-rank-the-market-data-source-terms.md) | Rank the Market Data Source Terms Against the Licence Order, Add Bitstamp as Second Source | Proposed | 2026-11 |
+| ADR-0077 | Rank the Market Data Source Terms Against the Licence Order, Add Bitstamp as Second Source | Deleted (second source not retained; ranks in ADR-0026) | 2026-11 |
 | ADR-0078 | The Trainer's Features Come From the Candle Window Alone | Deleted (superseded by ADR-0099) | 2026-11 |
 | [ADR-0079](./0079-replay-window-in-the-model-manifest.md) | The Model Manifest Carries the Window and the Simulator to Replay It | Accepted | 2026-11 |
 | [ADR-0080](./0080-daily-prices-from-twelve-data-free-tier.md) | Daily Equity and ETF Prices from the Twelve Data Free Tier, as `market` Signals | Accepted | 2026-11 |
