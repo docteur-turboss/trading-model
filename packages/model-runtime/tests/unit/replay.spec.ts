@@ -6,6 +6,7 @@ import { decisionBars, playEpisode } from "../../src/agent/decision-events";
 import { TradingAgent } from "../../src/agent/trading-agent";
 import { FEATURE_DIM } from "../../src/feature-vector-codec";
 import { candleSteps } from "../../src/features/feature-builder";
+import * as networkSerialization from "../../src/neural-network/network-serialization";
 import {
 	decideOnLastBar,
 	MIN_DECISION_BARS,
@@ -247,6 +248,27 @@ describe("decideOnLastBar (ADR-0087)", () => {
 			);
 		const shared = base.weights;
 		expect(decide(() => shared)).toEqual(decide(() => shared.slice()));
+	});
+
+	it("builds the network once per weights array and genome", () => {
+		const base = replayInput("on-event");
+		const window = candles.slice(0, 130);
+		const built = jest.spyOn(networkSerialization, "setWeights");
+		const decide = (input: Partial<typeof base> = {}) =>
+			decideOnLastBar({ ...base, candles: window, ...input });
+		try {
+			decide();
+			decide();
+			expect(built).toHaveBeenCalledTimes(1);
+			// A new version (or reloaded weights) is a new array.
+			decide({ weights: base.weights.slice() });
+			expect(built).toHaveBeenCalledTimes(2);
+			// Same weights, other genome: the old network is not served.
+			decide({ genome: structuredClone(base.genome) });
+			expect(built).toHaveBeenCalledTimes(3);
+		} finally {
+			built.mockRestore();
+		}
 	});
 
 	it("decides on a daily series with weekends and holidays", () => {
