@@ -219,6 +219,9 @@ function normalizePart<Part>(
 	}
 }
 
+/** Open time of the newest price-jump candle already counted, per series. */
+const countedJumps = new Map<string, number>();
+
 export function buildResponse(
 	query: SymbolInterval,
 	raw: RawBinanceData,
@@ -226,6 +229,7 @@ export function buildResponse(
 ): MarketDataSnapshot {
 	const fetchedAt = Date.now();
 	const { orderBook, candles, ticker24h, tradeBars } = raw;
+	let heldFrom: MarketDataSnapshot["heldFrom"];
 	return {
 		orderBook:
 			orderBook &&
@@ -243,17 +247,25 @@ export function buildResponse(
 					),
 					referenceClose
 				);
-				if (dropped.length > 0) {
-					CANDLES_REJECTED_TOTAL.inc({ reason: "price_jump" }, dropped.length);
+				heldFrom = dropped[0]?.timestamp;
+				// A held cursor reads the same candles again: count each once.
+				const seriesKey = `${query.symbol}:${query.interval}`;
+				const fresh = dropped.filter(
+					(candle) => candle.timestamp > (countedJumps.get(seriesKey) ?? 0)
+				);
+				if (fresh.length > 0) {
+					countedJumps.set(seriesKey, fresh[fresh.length - 1].timestamp);
+					CANDLES_REJECTED_TOTAL.inc({ reason: "price_jump" }, fresh.length);
 					logger.warn("Candles with a price jump dropped", {
 						context: {
 							symbol: query.symbol,
-							openTimes: dropped.map((candle) => candle.timestamp),
+							openTimes: fresh.map((candle) => candle.timestamp),
 						},
 					});
 				}
 				return kept;
 			}),
+		heldFrom,
 		ticker24h:
 			ticker24h &&
 			normalizePart(query, "ticker24h", () => normalizeTicker24h(ticker24h)),

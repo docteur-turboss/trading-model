@@ -169,7 +169,7 @@ describe("BinanceMarketDataSource", () => {
 		it("drops and counts a lone candle jumping from the reference close", async () => {
 			CANDLES_REJECTED_TOTAL.reset();
 			MOCK_NORMALIZER_CANDLES.mockReturnValue([
-				{ symbol: BTC, close: 1000, closeTimestamp: 1 },
+				{ symbol: BTC, close: 1000, timestamp: 1, closeTimestamp: 1 },
 			] as never);
 
 			const result = await source.fetchSnapshot({
@@ -179,6 +179,21 @@ describe("BinanceMarketDataSource", () => {
 
 			expect(result.candles).toEqual([]);
 			await expectCounted(CANDLES_REJECTED_TOTAL, { reason: "price_jump" });
+		});
+
+		it("counts a dropped candle once when the cursor reads it again", async () => {
+			CANDLES_REJECTED_TOTAL.reset();
+			MOCK_NORMALIZER_CANDLES.mockReturnValue([
+				{ symbol: BTC, close: 1000, timestamp: 5, closeTimestamp: 5 },
+			] as never);
+			const jumping = { ...request, referenceClose: 100 };
+
+			const first = await source.fetchSnapshot(jumping);
+			await source.fetchSnapshot(jumping);
+
+			expect(first.heldFrom).toBe(5);
+			const [series] = (await CANDLES_REJECTED_TOTAL.get()).values;
+			expect(series.value).toBe(1);
 		});
 
 		it("should keep the other parts when one endpoint fails", async () => {
