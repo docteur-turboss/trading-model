@@ -58,7 +58,8 @@ export class SignalBarHistory {
 	): Promise<CandleData[]> {
 		const signals = await this._signals.loadWindow(
 			symbol,
-			at - Math.ceil(size * CALENDAR_DAYS_PER_BAR) * DAY_MS,
+			// A size meant for minute bars reaches before 1970, which the signals route refuses.
+			Math.max(0, at - Math.ceil(size * CALENDAR_DAYS_PER_BAR) * DAY_MS),
 			at
 		);
 		const days = new Map<string, Map<string, number>>();
