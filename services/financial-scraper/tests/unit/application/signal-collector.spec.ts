@@ -642,6 +642,28 @@ describe("quarantine of a failing source", () => {
 		expect(worker).toHaveBeenCalledTimes(2);
 	});
 
+	it.each([
+		["a timeout then a 429", new Error("timeout"), 429, "3600", 1],
+		["a 404 then a 401", new HttpStatusError("HTTP", 404), 401, undefined, 24],
+	])(
+		"stops at the second request after %s and keeps the gravest",
+		async (_label, first, status, retryAfter, hours) => {
+			const [r] = SOURCE.requests;
+			worker
+				.mockRejectedValueOnce(first)
+				.mockRejectedValueOnce(new HttpStatusError("HTTP", status, retryAfter));
+			const c = collector();
+			await c.collect({ ...SOURCE, requests: [r, r, r] });
+			expect(worker).toHaveBeenCalledTimes(2);
+			clock += hours * HOUR - 1;
+			await c.collect(ONE_REQUEST);
+			expect(worker).toHaveBeenCalledTimes(2);
+			clock += 1;
+			await c.collect(ONE_REQUEST);
+			expect(worker).toHaveBeenCalledTimes(3);
+		}
+	);
+
 	it("counts a 429 as rate_limited, not fetch_error, and still quarantines", async () => {
 		const c = collector();
 		fail(429, "60");

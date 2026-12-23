@@ -212,6 +212,15 @@ export function signalId(
 		.digest("hex");
 }
 
+/** 3: refused (401/403), 2: rate limited (429), 1: any other failure, 0: none. */
+function gravity(failure: Error | undefined): number {
+	const status = failure instanceof HttpStatusError ? failure.status : 0;
+	if (status === 401 || status === 403) {
+		return 3;
+	}
+	return status === 429 ? 2 : failure ? 1 : 0;
+}
+
 /**
  * Collects the requests of a source: fetch with the worker,
  * normalize with its adapter, check each payload against the canonical
@@ -282,7 +291,13 @@ export class SignalCollector {
 				await this._deps.sleep(spacingMs);
 			}
 			const failure = await this._collectRequest(source, request, signal);
-			fetchFailure ??= failure;
+			if (failure && gravity(failure) > gravity(fetchFailure)) {
+				fetchFailure = failure;
+			}
+			// A refusal or a limit: more requests only prolong the ban of a free source.
+			if (gravity(failure) > 1) {
+				break;
+			}
 		}
 		const adapter = this._deps.adapters.get(source.adapter);
 		if (adapter && "normalizeDocuments" in adapter) {
