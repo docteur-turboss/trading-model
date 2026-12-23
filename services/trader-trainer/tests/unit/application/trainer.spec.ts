@@ -142,6 +142,18 @@ describe("Trainer", () => {
 		expect(trainer.isTraining()).toBe(false);
 	});
 
+	it("trainGroup fails with a clear error when the best genome has no trained weights", async () => {
+		const trainer = build();
+		feed();
+
+		const result = await trainer.trainGroup([BTC]);
+
+		expect(result).toMatchObject({
+			success: false,
+			error: { message: "best genome has no trained weights" },
+		});
+	});
+
 	function summaryWith(
 		bestGenome: unknown,
 		bestFitness: number,
