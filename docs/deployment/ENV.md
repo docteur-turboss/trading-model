@@ -36,7 +36,6 @@ Schema: `BusEnvSchema` in `@trading-model/messaging-client/create-bus-client`. F
 
 | Variable                          | Type   | Default                         | Required | Description                                      | Services       |
 | --------------------------------- | ------ | ------------------------------- | -------- | ------------------------------------------------ | -------------- |
-| `APP_VERSION`                     | string | `1.0.0`                 | no       | Service version reported in telemetry (`packages/runtime-http/src/telemetry.ts`). Does not set the gateway route: the public major comes from the route registry (ADR-0072) | All* |
 | `SERVICE_NAME`                    | string | _varies_                        | **yes** (GW: no, falls back to `unknown`)  | Service identity (`build_info` label)  | FS, TT, AL, GW, ME, RX, DCN |
 | `INSTANCE_ID`                     | string | _varies_                        | **yes**  | Unique instance identifier                       | FS, TT, AL, ME, RX, DCN |
 
@@ -238,7 +237,6 @@ Passwords of the read-only users of the exporter sidecars (`docs/architecture/da
 | `MYSQL_DATABASE`      | string | `financial_scraper`     | MySQL database name                | DC       |
 | `IMAGE_REGISTRY`      | string | `ghcr.io/docteur-turboss` | Container registry prefix          | DC       |
 | `IMAGE_TAG`           | string | `latest`                | Image tag to pull                  | DC       |
-| `APP_VERSION`         | string | `IMAGE_TAG`             | Service version reported in telemetry: set from `IMAGE_TAG` | DC       |
 
 ## Deploy workflow (GitHub environment variables)
 
