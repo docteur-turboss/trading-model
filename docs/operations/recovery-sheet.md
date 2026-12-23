@@ -22,7 +22,7 @@ Detail: [runbook](../deployment/BACKUP_DR.md#disaster-recovery-without-a-second-
 | 6a | `bash scripts/fetch-offsite.sh --dest ./restore --pitr` (bucket variables: header of the script) | 15 s (local bucket) |
 | 6b | `bash scripts/verify-backup-key.sh --identity ~/backup-key.txt --dir ./restore` | not measured |
 | 6c | `BACKUP_DIR=./restore BACKUP_AGE_IDENTITY=~/backup-key.txt K8S_NAMESPACE=trading-model-staging bash scripts/restore-k8s.sh --until <time of the failure, UTC, e.g. 2026-12-13T11:37:54Z>` (refused if the archives stop earlier: pick an earlier instant) | 1 h 30 (4.6 GB of MySQL) |
-| 6d | `kubectl -n trading-model-staging scale deployment/audit-logger deployment/financial-scraper --replicas=1`, then `chain-cli.js acknowledge-loss` ([how](runbooks/runbook-audit-chain-broken.md#after-a-restore-from-an-older-backup)). **Never edit `audit_events`** | |
+| 6d | `kubectl -n trading-model-staging scale deployment/audit-logger deployment/financial-scraper --replicas=1` (original count), then `chain-cli.js acknowledge-loss` ([how](runbooks/runbook-audit-chain-broken.md#after-a-restore-from-an-older-backup)). **Never edit `audit_events`** | |
 | 7 | `BACKUP_DIR=./restore BACKUP_AGE_IDENTITY=~/backup-key.txt K8S_NAMESPACE=trading-model-staging bash scripts/verify-restore-k8s.sh`, then `bash deploy/k8s/scripts/release.sh smoke-test trading-model-staging`; all Prometheus targets `up` | 21 s + about 8 min |
 | 8 | Point DNS to the new ingress, check certificates, call `/v1` ([runbook](../deployment/BACKUP_DR.md#runbook) 8) | |
 | 9 | Check that `db-backup` and `db-backup-incremental` succeed and copy off-site; lifecycle rules only on a new bucket ([runbook](../deployment/BACKUP_DR.md#runbook) 9) | |
