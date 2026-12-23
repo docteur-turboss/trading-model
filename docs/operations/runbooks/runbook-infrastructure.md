@@ -111,7 +111,7 @@ kubectl -n $NS exec <pod> -- df -h <mount path>
   volume.
 - `redis-data-*`: grow the volume; for Redis also check the
   journal backlog ([runbook-message-bus-outage](runbook-message-bus-outage.md#3-backlog-of-a-subscriber)).
-- `prometheus-data-*`, `data-loki-*`: retention (Prometheus 30 days) or volume size.
+- `prometheus-monitoring-db-prometheus-monitoring-*` (operator name), `data-loki-*`: retention (Prometheus 30 days, 7 days on staging-local) or volume size.
 - `backup-data`: `BackupVolumeFilling` covers it ([BACKUP_DR](../../deployment/BACKUP_DR.md#monitoring)).
 
 Grow a volume when its StorageClass allows it (`allowVolumeExpansion: true`):
