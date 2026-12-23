@@ -38,10 +38,12 @@ cluster or the repository.
 | Operator | the on-call operator (Platform team) | the team password manager, entry `trading-model backup age operator` | day-to-day restores, the drills; quarterly manual check |
 | Escrow | the project owner (and one named deputy) | the owner's password manager (Bitwarden, the reference copy); a copy in the secret `BACKUP_ESCROW_AGE_IDENTITY` of the GitHub environment `backup-key-check`, which cannot be read back | the restore after the loss of the operator key; the weekly automated check |
 
-**No offline copy (accepted 2026-12-13, DR tabletop of issue #1136).** ADR-0034
-§ 5 plans an offline copy (safe, encrypted USB); none exists. The password
-manager holds the only readable copy: every restore depends on access to it
-(master password and second factor, recovery codes held by the owner).
+**The restore copy of the escrow key is the one in Bitwarden** (owner decision,
+2026-12-23, issue #4754; ADR-0034 § 5). It does not depend on the host, and no
+safe or USB copy is planned. It is the only readable copy, so a restore after
+the loss of the operator key depends on access to Bitwarden (master password
+and second factor, recovery codes held by the owner). Accepted risk: if that
+access and the operator key are lost together, no backup can be decrypted.
 
 **Weekly automated check of the escrow key** (`.github/workflows/backup-key-check.yml`,
 Monday 07:00 UTC, and on demand from the Actions tab). It runs
