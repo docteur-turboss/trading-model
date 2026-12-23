@@ -56,7 +56,10 @@ export const MARKET_GROUP_FIELDS = MARKET_GROUPS.flatMap(
 );
 
 /** The complete `minutes` bars of gap-free one-minute candles, aligned on the epoch. */
-function aggregate(candles: CandleData[], minutes: number): CandleData[] {
+export function aggregate(
+	candles: CandleData[],
+	minutes: number
+): CandleData[] {
 	const barMs = minutes * MINUTE_MS;
 	const bars: CandleData[] = [];
 	// A daily series has no intraday bar.
@@ -65,17 +68,26 @@ function aggregate(candles: CandleData[], minutes: number): CandleData[] {
 		return bars;
 	}
 	for (let end = minutes; end <= candles.length; end++) {
-		const part = candles.slice(end - minutes, end);
-		const [first] = part;
+		const start = end - minutes;
+		const first = candles[start];
 		if (first.timestamp % barMs !== 0) {
 			continue;
 		}
+		let high = first.high as number;
+		let low = first.low as number;
+		let volume = 0;
+		for (let i = start; i < end; i++) {
+			const bar = candles[i];
+			high = Math.max(high, bar.high);
+			low = Math.min(low, bar.low);
+			volume += bar.volume;
+		}
 		bars.push({
 			...first,
-			high: Math.max(...part.map((bar) => bar.high)) as CandleData["high"],
-			low: Math.min(...part.map((bar) => bar.low)) as CandleData["low"],
-			close: part[minutes - 1].close,
-			volume: Volume.of(part.reduce((sum, bar) => sum + bar.volume, 0)),
+			high: high as CandleData["high"],
+			low: low as CandleData["low"],
+			close: candles[end - 1].close,
+			volume: Volume.of(volume),
 			closeTimestamp: UnixTimestamp.of(first.timestamp + barMs - 1),
 		});
 	}
