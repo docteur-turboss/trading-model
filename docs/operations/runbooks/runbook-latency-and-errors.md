@@ -5,6 +5,7 @@ Metrics `http_request_duration_seconds` (labels `method`, `path`, `status_class`
 
 ```bash
 NS=trading-model-staging
+# PROMQ '<promql>': define it first (on-call.md#health-check-endpoints)
 ```
 
 ## Which alert tells what
@@ -25,8 +26,7 @@ A P95 of 30 s (largest bucket) means "30 s or more", usually timeouts.
 ```bash
 JOB=<job label of the alert>
 # 1. Which routes are slow (P95 per path over 5 min)
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
-  "http://localhost:9090/api/v1/query?query=histogram_quantile(0.95,sum by (path,le) (rate(http_request_duration_seconds_bucket{job=\"$JOB\"}[5m])))"
+PROMQ "histogram_quantile(0.95,sum by (path,le) (rate(http_request_duration_seconds_bucket{job=\"$JOB\"}[5m])))"
 
 # 2. Saturation: CPU throttling, memory, restarts
 kubectl -n $NS top pods -l app.kubernetes.io/component=$JOB
@@ -35,12 +35,9 @@ kubectl -n $NS get pods -l app.kubernetes.io/component=$JOB
 # 3. Dependencies: errors and timeouts in the logs
 kubectl -n $NS logs deploy/$JOB --tail=200 | grep -iE "timeout|ECONN|slow|circuit"
 
-# 4. The service itself (prefix with `time` for the latency)
-kubectl exec -n $NS deployment/$JOB -c $JOB -- \
-  wget -qO- http://localhost:3001/health/ready
 ```
 
-Compose: see [on-call.md](../on-call.md#health-check-endpoints).
+4. The service itself (`time` for the latency): `/health/ready` as in [on-call.md](../on-call.md#health-check-endpoints), Kubernetes or Compose.
 
 Common causes:
 
@@ -71,8 +68,7 @@ The alert resolves once the 5 min P95 stays under 5 s.
 
 ```bash
 # Which routes and status codes fail
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
-  "http://localhost:9090/api/v1/query?query=sum by (path,status) (rate(http_requests_total{job=\"$JOB\",status=~\"5..\"}[5m]))"
+PROMQ "sum by (path,status) (rate(http_requests_total{job=\"$JOB\",status=~\"5..\"}[5m]))"
 kubectl -n $NS logs deploy/$JOB --tail=200 | grep -iE "\"level\":\"error\"|error"
 ```
 

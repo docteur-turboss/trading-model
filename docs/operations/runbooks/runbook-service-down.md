@@ -26,12 +26,7 @@ kubectl logs -n "$NS" deployment/<service-name> --tail=50
 
 ### 1. OOMKilled (Out of Memory)
 
-**Symptoms:** Pod status `OOMKilled`, `CrashLoopBackOff`  
-**Check:** `kubectl describe pod -n "$NS" <pod> | grep -A5 "Last State"`  
-**Fix:**
-
-Raise `services.<service-name>.resources.limits.memory` in `deploy/helm/trading-model/values.yaml`
-(or `values-<env>.yaml`), then deploy. A `kubectl patch` is erased by the next Helm upgrade.
+Steps: [runbook-infrastructure#kubecontaineroomkilled](runbook-infrastructure.md#kubecontaineroomkilled). A service limit is `services.<service-name>.resources.limits.memory` in `deploy/helm/trading-model/values.yaml` (or `values-<env>.yaml`), then deploy: a `kubectl patch` is erased by the next Helm upgrade.
 
 ### 2. Other causes
 
@@ -47,9 +42,7 @@ The port 3001 health check below does not use TLS: also check that the logs show
 # 1. Pod is running
 kubectl get pods -n "$NS" -l app.kubernetes.io/component=<service-name>
 
-# 2. Health endpoint responds
-kubectl exec -n "$NS" deployment/<service-name> -c <service-name> -- \
-  wget -qO- http://localhost:3001/ping
+# 2. Health endpoint responds: see on-call.md#health-check-endpoints
 
 # 3. Dependent services are healthy
 # 4. Alertmanager alert resolves
