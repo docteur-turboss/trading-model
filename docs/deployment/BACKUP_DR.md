@@ -356,7 +356,9 @@ reaches a temporary file only for the `risk` files.
 Without `--timestamp`, one run is restored for every requested component
 ([Selection rule](#run-manifest)).
 
-Both restore scripts exit 1 if any step fails. Stop the writers first
+Both restore scripts exit 1 if any step fails. `restore-k8s.sh` suspends
+`db-backup`, `db-backup-incremental` and `db-retention` after the check pass
+and reactivates those it suspended on exit, failure included. Stop the writers first
 (`kubectl scale deployment --replicas=0` for financial-scraper and
 audit-logger) when
 restoring after data corruption: a restore running next to live writers can

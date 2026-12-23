@@ -409,6 +409,28 @@ run_components() {
   done
 }
 
+# A backup or purge firing during the restore would snapshot a half-restored
+# database (it becomes `latest`) or delete rows the binlog replay needs.
+# Suspends the CronJobs not already suspended; resume_cronjobs (EXIT trap)
+# reactivates only those.
+SUSPENDED_CRONJOBS=()
+suspend_cronjobs() {
+  local cj
+  for cj in db-backup db-backup-incremental db-retention; do
+    [ "$(kubectl get cronjob "$cj" -n "${K8S_NAMESPACE}" -o jsonpath='{.spec.suspend}' 2>/dev/null)" = true ] && continue
+    kubectl patch cronjob "$cj" -n "${K8S_NAMESPACE}" -p '{"spec":{"suspend":true}}' >/dev/null ||
+      { echo "Restore REFUSED: cannot suspend CronJob ${cj}; nothing was touched"; exit 1; }
+    SUSPENDED_CRONJOBS+=("$cj")
+  done
+}
+resume_cronjobs() {
+  local cj
+  for cj in ${SUSPENDED_CRONJOBS[@]+"${SUSPENDED_CRONJOBS[@]}"}; do
+    kubectl patch cronjob "$cj" -n "${K8S_NAMESPACE}" -p '{"spec":{"suspend":false}}' >/dev/null ||
+      warn "CronJob ${cj} still suspended: kubectl patch cronjob ${cj} -p '{\"spec\":{\"suspend\":false}}'"
+  done
+}
+
 # Check pass (backups, checksums, --until chains, archives decrypted) before
 # any write: a late refusal would leave the databases at different instants.
 if ! $DRY_RUN; then
@@ -422,6 +444,8 @@ if ! $DRY_RUN; then
   fi
   ok "Every component checked: restoring"
   CHECKED=true
+  trap resume_cronjobs EXIT
+  suspend_cronjobs
 fi
 RESTORE_STARTED=$SECONDS
 run_components
