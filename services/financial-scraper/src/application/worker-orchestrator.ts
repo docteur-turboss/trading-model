@@ -105,6 +105,7 @@ export class WorkerOrchestrator {
 
 		signal?.throwIfAborted();
 		await this._deps.persist(snapshot);
+		this._deps.source.confirm?.(symbol);
 		getLogger().debug("Data persisted");
 		// Moves past the last persisted candle; a failed cycle is fetched again.
 		const last = snapshot.candles?.at(-1);

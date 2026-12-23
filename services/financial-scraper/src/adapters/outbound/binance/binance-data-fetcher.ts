@@ -58,7 +58,8 @@ const CLOSE_MARGIN_MS = 2000;
 /**
  * Closed minutes whose trades each cycle aggregates again (idempotent
  * upsert): a missed cycle leaves no gap as long as the next one runs within
- * this window. History is never backfilled.
+ * this window. A cycle cut at the page cap resumes where it stopped
+ * (`resumeFrom`); past that, history is not backfilled.
  */
 export const TRADE_WINDOW_MINUTES = 3;
 const AGG_TRADES_LIMIT = 1000;
@@ -68,16 +69,19 @@ export const MAX_AGG_TRADE_PAGES = 10;
 /**
  * The aggregate trades of the last closed minutes. Past the page cap, the
  * window ends at the minute of the last trade read, so no stored bar misses a
- * trade.
+ * trade. `resumeFrom` (the `to` of the previous window) starts the window
+ * earlier than the fixed span when that cycle was cut, so a busy minute is
+ * read by a later cycle instead of leaving the window.
  */
 export async function fetchTradeWindow(
 	client: BinanceClient,
 	symbol: TradingSymbol,
 	now: number,
-	signal?: AbortSignal
+	signal?: AbortSignal,
+	resumeFrom = Number.POSITIVE_INFINITY
 ): Promise<RawTradeWindow> {
 	const to = Math.floor((now - CLOSE_MARGIN_MS) / MINUTE_MS) * MINUTE_MS;
-	const from = to - TRADE_WINDOW_MINUTES * MINUTE_MS;
+	const from = Math.min(to - TRADE_WINDOW_MINUTES * MINUTE_MS, resumeFrom);
 	const trades: BinanceAggTrade[] = [];
 	let page = await client.getAggTrades(
 		{ symbol, startTime: from, endTime: to - 1, limit: AGG_TRADES_LIMIT },
@@ -127,7 +131,8 @@ export function fetchTickerBatch(
 export async function fetchAllRawData(
 	client: BinanceClient,
 	opts: SnapshotRequest,
-	tickers?: TickerBatch
+	tickers?: TickerBatch,
+	tradeResumeFrom?: number
 ): Promise<RawBinanceData> {
 	const { symbol, candleLimit, candleStartTime, orderBookLimit, signal } = opts;
 	const interval = opts.interval ?? CandleInterval.Min1;
@@ -161,7 +166,8 @@ export async function fetchAllRawData(
 			}
 			return rows;
 		},
-		tradeBars: () => fetchTradeWindow(client, symbol, Date.now(), signal),
+		tradeBars: () =>
+			fetchTradeWindow(client, symbol, Date.now(), signal, tradeResumeFrom),
 	};
 
 	const keys = Object.keys(requests) as SnapshotPart[];
