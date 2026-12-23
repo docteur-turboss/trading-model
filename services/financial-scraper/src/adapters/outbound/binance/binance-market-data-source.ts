@@ -35,6 +35,9 @@ export class BinanceMarketDataSource implements MarketDataSourcePort {
 	readonly id = DataSource.Binance;
 	private _tickers?: TickerBatch;
 	private readonly _client: BinanceClient;
+	/** End of the last persisted trade window per symbol (shortcut: in memory, a restart falls back to the fixed span; the lag is bounded by 10 pages per cycle). */
+	private readonly _tradesDone = new Map<TradingSymbol, number>();
+	private readonly _tradesRead = new Map<TradingSymbol, number>();
 
 	constructor(
 		client: BinanceClient,
@@ -88,11 +91,29 @@ export class BinanceMarketDataSource implements MarketDataSourcePort {
 			: fetchTickerBatch(this._client, symbols, signal);
 	}
 
+	/** The snapshot of `symbol` is stored: the next trade window starts where its window ended. */
+	confirm(symbol: TradingSymbol): void {
+		const read = this._tradesRead.get(symbol);
+		if (read !== undefined) {
+			this._tradesDone.set(symbol, read);
+		}
+	}
+
 	async fetchSnapshot(request: SnapshotRequest): Promise<MarketDataSnapshot> {
 		if (this._quarantine.isOpen(this.id)) {
 			throw new Error(QUARANTINED);
 		}
-		const rawData = await fetchAllRawData(this._client, request, this._tickers);
+		const rawData = await fetchAllRawData(
+			this._client,
+			request,
+			this._tickers,
+			this._tradesDone.get(request.symbol)
+		);
+		if (rawData.tradeBars) {
+			this._tradesRead.set(request.symbol, rawData.tradeBars.to);
+		} else {
+			this._tradesRead.delete(request.symbol);
+		}
 		this._quarantine.clear(this.id);
 		return buildResponse(
 			{
