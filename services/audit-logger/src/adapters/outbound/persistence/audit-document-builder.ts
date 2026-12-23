@@ -32,7 +32,8 @@ const MAX_FIELD = 255;
  */
 function stored(value: string, field: string): string {
 	const text = Buffer.from(value).toString();
-	if (text.length > MAX_FIELD) {
+	// VARCHAR counts code points, not UTF-16 units.
+	if ([...text].length > MAX_FIELD) {
 		throw deadLetterError(
 			`Audit event ${field} exceeds ${MAX_FIELD} characters`
 		);
