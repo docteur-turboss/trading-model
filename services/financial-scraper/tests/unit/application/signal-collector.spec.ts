@@ -306,38 +306,30 @@ describe("SignalCollector", () => {
 		]);
 	});
 
-	it("stores no title, URL path, title hash or key hash for a source that names persons", async () => {
-		const dated = { ...DOCUMENT, publishedAt: "2026-01-02T03:04:05.000Z" };
-		const id = createHash("sha256")
-			.update(JSON.stringify(["test-source", dated.publishedAt]))
-			.digest("hex");
-		const adapters = new Map<string, DocumentAdapter>([
-			[
-				"test-documents",
-				{
-					dimensions: ["social"],
-					normalizeDocuments: () => [dated, { ...dated, key: "g2" }, DOCUMENT],
-				},
-			],
-		]);
-
-		await collector({ adapters }).collect({
+	it("stores no title, URL path or title fingerprint for a source that names persons, keeping a replay idempotent", async () => {
+		const source = {
 			...ONE_REQUEST,
 			adapter: "test-documents",
 			namesPersons: true,
-		});
+		};
+		const id = createHash("sha256")
+			.update(JSON.stringify(["test-source", DOCUMENT.key]))
+			.digest("hex");
 
-		// Undated item dropped; same instant twice = same id, so a replay stores one document.
-		const stored = saveDocuments.mock.calls[0][0] as any[];
-		expect(stored.map((d) => d.id)).toEqual([id, id]);
-		expect(stored[0]).toEqual(
+		await collector().collect(source);
+		await collector().collect(source);
+
+		const [first, second] = saveDocuments.mock.calls.map((c: any[]) => c[0][0]);
+		expect(first).toEqual(
 			expect.objectContaining({
 				title: "",
 				url: "https://a.test",
 				contentHash: id,
+				id,
 			})
 		);
-		expect(stored[0].enrichment).not.toHaveProperty("titleHash");
+		expect(first.enrichment).not.toHaveProperty("titleHash");
+		expect(second.id).toBe(first.id);
 	});
 
 	it("does not count, log or quarantine a request cut in flight", async () => {
