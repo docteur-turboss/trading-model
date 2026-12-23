@@ -46,7 +46,7 @@ PROMQ 'sum by (result) (increase(fs_scrape_cycles_total[15m]))'
        node -e "fetch('https://api.binance.com/api/v3/ping').then(r=>console.log(r.status))"
      ```
      Do **not** switch to `data-api.binance.vision` (terms forbid live
-     trading, [ADR-0077](../../adr/0077-rank-the-market-data-source-terms.md)).
+     trading, [ADR-0026](../../adr/0026-binance-public-market-data-kept.md)).
      The next fallback is another exchange, a development task: re-open
      [ADR-0026](../../adr/0026-binance-public-market-data-kept.md). Until
      then, stop the collection (empty `SYMBOLS_TO_TRACK`).

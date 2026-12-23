@@ -308,25 +308,30 @@ describe("SignalCollector", () => {
 		]);
 	});
 
-	it("stores no title and no URL path for a source that names persons", async () => {
+	it("stores no title, URL path or title fingerprint for a source that names persons, keeping a replay idempotent", async () => {
 		const source = {
 			...ONE_REQUEST,
 			adapter: "test-documents",
 			namesPersons: true,
 		};
+		const id = createHash("sha256")
+			.update(JSON.stringify(["test-source", DOCUMENT.key]))
+			.digest("hex");
 
 		await collector().collect(source);
+		await collector().collect(source);
 
-		expect(saveDocuments).toHaveBeenCalledWith([
+		const [first, second] = saveDocuments.mock.calls.map((c: any[]) => c[0][0]);
+		expect(first).toEqual(
 			expect.objectContaining({
 				title: "",
 				url: "https://a.test",
-				contentHash: DOCUMENT.contentHash,
-				id: createHash("sha256")
-					.update(JSON.stringify(["test-source", DOCUMENT.key]))
-					.digest("hex"),
-			}),
-		]);
+				contentHash: id,
+				id,
+			})
+		);
+		expect(first.enrichment).not.toHaveProperty("titleHash");
+		expect(second.id).toBe(first.id);
 	});
 
 	it("does not count, log or quarantine a request cut in flight", async () => {

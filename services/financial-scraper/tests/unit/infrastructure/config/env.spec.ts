@@ -75,7 +75,7 @@ describe("env", () => {
 		expect(consoleSpy.mock.calls.flat().join(" ")).toContain(name);
 	});
 
-	it("should refuse binance.vision in production only (ADR-0077)", () => {
+	it("should refuse binance.vision in production only (ADR-0026)", () => {
 		const vision = "https://data-api.binance.vision";
 		expect(load({ BINANCE_BASE_URL: vision }).BINANCE_BASE_URL).toBe(vision);
 		expect(() =>
