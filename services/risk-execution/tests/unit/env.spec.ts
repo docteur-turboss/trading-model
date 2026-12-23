@@ -28,7 +28,7 @@ const load = (actor?: string): string => {
 
 describe("RISK_OWNER_ACTOR", () => {
 	it("defaults to a key name the gateway accepts and refuses one it never could", () => {
-		expect(load()).toBe("op-owner");
+		expect(load()).toBe("op-01");
 		expect(load("svc-owner")).toBe("svc-owner");
 		expect(() => load("owner")).toThrow();
 	});

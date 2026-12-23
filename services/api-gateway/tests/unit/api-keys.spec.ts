@@ -4,10 +4,16 @@ import { PUBLIC_ROUTES } from "../../src/shared/public-routes";
 
 describe("parseApiKey", () => {
 	it("reads name, scopes and secret, the secret after the last colon", () => {
-		expect(parseApiKey("op-alice:read:s3cr3t")).toEqual({
-			name: "op-alice",
+		expect(parseApiKey("op-01:read:s3cr3t")).toEqual({
+			name: "op-01",
 			scopes: ["read"],
 			secret: "s3cr3t",
+		});
+	});
+
+	it("accepts a svc- service name", () => {
+		expect(parseApiKey("svc-edge-proxy:read:s3cr3t")).toMatchObject({
+			name: "svc-edge-proxy",
 		});
 	});
 
@@ -17,6 +23,8 @@ describe("parseApiKey", () => {
 		["jean dupont:read:s", "key name"],
 		["owner:risk:rearm:s", "key name"],
 		["ops:read:s", "key name"],
+		["op-jean-dupont:read:s", "key name"],
+		["op-1:read:s", "key name"],
 		[`${"a".repeat(65)}:read:s`, "key name"],
 		["op-01:admin:s", "scopes"],
 		["op-01:s", "scopes"],
