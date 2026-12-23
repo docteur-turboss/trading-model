@@ -16,10 +16,14 @@ jest.mock("../../../../../src/adapters/outbound/binance/normalizers/candles");
 jest.mock("../../../../../src/adapters/outbound/binance/normalizers/ticker");
 
 import type { BinanceClient } from "../../../../../src/adapters/outbound/binance/binance.client";
-import { BinanceMarketDataSource } from "../../../../../src/adapters/outbound/binance/binance-market-data-source";
+import {
+	BAN_BACKOFF_BASE_MS,
+	BinanceMarketDataSource,
+} from "../../../../../src/adapters/outbound/binance/binance-market-data-source";
 import { normalizeCandles } from "../../../../../src/adapters/outbound/binance/normalizers/candles";
 import { normalizeOrderBook } from "../../../../../src/adapters/outbound/binance/normalizers/order-book";
 import { normalizeTicker24h } from "../../../../../src/adapters/outbound/binance/normalizers/ticker";
+import { SourceQuarantine } from "../../../../../src/application/source-quarantine";
 import {
 	CANDLES_REJECTED_TOTAL,
 	SNAPSHOT_PARTS_FAILED_TOTAL,
@@ -58,8 +62,10 @@ const expectCounted = async (
 		expect.objectContaining({ labels, value: 1 }),
 	]);
 
+const newBan = () => new SourceQuarantine(BAN_BACKOFF_BASE_MS, 1);
+
 describe("BinanceMarketDataSource", () => {
-	const source = new BinanceMarketDataSource(binanceClient);
+	const source = new BinanceMarketDataSource(binanceClient, newBan());
 	const request = {
 		symbol: BTC,
 		interval: CandleInterval.Min1,
@@ -96,7 +102,7 @@ describe("BinanceMarketDataSource", () => {
 		binanceClient.get24hrTickerStats.mockResolvedValueOnce([
 			{ symbol: BTC },
 		] as any);
-		const cycle = new BinanceMarketDataSource(binanceClient);
+		const cycle = new BinanceMarketDataSource(binanceClient, newBan());
 		cycle.beginCycle([BTC, ETH]);
 		await cycle.fetchSnapshot({ symbol: BTC });
 		const eth = await cycle.fetchSnapshot({ symbol: ETH });
@@ -202,7 +208,7 @@ describe("BinanceMarketDataSource", () => {
 			it.each([429, 418, 451, 403])(
 				"makes no call after a %i until the backoff ends, then probes",
 				async (status) => {
-					const banned = new BinanceMarketDataSource(binanceClient);
+					const banned = new BinanceMarketDataSource(binanceClient, newBan());
 					failAll(ban(status));
 					await expect(banned.fetchSnapshot(request)).rejects.toThrow();
 					binanceClient.getOrderBook.mockClear();
@@ -223,7 +229,7 @@ describe("BinanceMarketDataSource", () => {
 			);
 
 			it("quarantines on a 418 of one endpoint while the others answer", async () => {
-				const banned = new BinanceMarketDataSource(binanceClient);
+				const banned = new BinanceMarketDataSource(binanceClient, newBan());
 				binanceClient.getOrderBook.mockRejectedValueOnce(ban(418));
 				await banned.fetchSnapshot(request);
 				binanceClient.getOrderBook.mockClear();
@@ -236,7 +242,7 @@ describe("BinanceMarketDataSource", () => {
 			});
 
 			it("sends no more request of a symbol in flight once another one is banned", async () => {
-				const eth = new BinanceMarketDataSource(binanceClient);
+				const eth = new BinanceMarketDataSource(binanceClient, newBan());
 				const firstPage = Array.from({ length: 1000 }, (_, a) => ({
 					a,
 					p: "1",

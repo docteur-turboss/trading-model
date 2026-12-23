@@ -1,7 +1,6 @@
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import type { CandleInterval } from "@trading-model/contracts/market-data.types";
 import {
-	type DataSource,
 	type TradingSymbol,
 	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
@@ -9,14 +8,12 @@ import {
 	CANDLES_PERSISTED_TOTAL,
 	SYMBOLS_FAILED_TOTAL,
 } from "../config/metrics";
-import type { MarketDataSnapshot } from "../domain/market-data-snapshot";
+import type {
+	CandleSeries,
+	LastCandle,
+	MarketDataSnapshot,
+} from "../domain/market-data-snapshot";
 import type { MarketDataSourcePort } from "../domain/ports/market-data-source.port";
-
-export interface CandleSeries {
-	source: DataSource;
-	symbol: TradingSymbol;
-	interval: CandleInterval;
-}
 
 /** One scrape of a symbol: fetch from the source, then persist (wired by config/container.ts). */
 export interface WorkerOrchestratorDeps {
@@ -24,11 +21,6 @@ export interface WorkerOrchestratorDeps {
 	persist(snapshot: MarketDataSnapshot): Promise<void>;
 	/** Newest persisted candle of the series (undefined: none). */
 	lastCandle(series: CandleSeries): Promise<LastCandle | undefined>;
-}
-
-export interface LastCandle {
-	openTime: UnixTimestamp;
-	close: number;
 }
 
 interface SymbolState {

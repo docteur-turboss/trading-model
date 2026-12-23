@@ -20,6 +20,7 @@ import { fillAssetHoles } from "../config/signal-registry";
 import { dailyAggregates, titleHash } from "../domain/aggregates";
 import { DAY_MS, MINUTE_MS, sourceMaxAgeSeconds } from "../domain/cron-period";
 import { enrich } from "../domain/enrichment";
+import type { QuarantineStore } from "../domain/ports/quarantine-store.port";
 import type { SignalDocumentStorePort } from "../domain/ports/signal-document-store.port";
 import {
 	type DocumentAdapter,
@@ -39,7 +40,7 @@ import {
 	type SourceRequest,
 	type Subject,
 } from "../domain/signals";
-import { type QuarantineStore, SourceQuarantine } from "./source-quarantine";
+import { SourceQuarantine } from "./source-quarantine";
 
 const FAILURES = [
 	"fetch_error",

@@ -7,8 +7,12 @@ import {
 	MAX_AGG_TRADE_PAGES,
 	TRADE_WINDOW_MINUTES,
 } from "../../../../../src/adapters/outbound/binance/binance-data-fetcher";
-import { BinanceMarketDataSource } from "../../../../../src/adapters/outbound/binance/binance-market-data-source";
+import {
+	BAN_BACKOFF_BASE_MS,
+	BinanceMarketDataSource,
+} from "../../../../../src/adapters/outbound/binance/binance-market-data-source";
 import { normalizeTradeBars } from "../../../../../src/adapters/outbound/binance/normalizers/trades";
+import { SourceQuarantine } from "../../../../../src/application/source-quarantine";
 
 const BTC = TradingSymbol.of("BTCUSDT");
 const MIN = 60_000;
@@ -130,18 +134,21 @@ describe("fetchTradeWindow", () => {
 				return start < 0 ? [] : all.slice(start, start + 1000);
 			}
 		);
-		const source = new BinanceMarketDataSource({
-			getAggTrades,
-			getOrderBook: jest.fn(async () => {
-				throw new Error("skip");
-			}),
-			getCandlestickData: jest.fn(async () => {
-				throw new Error("skip");
-			}),
-			get24hrTickerStats: jest.fn(async () => {
-				throw new Error("skip");
-			}),
-		} as unknown as BinanceClient);
+		const source = new BinanceMarketDataSource(
+			{
+				getAggTrades,
+				getOrderBook: jest.fn(async () => {
+					throw new Error("skip");
+				}),
+				getCandlestickData: jest.fn(async () => {
+					throw new Error("skip");
+				}),
+				get24hrTickerStats: jest.fn(async () => {
+					throw new Error("skip");
+				}),
+			} as unknown as BinanceClient,
+			new SourceQuarantine(BAN_BACKOFF_BASE_MS, 1)
+		);
 		jest.useFakeTimers({ now });
 		try {
 			const cycle = async () => {

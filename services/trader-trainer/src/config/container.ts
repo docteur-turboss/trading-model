@@ -1,12 +1,16 @@
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import { AssetId } from "@trading-model/contracts/wire/signals";
 import { inputGroupNames } from "@trading-model/model-runtime/agent/input-mask";
+import { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
+import { ScraperSignalHistory } from "@trading-model/model-runtime/signals/scraper-signal-history";
 import { SignalBarHistory } from "@trading-model/model-runtime/signals/signal-bar-history";
 import { parseCommaSeparated } from "@trading-model/primitives/comma-separated";
 import { TradingSymbol } from "@trading-model/primitives/primitives";
+import { buildTlsFromEnv } from "@trading-model/runtime-http/config/tls-paths";
 import { TrainingLoop } from "../adapters/inbound/scheduler/training-loop";
 import { FileModelArtifactStore } from "../adapters/outbound/file-model-artifact-store";
 import { ModelPublisher } from "../adapters/outbound/model-publisher";
+import { ScraperCandleHistory } from "../adapters/outbound/scraper-candle-history";
 import { runInWorker } from "../adapters/outbound/training-worker/worker-training-runner";
 import { Trainer } from "../application/trainer";
 import { DEFAULT_ASSET_COSTS, parseAssets } from "../domain/asset-costs";
@@ -57,8 +61,12 @@ const SIGNAL_WINDOW_MS = 30 * 24 * 3_600_000;
 
 export function createTraderTrainerContainer(
 	settings: typeof ENV,
-	history: CandleHistoryPort,
-	signalHistory: SignalHistoryPort
+	history: CandleHistoryPort = new ScraperCandleHistory(
+		new ScraperClient(buildTlsFromEnv(settings))
+	),
+	signalHistory: SignalHistoryPort = new ScraperSignalHistory(
+		buildTlsFromEnv(settings)
+	)
 ) {
 	const assets = parseAssets(parseCommaSeparated(settings.TRAINER_ASSETS));
 	const dailyCosts = new Map<TradingSymbol, SimulatorCosts>(
