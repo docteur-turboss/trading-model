@@ -1,5 +1,5 @@
-export const MINUTE_MS = 60_000;
-export const DAY_MS = 86_400_000;
+import { DAY_MS, MINUTE_MS } from "@trading-model/primitives/time";
+
 const WINDOW_DAYS = 400;
 const PART = /^(\*|\d+(-\d+)?)(\/[1-9]\d*)?$/;
 

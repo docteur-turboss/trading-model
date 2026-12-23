@@ -1,9 +1,9 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DAY_MS } from "@trading-model/primitives/time";
 import { runCli } from "@trading-model/runtime-http/run-cli";
 import { fillAssetHoles } from "../config/signal-registry";
-import { DAY_MS } from "../domain/cron-period";
 import { dailyRequests, type SignalRegistry } from "../domain/signals";
 import { SignalCollector, signalUserAgent } from "./signal-collector";
 
