@@ -37,6 +37,13 @@ module.exports = {
 			to: { path: "/(adapters|infrastructure)/", dependencyTypesNot: ["dynamic-import"] },
 		},
 		{
+			name: "outbound-not-to-application",
+			severity: "error",
+			// Baseline: the trainer worker runs application/training-session in its thread (issue #4783 follow-up).
+			from: { path: "/src/adapters/outbound/", pathNot: "/trader-trainer/src/adapters/outbound/training-worker/" },
+			to: { path: "/src/application/" },
+		},
+		{
 			name: "domain-pure",
 			severity: "error",
 			from: { path: layer("domain") },

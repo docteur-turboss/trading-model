@@ -4,7 +4,10 @@ import { logger } from "@trading-model/runtime-http/logger";
 import { ScrapeCronOrchestrator } from "../adapters/inbound/cron/scrape.cron";
 import { SignalCronScheduler } from "../adapters/inbound/cron/signal.cron";
 import { createBinanceClient } from "../adapters/outbound/binance/binance.client";
-import { BinanceMarketDataSource } from "../adapters/outbound/binance/binance-market-data-source";
+import {
+	BAN_BACKOFF_BASE_MS,
+	BinanceMarketDataSource,
+} from "../adapters/outbound/binance/binance-market-data-source";
 import { createMySqlQuarantineStore } from "../adapters/outbound/persistence/quarantine-store";
 import {
 	insertCandles,
@@ -29,9 +32,10 @@ import {
 } from "../application/signal-collector";
 import {
 	type Job,
-	type QuarantineStore,
+	SourceQuarantine,
 	startAfterRestore,
 } from "../application/source-quarantine";
+import type { QuarantineStore } from "../domain/ports/quarantine-store.port";
 import { DATABASE } from "./db";
 import { httpClients } from "./http";
 import { SIGNAL_REGISTRY } from "./signal-registry";
@@ -58,7 +62,7 @@ export function createScrapeScheduler(
 	});
 	const source = new BinanceMarketDataSource(
 		createBinanceClient(httpClients.binance),
-		store
+		new SourceQuarantine(BAN_BACKOFF_BASE_MS, 1, undefined, store)
 	);
 	const cron = new ScrapeCronOrchestrator({
 		schedule: settings.SCRAPE_INTERVAL,

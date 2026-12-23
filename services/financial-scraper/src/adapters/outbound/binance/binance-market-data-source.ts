@@ -3,15 +3,12 @@ import {
 	DataSource,
 	type TradingSymbol,
 } from "@trading-model/primitives/primitives";
-import {
-	type QuarantineStore,
-	SourceQuarantine,
-} from "../../../application/source-quarantine";
 import type {
 	MarketDataSnapshot,
 	SnapshotRequest,
 } from "../../../domain/market-data-snapshot";
 import type { MarketDataSourcePort } from "../../../domain/ports/market-data-source.port";
+import type { SourceBan } from "../../../domain/ports/quarantine-store.port";
 import { retryAfterMs } from "../../../domain/retry-after";
 import type { BinanceClient } from "./binance.client";
 import {
@@ -22,7 +19,7 @@ import {
 	type TickerBatch,
 } from "./binance-data-fetcher";
 
-const BAN_BACKOFF_BASE_MS = 5 * 60_000;
+export const BAN_BACKOFF_BASE_MS = 5 * 60_000;
 const QUARANTINED =
 	"Binance quarantined after a 429/418/403/451: no call until the deadline";
 
@@ -41,13 +38,7 @@ export class BinanceMarketDataSource implements MarketDataSourcePort {
 
 	constructor(
 		client: BinanceClient,
-		store?: QuarantineStore,
-		private readonly _quarantine = new SourceQuarantine(
-			BAN_BACKOFF_BASE_MS,
-			1,
-			undefined,
-			store
-		)
+		private readonly _quarantine: SourceBan
 	) {
 		this._client = {
 			getOrderBook: this._guard(client.getOrderBook),

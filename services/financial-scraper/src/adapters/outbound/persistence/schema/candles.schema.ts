@@ -8,13 +8,13 @@ import {
 } from "@trading-model/primitives/primitives";
 import type { Pool, RowDataPacket } from "mysql2";
 import type {
-	CandleSeries,
-	LastCandle,
-} from "../../../../application/worker-orchestrator";
-import type {
 	CandleData,
 	MarketDataPage,
 } from "../../../../domain/market-data.types";
+import type {
+	CandleSeries,
+	LastCandle,
+} from "../../../../domain/market-data-snapshot";
 import { defineUpsert, type PageRow, pagedSelect } from "./market-table";
 
 interface CandleRow extends PageRow {
