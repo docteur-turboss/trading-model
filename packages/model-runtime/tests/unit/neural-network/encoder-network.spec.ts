@@ -6,6 +6,7 @@ import {
 	EncoderNetwork,
 	type GroupEncoder,
 } from "../../../src/neural-network/encoder-network";
+import { FeedForwardEngine } from "../../../src/neural-network/feed-forward-engine";
 import {
 	getWeights,
 	setWeights,
@@ -83,4 +84,32 @@ describe("EncoderNetwork", () => {
 			});
 		}
 	);
+
+	it("matches the spread-based reference bit for bit", () => {
+		const encoders: GroupEncoder[] = [
+			{ inputs: [3, 1, 4], ...part([3, 4, 2], ConnectionType.FullyConnected) },
+			{ inputs: [0, 2], ...part([2, 3], ConnectionType.FullyConnected) },
+		];
+		const head = part([7, 5, 2], ConnectionType.FullyConnected);
+		const network = new EncoderNetwork(6, encoders, head);
+		const input = random(8);
+		const parts = [...encoders, head].map(
+			(p) => new FeedForwardEngine(p.config, p.layers)
+		);
+		const refEncoders = encoders.map((e, i) =>
+			parts[i].forward(Float32Array.from(e.inputs, (at) => input[at]))
+		);
+		const token = refEncoders.flatMap((c) => [...c.output]);
+		const refHead = parts[2].forward(
+			Float32Array.from([...token, ...input.subarray(6)])
+		);
+
+		const got = network.forward(input);
+
+		expect(got.head.input).toEqual(refHead.input);
+		expect(got.output).toEqual(refHead.output);
+		for (const [i, c] of got.encoders.entries()) {
+			expect(c.output).toEqual(refEncoders[i].output);
+		}
+	});
 });
