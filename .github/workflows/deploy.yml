@@ -89,7 +89,7 @@ jobs:
     # fixed 85 = checks 10 + pre-migrate backup 30 + smoke 5 + market data 10 + verify 10 + rollback 10 + margin 10;
     # per factor 60 = infra 5 + image pre-pull 5 + chart 20 (migrations, rollouts) + Redis TLS/sts 10 + API wait 5 + margin 3 + rollback 12.
     # A timeout cancels the job: "Rollback on failure" runs on cancelled(); the rollback share above keeps time for it.
-    # Expressions have no arithmetic (actionlint in ci.yml lint): budget looked up per factor 1-4, any other factor gets 330.
+    # Expressions have no arithmetic (actionlint in ci.yml lint): budget looked up per factor 1-4, any other factor gets 325.
     timeout-minutes: ${{ fromJSON('{"1":145,"2":205,"3":265,"4":325}')[vars.DEPLOY_TIMEOUT_FACTOR || '1'] || 325 }}
     env:
       # DEPLOY_TIMEOUT_FACTOR (variable of the GitHub environment): integer the
@@ -122,9 +122,7 @@ jobs:
           persist-credentials: false
           ref: ${{ steps.ref.outputs.ref }}
 
-      # Rollback helpers (schema-check, prune-network-policies) postdate every
-      # published tag: run them from the workflow's own revision, not the target.
-      # So do the Redis steps: N-1's script does not know N's Redis downgrade (issue #3870).
+      # Run from the workflow's own revision, not the target: the Redis steps (N-1's script does not know N's Redis downgrade, issue #3870).
       # The k8s-tools action (helm, sops) is read from here too: the target tag may predate it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -610,6 +608,7 @@ jobs:
       # Prometheus Operator CRDs and the cert-manager CSI driver, at the versions of this release.
       # A rollback keeps those of the release it leaves.
       - name: Install cluster prerequisites
+        id: cluster_prereqs
         if: ${{ !inputs.rollback }}
         run: bash deploy/k8s/scripts/release.sh cluster-prereqs
 
@@ -637,6 +636,7 @@ jobs:
 
       # A rollback re-applies the N-1 node agents, Promtail included: kept until the next upgrade.
       - name: Remove Promtail (replaced by Alloy)
+        id: prune_promtail
         if: ${{ !inputs.rollback }}
         run: bash deploy/k8s/scripts/release.sh prune-promtail
 
@@ -760,10 +760,12 @@ jobs:
           bash deploy/k8s/scripts/release.sh smoke-test "$NAMESPACE"
 
       # financial-scraper rolls with Recreate: collection pauses about a minute.
-      # Candles not back in time only warn.
+      # Candles not back in time only warn, unless MARKET_DATA_RECOVERY_MODE says otherwise.
       - name: Verify market data resumed
+        env:
+          MARKET_DATA_RECOVERY_TIMEOUT: '600'
+          MARKET_DATA_RECOVERY_MODE: ${{ vars.MARKET_DATA_RECOVERY_MODE || 'warn' }}
         run: |
-          export MARKET_DATA_RECOVERY_TIMEOUT=600 MARKET_DATA_RECOVERY_MODE=warn
           bash deploy/k8s/scripts/release.sh verify-market-data "$NAMESPACE"
 
       # Functional gate over an observation window: API call through edge-proxy
@@ -774,8 +776,7 @@ jobs:
           VERIFY_WINDOW_SECONDS: ${{ vars.VERIFY_WINDOW_SECONDS || '600' }}
           VERIFY_INTERVAL_SECONDS: ${{ vars.VERIFY_INTERVAL_SECONDS || '60' }}
           VERIFY_EXTERNAL_URL: ${{ vars.VERIFY_EXTERNAL_URL }}
-          # Missing market data only warns (verify-market-data above).
-          VERIFY_REQUIRE_FRESH_DATA: 'false'
+          VERIFY_REQUIRE_FRESH_DATA: ${{ vars.VERIFY_REQUIRE_FRESH_DATA || 'false' }}
         run: |
           bash deploy/k8s/scripts/release.sh verify-release "$NAMESPACE"
 
@@ -801,14 +802,18 @@ jobs:
         id: prestate
         if: ${{ (failure() || cancelled()) && steps.apply.outcome == 'skipped' }}
         env:
+          CLUSTER_PREREQS: ${{ steps.cluster_prereqs.outcome }}
           NODE_AGENTS: ${{ steps.node_agents.outcome }}
+          PRUNE_PROMTAIL: ${{ steps.prune_promtail.outcome }}
           SECRETS: ${{ steps.apply_secrets.outcome }}
         run: |
           {
             echo "### Deploy stopped before \"Apply overlay\""
             echo "Overlay and chart not applied (still on the previous release): nothing to roll back."
             echo "Already changed by earlier steps, never undone automatically:"
+            echo "- cluster prerequisites (CRDs, CSI driver): $CLUSTER_PREREQS"
             echo "- node agents (trading-model-node): $NODE_AGENTS"
+            echo "- Promtail removal: $PRUNE_PROMTAIL"
             echo "- application secrets (trading-model-secrets): $SECRETS"
           } >> "$GITHUB_STEP_SUMMARY"
 

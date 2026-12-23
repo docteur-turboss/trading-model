@@ -4,12 +4,10 @@ import type {
 	Ratio,
 	Volume,
 } from "@trading-model/primitives/primitives";
+import { DAY_MS } from "@trading-model/primitives/time";
 import { FeatureVector } from "../feature-vector";
 import { SlidingWindowSize } from "../feature-vector-codec";
 import { NormalizationStats } from "./normalization-stats";
-
-/** One day in milliseconds: the length of a daily bar (ADR-0083). */
-export const DAY_MS = 86_400_000;
 
 /** A daily bar is fresh over a weekend plus a Monday holiday: Friday's close is still current on Tuesday; also the widest gap inside a daily series. */
 export const DAILY_MAX_DATA_AGE_MS = 4 * DAY_MS;

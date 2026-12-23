@@ -37,6 +37,8 @@ run() { # $1 = status code, $2 = seconds
 	read -r requests failures <"$WORK/count"
 }
 
+echo 200 >"$STUB_STATUS_FILE"
+probe_wait_ready 2>/dev/null || true # the stub (a node process) must listen before the first counted request
 run 200 5
 [ "$requests" -ge 1 ] && [ "$failures" = 0 ] && ok "200: $requests requests, 0 failed" || ko "200: $requests requests, $failures failed"
 

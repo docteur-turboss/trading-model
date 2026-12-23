@@ -71,6 +71,8 @@ interface Loaded {
 
 /** Total deadline of one scraper read; the heavy routes' SQL `MAX_EXECUTION_TIME` is the same 10 s, so a retry never doubles a query. */
 const SCRAPER_READ_TIMEOUT_MS = 10_000;
+/** Models decided at once in a pass. */
+const DECISION_CONCURRENCY = 4;
 
 // The two rejecting statuses of `OrderStatus`: pre-trade checks, and the broker.
 const REJECTIONS = new Set(["rejected", "broker_rejected"]);
@@ -210,11 +212,19 @@ const MAX_CONSECUTIVE_DUPLICATES = 20;
 async function sendSlices(
 	ctx: Ctx,
 	model: PromotedModel,
-	symbol: string,
-	bar: number,
-	side: Intent["side"],
-	quantity: number,
-	price: number
+	{
+		symbol,
+		bar,
+		side,
+		quantity,
+		price,
+	}: {
+		symbol: string;
+		bar: number;
+		side: Intent["side"];
+		quantity: number;
+		price: number;
+	}
 ): Promise<{ remaining: number; reason: string }> {
 	// Slices of at most the per-order caps, valued at the worst price risk-execution can check (no limit price is sent).
 	const { orderNotionalPct, priceBandPct, maxQuantity } = ctx.deps.orderLimits;
@@ -326,15 +336,13 @@ async function trade(
 	DECISION_BAR_TO_SEND_SECONDS.observe(
 		(ctx.now() - bar - order.intervalMs) / 1000
 	);
-	const { remaining, reason } = await sendSlices(
-		ctx,
-		model,
+	const { remaining, reason } = await sendSlices(ctx, model, {
 		symbol,
 		bar,
 		side,
 		quantity,
-		price
-	);
+		price,
+	});
 	return {
 		shortfall: floor8(Math.abs(gap) - quantity + remaining),
 		reason: reason || "sized",
@@ -590,6 +598,8 @@ export function createDecisionTick(deps: Deps) {
 				});
 			}
 		}
+		// Models of one symbol stay in order (its sends and `decided` mark); symbols run in parallel.
+		const bySymbol = new Map<string, PromotedModel[]>();
 		for (const model of deps.promoted) {
 			if (highWater && model.symbol === ALLOCATOR_MODEL_SYMBOL) {
 				continue;
@@ -598,15 +608,32 @@ export function createDecisionTick(deps: Deps) {
 				skip(ctx, model, "covered-by-hierarchy");
 				continue;
 			}
-			await guarded(model, async () => {
-				const current = await load(ctx, model);
-				if (!current) {
-					return;
-				}
-				await auditOnce(ctx, model, current.manifest.weights.sha256);
-				await decide(ctx, model, current);
-			});
+			bySymbol.set(model.symbol, [
+				...(bySymbol.get(model.symbol) ?? []),
+				model,
+			]);
 		}
+		const queue = [...bySymbol.values()];
+		const worker = async () => {
+			for (let group = queue.shift(); group; group = queue.shift()) {
+				for (const model of group) {
+					await guarded(model, async () => {
+						const current = await load(ctx, model);
+						if (!current) {
+							return;
+						}
+						await auditOnce(ctx, model, current.manifest.weights.sha256);
+						await decide(ctx, model, current);
+					});
+				}
+			}
+		};
+		await Promise.all(
+			Array.from(
+				{ length: Math.min(DECISION_CONCURRENCY, queue.length) },
+				worker
+			)
+		);
 		end();
 	};
 }

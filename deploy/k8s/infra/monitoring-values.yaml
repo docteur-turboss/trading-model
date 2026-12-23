@@ -97,7 +97,7 @@ prometheus:
     podMetadata:
       labels: {app.kubernetes.io/component: prometheus}
     ruleSelectorNilUsesHelmValues: false
-    retention: 30d
+    retention: 35d
     retentionSize: 40GB
     enableFeatures: [exemplar-storage]
     resources:

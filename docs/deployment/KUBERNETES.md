@@ -4,7 +4,7 @@ Manifests: `deploy/k8s/` (Kustomize base, `overlays/<env>`, node agents in `over
 
 ## Prerequisites
 
-- Kubernetes cluster 1.28+ (tested with AKS, EKS, GKE, k3s)
+- Kubernetes cluster within one minor of kubectl 1.32.2, i.e. 1.31 to 1.33 (`deploy.yml`); CI runs kind on 1.32
 - Ingress controller (nginx-ingress recommended)
 - cert-manager for TLS certificate management
 - Default StorageClass for the ReadWriteOnce PVCs (MySQL, Redis,
@@ -139,7 +139,7 @@ The other external dependencies are free under the conditions below.
 ### Databases
 
 Stores and users: [databases.md](../architecture/databases.md); topology:
-[ADR-0020](../adr/0020-database-topology-as-deployed.md).
+[ADR-0085](../adr/0085-single-mysql-pod-accepted.md).
 
 - MySQL: single primary, no automatic failover. `mysql-pdb` and `risk-execution-pdb`
   use `maxUnavailable: 0` ([ADR-0092](../adr/0092-blocking-pdb-for-mysql-and-risk-execution.md)):
