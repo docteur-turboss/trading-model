@@ -25,7 +25,7 @@ const authenticate = async (
 
 describe("AUTH_MIDDLEWARE", () => {
 	beforeEach(() => {
-		ENV.AUTH_TOKENS = "op-a:read:valid-token-1,op-b:read:valid-token-2";
+		ENV.AUTH_TOKENS = "op-04:read:valid-token-1,op-03:read:valid-token-2";
 	});
 
 	it.each<[Record<string, string>]>([
@@ -49,15 +49,15 @@ describe("AUTH_MIDDLEWARE", () => {
 	});
 
 	it("sets the key name and scopes of a named key", async () => {
-		ENV.AUTH_TOKENS = "op-alice:read:alice-secret";
+		ENV.AUTH_TOKENS = "op-01:read:alice-secret";
 		const req: any = createReq();
 		const res = { setHeader: jest.fn() };
 
 		await authenticate({ "x-api-key": "alice-secret" }, req, res);
 
-		expect(req.apiKeyName).toBe("op-alice");
+		expect(req.apiKeyName).toBe("op-01");
 		expect(req.apiKeyScopes).toEqual(["read"]);
-		expect(res.setHeader).toHaveBeenCalledWith("x-actor", "op-alice");
+		expect(res.setHeader).toHaveBeenCalledWith("x-actor", "op-01");
 	});
 
 	it("ignores a bare-secret entry: its secret authenticates nobody", async () => {
@@ -69,7 +69,7 @@ describe("AUTH_MIDDLEWARE", () => {
 	});
 
 	it("gives distinct identities to tokens sharing an 8-char prefix", async () => {
-		ENV.AUTH_TOKENS = "op-a:read:abcdefgh-1,op-b:read:abcdefgh-2";
+		ENV.AUTH_TOKENS = "op-04:read:abcdefgh-1,op-03:read:abcdefgh-2";
 		const first: any = createReq();
 		const second: any = createReq();
 

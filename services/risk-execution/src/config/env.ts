@@ -32,7 +32,7 @@ const RISK_EXECUTION_ENV_SHAPE = {
 	RISK_OWNER_ACTOR: z
 		.string()
 		.regex(/^(op|svc)-[a-z0-9-]{1,32}$/)
-		.default("op-owner"),
+		.default("op-01"),
 	RISK_TICK_MS: z.coerce.number().int().positive().default(10_000),
 };
 

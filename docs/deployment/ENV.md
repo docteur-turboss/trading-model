@@ -126,7 +126,7 @@ ADR-0064. Limits are validated at startup and refuse to start above their hard c
 | `RISK_ALLOCATED_CAPITAL` | number | `10000` | no | Allocated capital of the mode (policy §2) | RX, DCN (same value, checked by `config:check`: decision-consumer sizes orders on it) |
 | `RISK_INSTRUMENTS` | JSON | `{"BTCUSDT":{"maxQuantity":0.01}}` | no | Allow-list of spot instruments with their quantity cap per order | RX, DCN (same value, checked by `config:check`: decision-consumer splits a gap under the cap) |
 | `RISK_LIMITS_JSON` | JSON | `{}` | no | Overrides of the other caps of ADR-0064 §2 (at or below their ceiling) | RX, DCN (same value, checked by `config:check`: `orderNotionalPct` and `priceBandPct` size the slices) |
-| `RISK_OWNER_ACTOR` | string | `op-owner` | no | Only this actor (a gateway key name: `op-` or `svc-` prefix) re-arms after the drawdown stop (policy §4.4) | RX |
+| `RISK_OWNER_ACTOR` | string | `op-01` | no | Only this actor (a gateway key name: `op-` or `svc-` prefix) re-arms after the drawdown stop (policy §4.4) | RX |
 | `RISK_TICK_MS` | number | `10000` | no | Period of expiry, stale-data, limit and reconciliation checks | RX |
 
 ## Decision Consumer
