@@ -1,5 +1,6 @@
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { Price, Volume } from "@trading-model/primitives/primitives";
+import { DAY_MS } from "@trading-model/primitives/time";
 import {
 	barMove,
 	type DecisionGenome,
@@ -482,7 +483,8 @@ function openBar(
 	assets.forEach((asset, idx) => {
 		wallet.setPrice(asset.symbol, steps[idx].price);
 	});
-	wallet.finance((FINANCING_RATE_PER_YEAR * elapsedMs) / (365 * 86_400_000));
+	// 365-day year: financing rate.
+	wallet.finance((FINANCING_RATE_PER_YEAR * elapsedMs) / (365 * DAY_MS));
 	return wallet.marginCall();
 }
 
@@ -646,6 +648,10 @@ export function replaySectors(input: {
 		const decided = sectorDecisions(outputs, sectors, managers, widths, starts);
 		if (lastPrices) {
 			history.push(barReturns(steps, lastPrices, sectors, starts));
+			// Only the last VAR_WINDOW rows are read (riskInput).
+			if (history.length > VAR_WINDOW) {
+				history.shift();
+			}
 		}
 		lastPrices = steps.map((step) => step.price);
 		const sectorShares = sectorSharesOf(

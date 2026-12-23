@@ -74,9 +74,9 @@ pod): this stops ingestion and trading, so re-arm the kill switch afterwards
 
 ### MySQL volume lost or corrupted: restore
 
-1. Note the replica counts (`kubectl get deployment -n "$NS"`), then stop the
+1. Note the replica counts (`kubectl get deployment,statefulset -n "$NS"`), then stop the
    MySQL writers, and trader-trainer while market data is suspect:
-   `kubectl scale deployment -n "$NS" financial-scraper audit-logger trader-trainer --replicas=0`.
+   `kubectl scale deployment -n "$NS" financial-scraper audit-logger --replicas=0` and `kubectl scale statefulset -n "$NS" trader-trainer --replicas=0`.
 2. If the volume is gone, let `mysql-0` start on a new empty PVC (delete the
    broken PVC `mysql-data-mysql-0` and the pod) and wait for it to be ready.
 3. Restore the whole instance (never one table; audit trail included) with

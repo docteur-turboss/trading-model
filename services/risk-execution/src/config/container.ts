@@ -52,18 +52,26 @@ export async function createRiskExecutionApp() {
 	const mode = ENV.EXECUTION_MODE;
 	const tls = buildTlsFromEnv(ENV);
 	await acquireStateLock(ENV.RISK_STATE_DIR);
+	let risk: RiskExecution | undefined;
+	let lostBeforeRisk = false;
+	const onDropped = () => {
+		if (!risk) {
+			// The startup replay inside `createRiskOutbox` can drop before `risk` exists.
+			lostBeforeRisk = true;
+			return;
+		}
+		void risk.auditLost().catch((error) =>
+			getLogger().error("kill switch on dropped audit event failed", {
+				error: normalizeError(error),
+			})
+		);
+	};
 	const outbox = await createRiskOutbox(
 		new JsonFile(join(ENV.RISK_STATE_DIR, "risk-event-outbox.json")),
 		new JsonFile(join(ENV.RISK_STATE_DIR, "risk-notice-outbox.json")),
-		// Only `emit` below fills the outbox, so `risk` exists when this runs.
-		() =>
-			void risk.auditLost().catch((error) =>
-				getLogger().error("kill switch on dropped audit event failed", {
-					error: normalizeError(error),
-				})
-			)
+		onDropped
 	);
-	const risk = new RiskExecution({
+	risk = new RiskExecution({
 		limits,
 		mode,
 		ownerActor: ENV.RISK_OWNER_ACTOR,
@@ -83,6 +91,9 @@ export async function createRiskExecutionApp() {
 		},
 	});
 	await risk.start();
+	if (lostBeforeRisk) {
+		onDropped();
+	}
 
 	const stop = startRiskLoop({
 		risk,

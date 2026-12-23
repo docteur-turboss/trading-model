@@ -1,3 +1,4 @@
+import { DAY_MS } from "@trading-model/primitives/time";
 import { EpisodeScores } from "./episode-scores";
 
 /** The two fields of a bar the replay metrics read. */
@@ -6,8 +7,8 @@ interface TimedPriceStep {
 	timestamp?: number;
 }
 
-const MS_PER_DAY = 24 * 3_600_000;
-const MS_PER_YEAR = 365.25 * 24 * 3_600_000;
+// 365.25-day year: annualisation.
+const MS_PER_YEAR = 365.25 * DAY_MS;
 
 /**
  * Bars per year of the evaluated market data, from the median spacing of the
@@ -31,7 +32,7 @@ export function barsPerYear(
 	const median = gaps[Math.floor(gaps.length / 2)];
 	// Daily bars skip weekends and holidays: the mean gap counts the bars a year really has.
 	const gap =
-		median >= MS_PER_DAY
+		median >= DAY_MS
 			? gaps.reduce((sum, value) => sum + value, 0) / gaps.length
 			: median;
 	return MS_PER_YEAR / gap;

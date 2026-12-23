@@ -19,7 +19,7 @@ RESTORE_TIMESTAMP="${RESTORE_TIMESTAMP:-latest}"
 DRY_RUN=false
 COMPONENTS="mysql,checkpoints,risk"
 K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model-staging}"
-# Helper pod writing the risk volume; default: resolve_helper_image (issue #323).
+# Helper pod writing the risk and checkpoints volumes; default: resolve_helper_image (issue #323).
 RESTORE_HELPER_IMAGE="${RESTORE_HELPER_IMAGE:-}"
 RESTORE_FAILURES=0
 ALLOW_MIXED_RUNS="${ALLOW_MIXED_RUNS:-false}"
@@ -230,36 +230,22 @@ restore_checkpoints() {
   # Trained agents do not depend on the other stores: the hourly runs count.
   local RESTORE_TIMESTAMP="$REQUESTED_TIMESTAMP"
   resolve_and_verify checkpoints || return 0
-  local file="$RESOLVED_FILE"
-
-  local pod
-  pod=$(component_pods trader-trainer | awk '{print $1}')
-  if [ -z "$pod" ]; then
-    fail "No trader-trainer pod found, restore ${file} manually"
-    return
-  fi
-
-  if $DRY_RUN; then
-    warn "[DRY-RUN] Would restore checkpoints into ${pod} from ${file}"
-    return
-  fi
-
-  if open_backup "$file" | kubectl_exec -i "${pod}" -c trader-trainer -- \
-    sh -c 'mkdir -p /data/checkpoints && tar xzf - -C /data/checkpoints/'; then
-    ok "Checkpoints restore complete (${pod})"
-  else
-    fail "Checkpoints restore failed (${pod})"
-  fi
+  # The volume is emptied first: a newer (corrupted) version must not survive the restore.
+  restore_into_volume trader-trainer trainer-checkpoints "$RESOLVED_FILE" 'rm -rf /data/restore.tmp; mkdir /data/restore.tmp
+    tar -xzf - -C /data/restore.tmp
+    find /data -mindepth 1 -maxdepth 1 ! -name restore.tmp -exec rm -rf {} +
+    cp -a /data/restore.tmp/. /data/; rm -rf /data/restore.tmp' || return 0
+  ok "Checkpoints restore complete"
 }
 
 # restore_into_volume <component> <volume> <file> <script>
-# Writes backup <file> into volume <volume> of deployment <component>: stops
+# Writes backup <file> into volume <volume> of statefulset <component>: stops
 # it, runs <script> (stdin: the plaintext backup) in a helper pod mounting the
-# volume at /data as the deployment's user, then starts it again. Returns 0
+# volume at /data as the StatefulSet's user, then starts it again. Returns 0
 # once written, 1 after `fail`, 2 in dry-run.
 restore_into_volume() {
   local component="$1" volume="$2" file="$3" script="$4"
-  local deploy="deployment/${component}" pod="${component}-restore"
+  local deploy="statefulset/${component}" pod="${component}-restore"
   local claim uid gid
   claim=$(kube get "$deploy" \
     -o jsonpath="{.spec.template.spec.volumes[?(@.name==\"${volume}\")].persistentVolumeClaim.claimName}" 2>/dev/null || true)
@@ -386,7 +372,7 @@ if ! select_common_run ${COMMON[@]+"${COMMON[@]}"}; then
   exit 1
 fi
 
-if [[ ",${COMPONENTS}," == *,risk,* ]]; then resolve_helper_image; fi
+if [[ ",${COMPONENTS}," == *,risk,* || ",${COMPONENTS}," == *,checkpoints,* ]]; then resolve_helper_image; fi
 
 banner "Trading Model — Database Restore (K8s)" "Backup Dir: ${BACKUP_DIR}" \
   "Timestamp: ${RESTORE_TIMESTAMP}" ${RESTORE_UNTIL:+"Until: ${UNTIL_SQL} UTC (point-in-time, excluded)"} \

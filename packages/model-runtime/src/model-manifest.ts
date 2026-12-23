@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
+import { DAY_MS, MINUTE_MS } from "@trading-model/primitives/time";
 import { z } from "zod";
 import { ACTION_SET_IDS } from "./agent/action-mapper";
-import { DAY_MS } from "./features/feature-builder";
 import {
 	ActivationType,
 	ConnectionType,
@@ -220,8 +220,6 @@ export const ModelManifest = ModelManifestSchema.pick({
 	pooling: true,
 }).extend({ features: ModelManifestSchema.shape.features.optional() });
 export type ModelManifest = z.infer<typeof ModelManifest>;
-
-export const MINUTE_MS = 60_000;
 
 /** Bar lengths the scraper serves and the replay supports. */
 export const isSupportedInterval = (intervalMs: number): boolean =>

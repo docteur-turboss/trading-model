@@ -12,7 +12,7 @@ import {
 	UnixTimestamp,
 	Volume,
 } from "@trading-model/primitives/primitives";
-import { DAY_MS } from "../features/feature-builder";
+import { DAY_MS } from "@trading-model/primitives/time";
 import type { SignalHistoryPort } from "./scraper-signal-history";
 
 /** Calendar days read per bar asked: weekends and holidays leave about 5 bars in 7 days. */
@@ -83,7 +83,9 @@ export class SignalBarHistory {
 			days.set(day, metrics);
 		}
 		const bars: CandleData[] = [];
-		for (const day of [...days.keys()].sort()) {
+		const sortedDays = [...days.keys()].sort();
+		this._purgeBefore(symbol, sortedDays[0]);
+		for (const day of sortedDays) {
 			const bar = _bar(
 				symbol,
 				MARKETS[this._assets.get(symbol) ?? "equity"],
@@ -108,6 +110,20 @@ export class SignalBarHistory {
 			bars.push(bar);
 		}
 		return bars.slice(-size);
+	}
+
+	/** Forgets the issues of `symbol` older than `firstDay`: windows only move forward. */
+	private _purgeBefore(symbol: TradingSymbol, firstDay?: string): void {
+		const prefix = `${symbol}:`;
+		for (const key of this._counted) {
+			if (
+				firstDay &&
+				key.startsWith(prefix) &&
+				key.slice(prefix.length) < firstDay
+			) {
+				this._counted.delete(key);
+			}
+		}
 	}
 
 	/** Counts an issue of a day once; false when it was already counted. */

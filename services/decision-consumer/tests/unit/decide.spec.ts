@@ -266,11 +266,11 @@ describe("decision tick", () => {
 			{ openBuy: 0.5, openSell: 0.2 },
 		],
 		[
-			"a buy under the cap net of an open sell",
+			"a buy under the cap counting an open sell as filled",
 			3,
 			0,
 			"buy",
-			1.43366336,
+			1.83366336,
 			{ openSell: 0.2 },
 		],
 		[

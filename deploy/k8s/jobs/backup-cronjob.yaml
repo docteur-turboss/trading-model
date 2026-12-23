@@ -195,8 +195,8 @@ subjects:
   - kind: ServiceAccount
     name: backup-runner
 ---
-# The pods of Deployments have no stable name: their exec right stays wide, on
-# a job of its own with no off-site credentials (ADR-0094).
+# trader-trainer and risk-execution are StatefulSets (stable pod names): the exec
+# right of this job is limited to their two pods, with no off-site credentials (ADR-0094).
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -293,6 +293,7 @@ rules:
     verbs: ["get", "list"]
   - apiGroups: [""]
     resources: ["pods/exec"]
+    resourceNames: ["trader-trainer-0", "risk-execution-0"]
     verbs: ["create"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

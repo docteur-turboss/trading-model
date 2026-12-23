@@ -67,4 +67,18 @@ describe("SignalBarHistory", () => {
 		}
 		expect(issues).toEqual(["AAPL:split_suspect", "AAPL:incomplete_day"]);
 	});
+
+	it("forgets the issues of days that left the window", async () => {
+		issues.length = 0;
+		const old = day("2026-03-16", 100, ["volume"]);
+		const signals = [...old, ...day("2026-03-18", 101)];
+		const source = history(signals);
+		await source.loadWindow(aapl, AT, 10);
+		// The window moves past the incomplete day: its mark is dropped.
+		signals.splice(0, old.length);
+		await source.loadWindow(aapl, AT, 10);
+		signals.unshift(...old);
+		await source.loadWindow(aapl, AT, 10);
+		expect(issues).toEqual(["AAPL:incomplete_day", "AAPL:incomplete_day"]);
+	});
 });

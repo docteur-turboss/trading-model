@@ -49,7 +49,7 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#which-alert-tells-what'
 
       - alert: ServiceDown
-        # Recreate jobs (risk-execution, model-evaluator): the new pod is scraped (phase Running) before it listens, up to the 120 s startup probe; the series must already be at 0 four minutes ago, then the 1 m `for`.
+        # Jobs that replace their single pod (risk-execution, model-evaluator): the new pod is scraped (phase Running) before it listens, up to the 90 s startup probe; the series must already be at 0 four minutes ago, then the 1 m `for`.
         expr: up{job!~"risk-execution|model-evaluator"} == 0 or max_over_time(up{job=~"risk-execution|model-evaluator"}[4m]) == 0 and up{job=~"risk-execution|model-evaluator"} offset 4m == 0
         for: 1m
         labels:
@@ -478,7 +478,7 @@ groups:
           severity: warning
         annotations:
           summary: 'Dead letters wait on {{ $labels.topic }}'
-          description: '{{ $value | humanize }} dead letter(s) wait in the dead stream of {{ $labels.topic }} (a subscriber group gave up on them): list, replay or delete them with the audit-dlq CLI, see the runbook.'
+          description: '{{ $value | humanize }} dead letter(s) wait in the dead stream of {{ $labels.topic }} (a subscriber group gave up on them): list, replay or delete them with `dlq-cli.js`, see the runbook.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-message-bus-outage.md#4-dead-letters-stuck-refused-or-lost'
 
       # A topic with no journal group (no service ever subscribed) drops its messages.
@@ -735,7 +735,7 @@ groups:
           severity: critical
         annotations:
           summary: 'Alertmanager cannot deliver {{ $labels.integration }} notifications'
-          description: 'Notifications through {{ $labels.integration }} fail: check the alertmanager-credentials Secret (webhook URL, routing key). This alert may not reach you: the dead man''s switch (Watchdog) is the safety net.'
+          description: 'Notifications through {{ $labels.integration }} fail: check the alertmanager-credentials Secret (Slack webhook URL, Pushover keys). This alert may not reach you: the dead man''s switch (Watchdog) is the safety net.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/ALERTING.md#alerts-on-the-alerting-path'
 
       - alert: PrometheusRuleEvaluationFailures

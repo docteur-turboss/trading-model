@@ -4,7 +4,7 @@ This directory contains Architecture Decision Records (ADRs) for the trading-mod
 
 ## What is an ADR?
 
-An ADR documents a significant architectural decision, including the context, alternatives considered, and the rationale for the chosen approach. ADRs are immutable once accepted — superseded decisions are documented in a new ADR that references the old one. A superseded ADR may later be deleted: its index row stays with the status "Deleted", and git history keeps its text.
+An ADR documents a significant architectural decision, including the context, alternatives considered, and the rationale for the chosen approach. ADRs are not rewritten once accepted, except to fix or delete one a change makes false. A superseded ADR may later be deleted: its index row stays with the status "Deleted", and git history keeps its text.
 
 ## Index
 
@@ -28,7 +28,7 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0017](./0017-no-swallowed-errors.md) | No Swallowed Errors — Lint Rule, GritQL Plugin and Review Criterion | Accepted | 2026-10 |
 | [ADR-0018](./0018-temporary-frontend-removal.md) | Temporary Removal of the Admin Frontend (`admin-interface`) | Accepted | 2026-10 |
 | ADR-0019 | Message Broker As Built — HTTP Pub/Sub Without Message Persistence | Deleted (superseded by ADR-0048, then ADR-0073) | 2026-10 |
-| [ADR-0020](./0020-database-topology-as-deployed.md) | Database Topology As Deployed — MySQL | Superseded by ADR-0085 | 2026-10 |
+| ADR-0020 | Database Topology As Deployed — MySQL | Deleted (superseded by ADR-0085) | 2026-10 |
 | [ADR-0021](./0021-http-api-schemas-and-generated-openapi.md) | HTTP API Schemas Owned by Services, OpenAPI Generated From Zod | Accepted | 2026-10 |
 | [ADR-0022](./0022-versioned-model-artifacts.md) | Versioned Model Artifacts Instead of Genomes in the Public API | Accepted | 2026-10 |
 | ADR-0023 | Discovery Registry Shared Through Redis | Deleted (superseded by ADR-0072) | 2026-10 |
@@ -85,7 +85,7 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0075](./0075-non-commercial-signal-sources-admitted-and-tagged.md) | Free Personal-Use Signal Sources Are Admitted, Tagged by Their Terms | Accepted | 2026-11 |
 | [ADR-0076](./0076-multi-asset-trainer-shared-encoders-and-agent-hierarchy.md) | Multi-Asset Trainer: Shared Encoders, a Three-Level Agent Hierarchy and a Migration Path in Flagged Steps | Accepted | 2026-11 |
 | [ADR-0077](./0077-rank-the-market-data-source-terms.md) | Rank the Market Data Source Terms Against the Licence Order, Add Bitstamp as Second Source | Proposed | 2026-11 |
-| [ADR-0078](./0078-trainer-features-from-candles-only.md) | The Trainer's Features Come From the Candle Window Alone | Superseded by ADR-0099 | 2026-11 |
+| ADR-0078 | The Trainer's Features Come From the Candle Window Alone | Deleted (superseded by ADR-0099) | 2026-11 |
 | [ADR-0079](./0079-replay-window-in-the-model-manifest.md) | The Model Manifest Carries the Window and the Simulator to Replay It | Accepted | 2026-11 |
 | [ADR-0080](./0080-daily-prices-from-twelve-data-free-tier.md) | Daily Equity and ETF Prices from the Twelve Data Free Tier, as `market` Signals | Accepted | 2026-11 |
 | [ADR-0081](./0081-signal-inputs-to-the-network.md) | Signals Enter the Network as Value, Age and Confidence Inputs | Accepted | 2026-11 |

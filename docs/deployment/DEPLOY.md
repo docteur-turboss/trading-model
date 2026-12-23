@@ -39,6 +39,13 @@ Secrets of the GitHub **environment** `staging`, never repository secrets:
 |--------|---------|
 | `KUBECONFIG_STAGING` | base64 kubeconfig, admin of the cluster (`bash deploy/staging-local/bootstrap.sh kubeconfig`): the deploy also applies CRDs, ClusterRoles and the node agents |
 | `SOPS_AGE_KEY` | age private key of the environment's secrets file ([secrets.md](secrets.md)) |
+| `ALERTMANAGER_SLACK_WEBHOOK_URL` | Slack webhook of the Alertmanager receiver ([ALERTING.md](../operations/ALERTING.md)) |
+| `ALERTMANAGER_DEADMAN_URL` | Dead man's switch URL that receives `Watchdog` |
+| `ALERTMANAGER_PUSHOVER_USER_KEY` | Pushover user key (paging receiver) |
+| `ALERTMANAGER_PUSHOVER_TOKEN` | Pushover application token (paging receiver) |
+| `GATEWAY_CANARY_KEY` | API key of the api-gateway canary (stored as Secret `gateway-canary-key`); the deploy fails without it |
+
+The deploy fails before any change when an `ALERTMANAGER_*` secret is empty.
 
 ### Protect the environments
 
@@ -61,7 +68,7 @@ Environments that hold secrets are limited by hand (issue #847), then checked by
   scheduled run until someone approves it (ADR-0034). `backup-key-check.yml`
   checks it before the only job that reads the escrow key.
 
-Grafana is reachable only from `GRAFANA_ALLOWED_CIDRS` ([ENV.md](ENV.md)); behind a CDN or proxy, list the proxy address. Unset, the overlay's allow-list applies and none opens it to the Internet (base: private and loopback ranges; `staging`: a placeholder that lets nobody in).
+Grafana is reachable only from `GRAFANA_ALLOWED_CIDRS` ([ENV.md](ENV.md)); behind a CDN or proxy, list the proxy address. Unset, the overlay's allow-list applies and none opens it to the Internet (base: private and loopback ranges; `staging`: a placeholder that lets nobody in; overlay `staging-local`: `172.18.0.0/16`, the kind network).
 
 ### Prerequisites (off-site backup bucket)
 
@@ -89,11 +96,11 @@ the chart values: a change rolls the pods (`checksum/config` annotation). The He
 git SHA are Deployment annotations (`trading-model.dev/release-version`, `trading-model.dev/git-sha`).
 
 **Ingestion during a release.** financial-scraper and trader-trainer run one pod with
-strategy `Recreate`: the old pod stops before the new one starts, so their API and
+strategy `Recreate` (trader-trainer: StatefulSet): the old pod stops before the new one starts, so their API and
 collection pause about a minute (candles are backfilled, order books of the gap are lost);
 `release.sh app` pulls the images on every node first (DaemonSet `image-prepull`), so the
 pause holds no layer download (one pull at a time held them down 3 min, issue #4261).
-risk-execution is `Recreate` too (ADR-0064): its API and bus consumption pause.
+risk-execution is a StatefulSet like trader-trainer (ADR-0094, one pod, old one stops first): its API and bus consumption pause.
 `Verify market data resumed` waits up to
 10 min for `fs_candles_persisted_total` > 0 on the new pod, then only warns
 (`MARKET_DATA_RECOVERY_TIMEOUT` / `MARKET_DATA_RECOVERY_MODE=warn`).
@@ -108,7 +115,7 @@ Rollback on failure is automatic ([Rollback](#rollback)).
 
 ## Replicas and the HPA
 
-The chart sets no `spec.replicas` on a Deployment driven by an HPA (`api-gateway`, `edge-proxy`). `financial-scraper`, `trader-trainer` (ADR-0044) and `risk-execution` run one pod (`singleton`) with strategy `Recreate`.
+The chart sets no `spec.replicas` on a Deployment driven by an HPA (`api-gateway`, `edge-proxy`). `financial-scraper`, `trader-trainer` (ADR-0044) and `risk-execution` run one pod (`singleton`); the last two are StatefulSets (ADR-0094), `financial-scraper` is `Recreate`.
 
 ## Rollback
 
@@ -139,9 +146,8 @@ HELM_DRIVER=configmap helm rollback trading-model <revision> -n trading-model-st
 
 After the smoke test, `deploy.yml` runs `release.sh verify-release <ns>`. Each pass checks
 an API call through `edge-proxy` (200 expected, with the key of Secret `gateway-canary-key`,
-GitHub secret `GATEWAY_CANARY_KEY`, never printed), a candle persisted in the last 15 min and no `severity="critical"` alert firing
-(`Watchdog` excluded). Any failed pass over the window triggers "Rollback on failure";
-market data may be missing until first seen, then must stay.
+GitHub secret `GATEWAY_CANARY_KEY`, never printed) and no `severity="critical"` alert firing
+(`Watchdog` excluded). Any failed pass over the window triggers "Rollback on failure".
 
 Critical alerts already firing before the deploy are recorded (`release.sh
 firing-critical`, `VERIFY_BASELINE_FILE`) and only reported (same `alertname` +
@@ -158,17 +164,17 @@ Test: `bash tests/k8s/verify-release.test.sh`; `tests/k8s/run-kind.sh verify` ru
 
 ### Database rollback
 
-The automatic rollback never touches the schema. Roll it back only if the N+1 migrations broke N, once the services run N again, with a recent backup, and with `MIGRATE_IMAGE` pinned to the digest of the release that **applied** the migrations (an older image lacks the `.down.sql` of newer ones):
+The automatic rollback never touches the schema. Roll it back only if the N+1 migrations broke N, once the services run N again, with a recent backup, and with `MIGRATE_TAG` set to the release that **applied** the migrations (an older image lacks the `.down.sql` of newer ones; its digest is resolved and cosign-verified; or pin `MIGRATE_IMAGE`):
 
 ```bash
 NS=trading-model-staging
 # Applied migrations
 kubectl exec -n "$NS" mysql-0 -c mysql -- sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "SELECT id FROM financial_scraper._migrations ORDER BY id"'
 # Roll back the last N migrations (default 1), or all
-MIGRATE_IMAGE=<registry>/db-migrate@sha256:<digest-of-release-N+1> bash deploy/k8s/scripts/release.sh migrate-down "$NS" [N|all]
+IMAGE_REGISTRY=ghcr.io/<owner> GITHUB_REPOSITORY=<owner>/<repo> MIGRATE_TAG=vX.Y.Z bash deploy/k8s/scripts/release.sh migrate-down "$NS" [N|all]
 ```
 
-`<registry>` is `${IMAGE_REGISTRY:-ghcr.io/<owner>}`, not the logical name `ghcr.io/trading-model/`. Verify: rerun the `SELECT` (rolled-back ids are gone), read `kubectl logs -n "$NS" job/db-migrate-down`, run the smoke test.
+Verify: rerun the `SELECT` (rolled-back ids are gone), read `kubectl logs -n "$NS" job/db-migrate-down`, run the smoke test.
 
 - Destructive migrations do not return data: `004_fix_market_data_primary_keys` down re-adds `id` to the primary keys, not what the up step discarded. Restore instead (`restore-k8s.sh --until <instant>`, [BACKUP_DR.md](BACKUP_DR.md#point-in-time-restore---until-adr-0031)).
 - A failed run resumes at the failed statement: check `_migration_steps` before rerunning.
