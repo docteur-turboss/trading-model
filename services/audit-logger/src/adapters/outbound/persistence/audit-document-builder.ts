@@ -7,7 +7,7 @@ import {
 	ServiceId,
 	Topic,
 } from "@trading-model/primitives/primitives";
-import { MS_PER_DAY } from "../../../domain/audit-chain";
+import { DAY_MS } from "@trading-model/primitives/time";
 import type { AuditEventDocument } from "./audit-repository";
 
 /** A message as the bus delivers it: only the topic is guaranteed. */
@@ -53,7 +53,7 @@ export function buildAuditDocument(
 	const emittedAt = new Date(metadata.emittedAt || Number.NaN);
 	return {
 		receivedAt: Number.isNaN(emittedAt.getTime()) ? new Date() : emittedAt,
-		ttl: new Date(Date.now() + ttlDays * MS_PER_DAY),
+		ttl: new Date(Date.now() + ttlDays * DAY_MS),
 		dataHash: "",
 		previousHash: "",
 		chainSequence: 0,

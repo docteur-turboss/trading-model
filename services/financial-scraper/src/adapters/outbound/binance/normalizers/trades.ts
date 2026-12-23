@@ -3,11 +3,9 @@ import {
 	SourceType,
 } from "@trading-model/contracts/market-data.types";
 import type { TradingSymbol } from "@trading-model/primitives/primitives";
-import { MINUTE_MS } from "../../../../domain/cron-period";
+import { MINUTE_MS } from "@trading-model/primitives/time";
 import type { TradeBarData } from "../../../../domain/market-data.types";
 import type { BinanceAggTrade } from "../binance.api";
-
-export { MINUTE_MS };
 
 /** Aggregate trades of the minutes in [from, to), both minute boundaries. */
 export interface RawTradeWindow {

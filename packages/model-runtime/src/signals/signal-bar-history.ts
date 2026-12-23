@@ -12,7 +12,7 @@ import {
 	UnixTimestamp,
 	Volume,
 } from "@trading-model/primitives/primitives";
-import { DAY_MS } from "../features/feature-builder";
+import { DAY_MS } from "@trading-model/primitives/time";
 import type { SignalHistoryPort } from "./scraper-signal-history";
 
 /** Calendar days read per bar asked: weekends and holidays leave about 5 bars in 7 days. */
