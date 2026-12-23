@@ -58,14 +58,13 @@ const CLOSE_MARGIN_MS = 2000;
 /**
  * Closed minutes whose trades each cycle aggregates again (idempotent
  * upsert): a missed cycle leaves no gap as long as the next one runs within
- * this window. History is never backfilled.
+ * this window. A cycle cut at the page cap resumes where it stopped
+ * (`resumeFrom`); past that, history is not backfilled.
  */
 export const TRADE_WINDOW_MINUTES = 3;
 const AGG_TRADES_LIMIT = 1000;
 /** Weight 4 each: at most 40 per symbol and cycle. */
 export const MAX_AGG_TRADE_PAGES = 10;
-/** End of the last trade window per symbol; in memory (shortcut: a restart falls back to the fixed span, a backlog grows the next window without bound while trades outpace the page cap). */
-const TRADE_WINDOW_RESUME = new Map<TradingSymbol, number>();
 
 /**
  * The aggregate trades of the last closed minutes. Past the page cap, the
@@ -132,7 +131,8 @@ export function fetchTickerBatch(
 export async function fetchAllRawData(
 	client: BinanceClient,
 	opts: SnapshotRequest,
-	tickers?: TickerBatch
+	tickers?: TickerBatch,
+	tradeResumeFrom?: number
 ): Promise<RawBinanceData> {
 	const { symbol, candleLimit, candleStartTime, orderBookLimit, signal } = opts;
 	const interval = opts.interval ?? CandleInterval.Min1;
@@ -166,17 +166,8 @@ export async function fetchAllRawData(
 			}
 			return rows;
 		},
-		tradeBars: async () => {
-			const window = await fetchTradeWindow(
-				client,
-				symbol,
-				Date.now(),
-				signal,
-				TRADE_WINDOW_RESUME.get(symbol)
-			);
-			TRADE_WINDOW_RESUME.set(symbol, window.to);
-			return window;
-		},
+		tradeBars: () =>
+			fetchTradeWindow(client, symbol, Date.now(), signal, tradeResumeFrom),
 	};
 
 	const keys = Object.keys(requests) as SnapshotPart[];

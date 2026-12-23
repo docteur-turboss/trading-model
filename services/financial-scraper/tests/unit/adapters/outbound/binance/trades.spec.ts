@@ -7,6 +7,7 @@ import {
 	MAX_AGG_TRADE_PAGES,
 	TRADE_WINDOW_MINUTES,
 } from "../../../../../src/adapters/outbound/binance/binance-data-fetcher";
+import { BinanceMarketDataSource } from "../../../../../src/adapters/outbound/binance/binance-market-data-source";
 import { normalizeTradeBars } from "../../../../../src/adapters/outbound/binance/normalizers/trades";
 
 const BTC = TradingSymbol.of("BTCUSDT");
@@ -114,5 +115,56 @@ describe("fetchTradeWindow", () => {
 		expect(c.getAggTrades.mock.calls[0]?.[0]).toMatchObject({
 			startTime: to - 6 * MIN,
 		});
+	});
+
+	it("through the source: busy minutes are read by later cycles, within the page cap, and a failed persist does not advance", async () => {
+		const all = Array.from({ length: 12_000 }, (_, i) =>
+			trade(i + 1, to - 3 * MIN + Math.floor((i / 12_000) * 3 * MIN))
+		);
+		const getAggTrades = jest.fn<BinanceClient["getAggTrades"]>(
+			async (query) => {
+				const start =
+					query.fromId === undefined
+						? all.findIndex((t) => t.T >= (query.startTime ?? 0))
+						: query.fromId - 1;
+				return start < 0 ? [] : all.slice(start, start + 1000);
+			}
+		);
+		const source = new BinanceMarketDataSource({
+			getAggTrades,
+			getOrderBook: jest.fn(async () => {
+				throw new Error("skip");
+			}),
+			getCandlestickData: jest.fn(async () => {
+				throw new Error("skip");
+			}),
+			get24hrTickerStats: jest.fn(async () => {
+				throw new Error("skip");
+			}),
+		} as unknown as BinanceClient);
+		jest.useFakeTimers({ now });
+		try {
+			const cycle = async () => {
+				getAggTrades.mockClear();
+				const snap = await source.fetchSnapshot({ symbol: BTC });
+				return {
+					pages: getAggTrades.mock.calls.length,
+					first: getAggTrades.mock.calls[0]?.[0].startTime,
+					bars: snap.tradeBars?.length ?? 0,
+				};
+			};
+			const one = await cycle();
+			expect(one.pages).toBeLessThanOrEqual(MAX_AGG_TRADE_PAGES);
+			const retry = await cycle(); // persist failed: no confirm
+			expect(retry.first).toBe(one.first);
+			source.confirm(BTC);
+			jest.setSystemTime(now + TRADE_WINDOW_MINUTES * MIN);
+			const next = await cycle();
+			// The fixed span would start at to - 3 min = 10 min and drop minute 9.
+			expect(next.first).toBe(to - MIN);
+			expect(next.pages).toBeLessThanOrEqual(MAX_AGG_TRADE_PAGES);
+		} finally {
+			jest.useRealTimers();
+		}
 	});
 });
