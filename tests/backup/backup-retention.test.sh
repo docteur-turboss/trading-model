@@ -63,6 +63,7 @@ component_path() {
 	risk) P="risk/risk_${ts}.tar.gz.age" ;;
 	esac
 }
+EXTRA_DAYS=("${RUN_DAYS[$((DAYS - 1 - 10))]}" "${RUN_DAYS[$((DAYS - 1 - 2))]}")
 COMPONENTS=(mysql-core mysql checkpoints risk)
 
 # Point-in-time recovery files (ADR-0031), written when WITH_PITR=true: a
@@ -96,6 +97,8 @@ build_tree() {
 		done
 		no_manifest "$d" || echo '{}' >"$BACKUP_DIR/manifests/manifest_${d}_020000.json.age"
 	done
+	# A second volume copy of the day (every 30 min): kept within 3 days only.
+	for d in "${EXTRA_DAYS[@]}"; do echo x >"$BACKUP_DIR/risk/risk_${d}_023500.tar.gz.age"; done
 	echo "backup_last_run_timestamp 1" >"$BACKUP_DIR/metrics/backup.prom"
 	touch -d '2025-01-01' "$BACKUP_DIR/metrics/backup.prom"
 	# A file without timestamp in its name: only its mtime tells its age.
@@ -157,6 +160,7 @@ expected() {
 			echo "manifests/manifest_${d}_020000.json.age"
 		fi
 	done
+	echo "risk/risk_${EXTRA_DAYS[1]}_023500.tar.gz.age"
 	echo "metrics/backup.prom"
 	echo "risk/recent-copy.json.age"
 	! $WITH_PITR || echo "$ARCHIVES"
@@ -189,6 +193,8 @@ echo "default policy (no new variable): 30 days + newest complete run"
 check_prune "default" "" ""
 check "the newest complete run of a component is kept beyond 30 days" \
 	has "checkpoints/checkpoints_${CHECKPOINTS_STOP}_020000.tar.gz.age"
+check "beyond 72 h one volume copy per day is kept" not has "risk/risk_${EXTRA_DAYS[0]}_023500.tar.gz.age"
+check "within 72 h every volume copy is kept" has "risk/risk_${EXTRA_DAYS[1]}_023500.tar.gz.age"
 check "metrics are never pruned" has "metrics/backup.prom"
 mtime_fallback() { ! has "risk/old-copy.json.age" && has "risk/recent-copy.json.age"; }
 check "files without timestamp fall back to their mtime" mtime_fallback
