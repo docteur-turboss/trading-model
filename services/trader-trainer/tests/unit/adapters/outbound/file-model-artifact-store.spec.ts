@@ -135,6 +135,20 @@ describe("FileModelArtifactStore", () => {
 		expect(await store.count("BTCUSDT")).toBe(2);
 	});
 
+	it("prunes an analyst beyond the retention even when another symbol has an unreadable manifest", async () => {
+		const broken = await store.save(artifact([0]));
+		await writeFile(
+			join(root, "BTCUSDT", broken.version, "manifest.json"),
+			"{"
+		);
+		for (const second of [1, 2, 3]) {
+			clock = new Date(`2026-10-29T10:16:0${second}.000Z`);
+			await store.save(artifact([second], "analyst.BTCUSDT"));
+		}
+
+		expect(await store.list("analyst.BTCUSDT")).toHaveLength(2);
+	});
+
 	it("keeps an analyst version a stored sector manager names beyond the retention (ADR-0022)", async () => {
 		const cited = await store.save(artifact([0], "analyst.BTCUSDT"));
 		await store.save({

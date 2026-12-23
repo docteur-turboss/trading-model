@@ -238,7 +238,8 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 		for (const dir of dirs.filter((entry) => entry.isDirectory())) {
 			const versions = await this._versions(join(this._options.root, dir.name));
 			const manifests = await Promise.all(
-				versions.map((version) => this.manifest(dir.name, version))
+				// An unreadable manifest is skipped, as in `latest()`: it must not fail `save`.
+				versions.map((version) => this._readable(dir.name, version))
 			);
 			for (const component of manifests.flatMap(
 				(item) => item?.components ?? []
