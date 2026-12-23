@@ -230,26 +230,12 @@ restore_checkpoints() {
   # Trained agents do not depend on the other stores: the hourly runs count.
   local RESTORE_TIMESTAMP="$REQUESTED_TIMESTAMP"
   resolve_and_verify checkpoints || return 0
-  local file="$RESOLVED_FILE"
-
-  local pod
-  pod=$(component_pods trader-trainer | awk '{print $1}')
-  if [ -z "$pod" ]; then
-    fail "No trader-trainer pod found, restore ${file} manually"
-    return
-  fi
-
-  if $DRY_RUN; then
-    warn "[DRY-RUN] Would restore checkpoints into ${pod} from ${file}"
-    return
-  fi
-
-  if open_backup "$file" | kubectl_exec -i "${pod}" -c trader-trainer -- \
-    sh -c 'mkdir -p /data/checkpoints && tar xzf - -C /data/checkpoints/'; then
-    ok "Checkpoints restore complete (${pod})"
-  else
-    fail "Checkpoints restore failed (${pod})"
-  fi
+  # The volume is emptied first: a newer (corrupted) version must not survive the restore.
+  restore_into_volume trader-trainer trainer-checkpoints "$RESOLVED_FILE" 'rm -rf /data/restore.tmp; mkdir /data/restore.tmp
+    tar -xzf - -C /data/restore.tmp
+    find /data -mindepth 1 -maxdepth 1 ! -name restore.tmp -exec rm -rf {} +
+    cp -a /data/restore.tmp/. /data/; rm -rf /data/restore.tmp' || return 0
+  ok "Checkpoints restore complete"
 }
 
 # restore_into_volume <component> <volume> <file> <script>
