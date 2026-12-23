@@ -67,7 +67,7 @@ All service-to-service HTTP requires mutual TLS 1.3 with SPIFFE SVIDs and passes
 
 ## 6. Cryptography
 
-Transport: TLS 1.3 mTLS (§5.1). Keys, SVID rotation and secret rotation: [secrets](../deployment/secrets.md), [Access Control Policy](access-control-policy.md).
+Transport: TLS 1.3 mTLS (§5.1). Secret rotation: [secrets](../deployment/secrets.md).
 
 ## 7. Physical & Environmental Security
 
@@ -84,7 +84,7 @@ Logs go to Loki (stdout → Alloy), audit events to MySQL (audit-logger), metric
 
 ### 8.2 Log Redaction
 
-Logs and context fields are redacted before persistence: [Data Protection Impact Assessment](dpia.md) and [register](data-processing-register.md), activity 6. Implementation: `@trading-model/runtime-http/sensitive-data-sanitizer.ts`.
+Logs and context fields are redacted before persistence: [register](data-processing-register.md), activity 6. Implementation: `@trading-model/runtime-http/sensitive-data-sanitizer.ts`.
 
 ## 9. Communications Security
 

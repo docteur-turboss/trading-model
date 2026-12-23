@@ -26,7 +26,7 @@ The trading-model platform is a microservices-based algorithmic trading research
 | **Likelihood**  | Low — no user creation endpoint; the public API is read/admin only, through the edge-proxy                                                                                                                                        |
 | **Impact**      | Medium — if PII accidentally entered via log messages or payloads                                                                                                                                                         |
 | **Severity**    | Acceptable                                                                                                                                                                                                                |
-| **Mitigations** | IP truncation and access-log minimisation ([register](data-processing-register.md), activity 6). Log redaction by `sensitive-data-sanitizer.ts` before persistence (§4). Payload sanitizer anti-injection |
+| **Mitigations** | IP truncation and access-log minimisation ([register](data-processing-register.md), activity 6). Log redaction by `sensitive-data-sanitizer.ts` before persistence ([register](data-processing-register.md), activity 6). Payload sanitizer anti-injection |
 
 ### Risk 2: Secret Key Exposure
 
