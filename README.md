@@ -17,7 +17,7 @@ Clone, `.env`, first start and a 10-minute walkthrough: [Quick Start](docs/getti
 | API           | Express 5                                                  |
 | Frontend      | None for now — removed, see ADR-0018                       |
 | Security      | mTLS between services; database TLS per ADR-0060           |
-| Databases     | MySQL (single primary, no failover, [ADR-0020](docs/adr/0020-database-topology-as-deployed.md)), Redis (one pod); versions in `docker-compose.yml` |
+| Databases     | MySQL (single primary, no failover, [ADR-0085](docs/adr/0085-single-mysql-pod-accepted.md)), Redis (one pod); versions in `docker-compose.yml` |
 | Validation    | Zod                                                        |
 | Testing       | Jest + Stryker (weekly mutation run)                       |
 | Observability | Prometheus + Grafana + Jaeger + Loki                       |
@@ -30,7 +30,7 @@ Clone, `.env`, first start and a 10-minute walkthrough: [Quick Start](docs/getti
 | `trader-trainer`        | 8446 | GA + DQN agent evolution engine                                |
 | `api-gateway`           | 8448 | Single external entry point: auth, rate-limit, proxy           |
 | `audit-logger`          | 8450 | Immutable event traceability (hash-chained audit trail)        |
-| `edge-proxy`            | 8449 | nginx: external HTTP entry, `/v1` → api-gateway over mTLS      |
+| `edge-proxy`            | 8449 | nginx: external HTTP entry, `/v<major>` → api-gateway over mTLS      |
 | `risk-execution`        | 8454 | Order flow owner of ADR-0064: pre-trade checks, kill switch, lifecycle, simulated broker (paper only, no live adapter) |
 | `model-evaluator`       | 8453 | Offline check of trained models on each `training.model.published` (ADR-0049); records one evaluation per model, never promotes |
 | `decision-consumer`     | —    | Paper decisions of the promoted models (`PROMOTED_MODELS`) on each closed bar, intents to `risk-execution` (ADR-0087) |

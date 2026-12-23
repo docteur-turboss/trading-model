@@ -40,7 +40,7 @@ After each successful training, the best agent is stored as an immutable version
 <SYMBOL>/<yyyymmddThhmmssZ>-<sha12>/weights.f32     float32 little-endian, sha256 in the manifest
 ```
 
-The `TRAINER_MODEL_RETENTION` newest versions are kept per symbol (default 20). A failed write is logged and counted (`tt_model_artifacts_total{result}`: `stored`, `skipped` when the best genome has no trained weights, `error`); the training result is kept either way. Each stored manifest carries `admission`, the ADR-0030 verdict on the test segment, and `training.model.published` its `admissible` flag (ADR-0069; counted by `tt_model_admission_total{result}`: `admissible`, `rejected`). A model that fails is still stored and published.
+The `TRAINER_MODEL_RETENTION` newest versions are kept per symbol (default 20). A failed write is logged and counted (`tt_model_artifacts_total{result}`: `stored`, `skipped` when the best genome has no trained weights, `unreadable` for a manifest that cannot be read, `error`); the training result is kept either way. Each stored manifest carries `admission`, the ADR-0030 verdict on the test segment, and `training.model.published` its `admissible` flag (ADR-0069; counted by `tt_model_admission_total{result}`: `admissible`, `rejected`). A model that fails is still stored and published.
 
 `GET /v1/models/:symbol` and `GET /v1/models/:symbol/:version` are public. No route sends the weights: `model-evaluator` and `decision-consumer` read them on the artifact volume, mounted read-only, and check their sha256 against the manifest ([ADR-0089](../adr/0089-model-readers-mount-the-artifact-volume-read-only.md)).
 
