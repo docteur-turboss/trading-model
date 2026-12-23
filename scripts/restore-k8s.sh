@@ -19,7 +19,7 @@ RESTORE_TIMESTAMP="${RESTORE_TIMESTAMP:-latest}"
 DRY_RUN=false
 COMPONENTS="mysql,checkpoints,risk"
 K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model-staging}"
-# Helper pod writing the risk volume; default: resolve_helper_image (issue #323).
+# Helper pod writing the risk and checkpoints volumes; default: resolve_helper_image (issue #323).
 RESTORE_HELPER_IMAGE="${RESTORE_HELPER_IMAGE:-}"
 RESTORE_FAILURES=0
 ALLOW_MIXED_RUNS="${ALLOW_MIXED_RUNS:-false}"
@@ -230,26 +230,12 @@ restore_checkpoints() {
   # Trained agents do not depend on the other stores: the hourly runs count.
   local RESTORE_TIMESTAMP="$REQUESTED_TIMESTAMP"
   resolve_and_verify checkpoints || return 0
-  local file="$RESOLVED_FILE"
-
-  local pod
-  pod=$(component_pods trader-trainer | awk '{print $1}')
-  if [ -z "$pod" ]; then
-    fail "No trader-trainer pod found, restore ${file} manually"
-    return
-  fi
-
-  if $DRY_RUN; then
-    warn "[DRY-RUN] Would restore checkpoints into ${pod} from ${file}"
-    return
-  fi
-
-  if open_backup "$file" | kubectl_exec -i "${pod}" -c trader-trainer -- \
-    sh -c 'mkdir -p /data/checkpoints && tar xzf - -C /data/checkpoints/'; then
-    ok "Checkpoints restore complete (${pod})"
-  else
-    fail "Checkpoints restore failed (${pod})"
-  fi
+  # The volume is emptied first: a newer (corrupted) version must not survive the restore.
+  restore_into_volume trader-trainer trainer-checkpoints "$RESOLVED_FILE" 'rm -rf /data/restore.tmp; mkdir /data/restore.tmp
+    tar -xzf - -C /data/restore.tmp
+    find /data -mindepth 1 -maxdepth 1 ! -name restore.tmp -exec rm -rf {} +
+    cp -a /data/restore.tmp/. /data/; rm -rf /data/restore.tmp' || return 0
+  ok "Checkpoints restore complete"
 }
 
 # restore_into_volume <component> <volume> <file> <script>
@@ -386,7 +372,7 @@ if ! select_common_run ${COMMON[@]+"${COMMON[@]}"}; then
   exit 1
 fi
 
-if [[ ",${COMPONENTS}," == *,risk,* ]]; then resolve_helper_image; fi
+if [[ ",${COMPONENTS}," == *,risk,* || ",${COMPONENTS}," == *,checkpoints,* ]]; then resolve_helper_image; fi
 
 banner "Trading Model — Database Restore (K8s)" "Backup Dir: ${BACKUP_DIR}" \
   "Timestamp: ${RESTORE_TIMESTAMP}" ${RESTORE_UNTIL:+"Until: ${UNTIL_SQL} UTC (point-in-time, excluded)"} \
