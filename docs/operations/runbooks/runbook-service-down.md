@@ -71,7 +71,7 @@ kubectl describe pod -n "$NS" -l app.kubernetes.io/component=<job>      # schedu
 
 ## Edge-proxy probe failing
 
-**Alert:** `EdgeProxyProbeFailing` (critical, 2 min): the blackbox probe of `http://edge-proxy:8080/ping` fails. The cause of 502/504/429 is in its access log (`upstream_status`, `upstream_connect_time`).
+**Alert:** `EdgeProxyProbeFailing` (critical, 2 min): the blackbox probe of `http://edge-proxy:8080/health/ready` (proxied to the api-gateway readiness) fails. The cause of 502/504/429 is in its access log (`upstream_status`, `upstream_connect_time`).
 
 ```bash
 kubectl get deploy,pods -n "$NS" -l app.kubernetes.io/component=edge-proxy
