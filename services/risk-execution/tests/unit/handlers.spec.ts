@@ -85,13 +85,16 @@ describe("risk-execution routes: each caller only reaches its own routes (ADR-00
 			await status("adminRearm", consumer, engage),
 			await status("adminStatus", self),
 			await status("adminEngage", self, engage),
+			await status("adminRearm", self, engage),
+			await status("adminReduce", self, reduce),
 			await status("adminEngage", viaGateway(), engage),
 			await status("adminEngage", viaGateway("alice"), engage),
 			await status("adminReduce", consumer, reduce),
 			await status("adminReduce", viaGateway(), reduce),
 			await status("adminReduce", viaGateway("alice"), reduce),
-		]).toEqual([403, 403, 403, 200, 403, 403, 200, 403, 403, 200]);
+		]).toEqual([403, 403, 403, 200, 200, 403, 403, 403, 200, 403, 403, 200]);
 		expect(risk.engage.mock.calls).toEqual([
+			[{ scope: "global" }, "x", "break-glass"],
 			[{ scope: "global" }, "x", "alice"],
 		]);
 		expect(risk.reduce.mock.calls).toEqual([
