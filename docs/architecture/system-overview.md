@@ -41,7 +41,7 @@ flowchart TB
   gw -->|"PUBLIC_ROUTES only"| al
   gw --> fs
   gw --> tt
-  tt -->|"GET /candles, /v2/order-books, /v2/trade-bars (ADR-0078, ADR-0099)"| fs
+  tt -->|"GET /candles, order books, trade bars (ADR-0099)"| fs
   tt -->|"XADD training.model.published"| redis
   re -->|"XADD risk.* events"| redis
   dc -->|"XADD decision.promotion.loaded"| redis
