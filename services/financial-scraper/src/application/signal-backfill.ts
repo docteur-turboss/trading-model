@@ -5,7 +5,8 @@ import { runCli } from "@trading-model/runtime-http/run-cli";
 import { fillAssetHoles } from "../config/signal-registry";
 import { DAY_MS } from "../domain/cron-period";
 import { dailyRequests, type SignalRegistry } from "../domain/signals";
-import { SignalCollector, signalUserAgent } from "./signal-collector";
+import { SignalCollector } from "./signal-collector";
+import { signalUserAgent } from "./signal-sources-setup";
 
 const USAGE = `Backfill the history of a signal source, run inside the financial-scraper pod:
   node services/financial-scraper/dist/application/signal-backfill.js --source <id> [--asset <id>] --from <YYYY-MM-DD> --to <YYYY-MM-DD>

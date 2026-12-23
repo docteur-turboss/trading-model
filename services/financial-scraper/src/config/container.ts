@@ -21,15 +21,15 @@ import { createMySqlSignalStore } from "../adapters/outbound/persistence/signal-
 import { createRestApiWorker } from "../adapters/outbound/signal-sources/rest-api.worker";
 import { SOURCE_ADAPTERS } from "../adapters/outbound/signal-sources/source-adapters";
 import { createMarketDataPersister } from "../application/persist-market-data";
+import { SignalCollector } from "../application/signal-collector";
 import {
 	isUsableContact,
 	recordSourceTerms,
 	restoreFreshness,
-	SignalCollector,
 	scheduledSources,
 	signalUserAgent,
 	zeroCollectionFailures,
-} from "../application/signal-collector";
+} from "../application/signal-sources-setup";
 import {
 	type Job,
 	SourceQuarantine,
