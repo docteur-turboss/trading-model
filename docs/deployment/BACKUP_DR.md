@@ -84,6 +84,7 @@ kubectl create job --from=cronjob/db-backup-incremental db-backup-incremental-ma
 | ------------------------------------------ | -------------------------------------------------------------- | --------------------------------- |
 | MySQL, every non-system database (`financial_scraper`, audit trail included) | `mysqldump --databases … --single-transaction --set-gtid-purged=OFF` | Transaction-consistent snapshot |
 | Trainer checkpoints                        | `tar czf` of `/data/checkpoints/`                              | Filesystem snapshot               |
+| `mysql-core` (tiers `weekly/`, `monthly/`) | MySQL dump without candles, order books and `signal_documents` | Transaction-consistent snapshot |
 | risk-execution state (K8s)                 | `tar czf` of `/data/risk-execution/*.json`; restored with the pod stopped | Per file (each written by rename): the two files can differ by one fill |
 
 The `mysql` system schema is not dumped; users come from the deployment.
@@ -639,7 +640,7 @@ credentials of the cloud account (not the ones stored in the cluster);
 
 The data loss is bounded by the RPO of ADR-0031 (1 hour with `--pitr`) when
 the off-site bucket is intact. Cluster creation and DNS propagation add to the
-4 hour data-store RTO above; no drill measures them yet.
+4 hour data-store RTO above (loss of the host: about 1 day, [DR Exercise Log](../compliance/dr-exercise-log.md)); no drill measures them yet.
 
 ## Backup Verification (CI/CD)
 

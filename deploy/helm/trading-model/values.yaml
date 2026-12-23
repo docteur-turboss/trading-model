@@ -369,7 +369,7 @@ services:
 
 persistentVolumeClaims:
   # Unmounted since #3976, declared only where it exists: Helm cannot roll back to a release listing a
-  # kept PVC that the current one dropped. shortcut: remove once no N-1 release lists it (v3.9.0 still does; delete the PVC first).
+  # kept PVC that the current one dropped. shortcut: remove once no N-1 release lists it (v3.13.0 still does; delete the PVC first).
   model-evaluations-pvc:
     component: model-evaluator
     onlyIfExists: true

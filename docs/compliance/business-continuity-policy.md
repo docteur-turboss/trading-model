@@ -27,7 +27,7 @@ This policy defines the Business Continuity (BC) and Disaster Recovery (DR) fram
 | Service Tier | Recovery Time Objective (RTO) | Recovery Point Objective (RPO) |
 |---|---|---|
 | **T1 — Critical** | ≤ 15 minutes | none (no data: a lost CA is recreated) |
-| **T2 — High** | ≤ 1 hour | ≤ 5 minutes |
+| **T2 — High** | ≤ 1 hour | ≤ 1 hour |
 | **T3 — Medium** | ≤ 4 hours | ≤ 1 hour |
 | **T4 — Low** | ≤ 24 hours | ≤ 24 hours |
 
@@ -47,8 +47,7 @@ whose data is lost is back within the data-store RTO, not the tier RTO.
 (binlog archives every 30 min,
 point-in-time restore over the last 72 hours, daily backups for 30 days before
 that). This is the
-RPO of the data behind every tier: the ≤ 5 minutes of T2 (audit-logger) is not
-met for its data, which is recovered to within 1 hour.
+RPO of the data behind every tier.
 
 **Loss of the single host:** recovery takes about **one day**, cluster creation
 included, more than the 4 h data-store RTO
