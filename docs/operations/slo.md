@@ -36,7 +36,7 @@ Window "none": no rule measures the target over a period; only the alert thresho
 | ------------------- | -------- | ------ | ------ |
 | Availability        | ≥ 99%    | 30d    | fast: 5xx > 14.4% over 1h and 5m (14.4x); slow: > 6% over 6h and 30m (6x) |
 | Latency P95         | ≤ 2s     | none   | fast: P95 > 5s over 5m; slow: P95 > 3s over 1h (single window) |
-| Message Delivery    | ≥ 99.95% | none   | `MessageDeliveryLowSuccessRate`: < 99.5% over 5m (no slow burn) |
+| Message Delivery    | ≥ 99.5%  | none   | `MessageDeliveryLowSuccessRate`: < 99.5% over 5m (no slow burn) |
 | Training Completion | ≥ 99%    | none   | `TrainingCompletionRateLow` (warning): < 95% over 12h; `TrainingCompletionRateCritical` (warning): < 50% over 12h (no slow burn) |
 | Data Freshness      | ≤ 15 min | none   | `MarketDataStale`: no candle persisted over 15m, for 5m (fires at 20 min) |
 
