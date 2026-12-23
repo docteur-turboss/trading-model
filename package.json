@@ -55,9 +55,9 @@
     "cross-spawn": "^7.1.2",
     "qs": "^6.17.1",
     "glob": "^14.0.6",
-    "minimatch": "^11.0.21",
-    "typedoc": {
-      "minimatch": "^10.2.5"
-    }
+    "minimatch": "^11.0.21"
+  },
+  "patchedDependencies": {
+    "typedoc@0.28.20": "patches/typedoc@0.28.20.patch"
   }
 }
