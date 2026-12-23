@@ -195,9 +195,6 @@ services:
     env_file: deploy/compose/services.env
     environment:
       <<: *core-env
-      # Registered for release N-1 gateways only (/v2/financial-scraper); the
-      # major now lives in the service routes and PUBLIC_ROUTES (ADR-0072).
-      APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: financial-scraper
       INSTANCE_ID: financial-scraper-1
       BINANCE_BASE_URL: ${BINANCE_BASE_URL:-https://api.binance.com}
@@ -246,7 +243,6 @@ services:
     env_file: deploy/compose/services.env
     environment:
       <<: *message-env
-      APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: trader-trainer
       NODE_OPTIONS: --max-old-space-size=640
       INSTANCE_ID: trader-trainer-1
@@ -307,7 +303,6 @@ services:
       - '127.0.0.1:${AUDIT_PORT:-8450}:3000'
     environment:
       <<: *message-env
-      APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: audit-logger
       INSTANCE_ID: audit-logger-1
       # shortcut: compose uses the scraper's MySQL user (all rights on the database); K8s
@@ -346,7 +341,6 @@ services:
       - '127.0.0.1:${MODEL_EVALUATOR_PORT:-8453}:3000'
     environment:
       <<: *message-env
-      APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: model-evaluator
       NODE_OPTIONS: --max-old-space-size=256
       INSTANCE_ID: model-evaluator-1
@@ -377,7 +371,6 @@ services:
     env_file: deploy/compose/services.env
     environment:
       <<: *message-env
-      APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: risk-execution
       INSTANCE_ID: risk-execution-1
       EXECUTION_MODE: paper
@@ -408,7 +401,6 @@ services:
     env_file: deploy/compose/services.env
     environment:
       <<: *message-env
-      APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: decision-consumer
       INSTANCE_ID: decision-consumer-1
       PROMOTED_MODELS: ${PROMOTED_MODELS:-}
