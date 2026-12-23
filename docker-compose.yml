@@ -353,13 +353,13 @@ services:
     container_name: trading-model-evaluator
     restart: unless-stopped
     stop_grace_period: 2m
-    mem_limit: 512m
+    mem_limit: 1g
     ports:
       - '127.0.0.1:${MODEL_EVALUATOR_PORT:-8453}:3000'
     environment:
       <<: *message-env
       SERVICE_NAME: model-evaluator
-      NODE_OPTIONS: --max-old-space-size=256
+      NODE_OPTIONS: --max-old-space-size=512
       INSTANCE_ID: model-evaluator-1
     volumes:
       - svid-evaluator:/var/run/secrets/spiffe.io:ro
