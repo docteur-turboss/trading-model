@@ -65,7 +65,7 @@ Publishes `training.model.published` after each stored model (schema: [`schemas.
 
 ## Market Data
 
-The service subscribes to no topic (ADR-0078): the features are built from the candles alone, read from the stored candles of financial-scraper, so every bar of a window has the same inputs whatever the age of the pod. Candles are stored in a `MarketDataBuffer` (configurable window via `TRAINER_DATA_WINDOW`).
+The service subscribes to no topic (ADR-0078): the features are built from the stored candles of financial-scraper and, with the market input flags (`FEATURE_MARKET_INPUT_GROUPS`, ADR-0099), its order book, trade bars and 5 min, 15 min and 1 h candles, so every bar of a window has the same inputs whatever the age of the pod. Candles are stored in a `MarketDataBuffer` (configurable window via `TRAINER_DATA_WINDOW`).
 
 Candles are kept strictly increasing in time per symbol: a candle with the timestamp of the last one replaces it, an older one is dropped, and neither is counted again by the normalizers. A training refuses to start on a series with duplicated or out-of-order timestamps, since a repeated candle would sit in both a training and a validation window.
 
@@ -83,7 +83,7 @@ Until 2027-02-28 the trainer is measured against an equal-weight buy and hold re
 
 Self-adaptive multi-objective GA over feedforward deep Q-learning networks. Module layout, GA operators and network internals: [ARCHITECTURE.md](../../services/trader-trainer/ARCHITECTURE.md).
 
-**Data** (`MarketDataBuffer.getAllWindows()`). `buildMarketSteps()` turns candles into steps (`price`, `features`, `timestamp`). Point in time (ADR-0030): a candle's features read only the candles closed by then and normalisation statistics of those candles; later data never changes an earlier step, and only candles feed the features (ADR-0078), so a new pod and an old one build the same steps. The newest steps are cut off as the test segment (`TRAINER_TEST_SPLIT`, ADR-0068); the rest is split into train and validation (`TRAINER_VALIDATION_SPLIT`), or into folds with `TRAINER_WALK_FORWARD_FOLDS` ≥ 2. With `FEATURE_SIGNAL_INPUTS`, each signal of `TRAINER_SIGNAL_FEATURES` adds a value, an age and a confidence input (ADR-0081).
+**Data** (`MarketDataBuffer.getAllWindows()`). `buildMarketSteps()` turns candles into steps (`price`, `features`, `timestamp`). Point in time (ADR-0030): a candle's features read only the candles closed by then and normalisation statistics of those candles; later data never changes an earlier step, and only stored market data feeds the features (ADR-0078, ADR-0099), so a new pod and an old one build the same steps. The newest steps are cut off as the test segment (`TRAINER_TEST_SPLIT`, ADR-0068); the rest is split into train and validation (`TRAINER_VALIDATION_SPLIT`), or into folds with `TRAINER_WALK_FORWARD_FOLDS` ≥ 2. With `FEATURE_SIGNAL_INPUTS`, each signal of `TRAINER_SIGNAL_FEATURES` adds a value, an age and a confidence input (ADR-0081).
 
 **Features** (`FEATURE_DIM` = 18): normalized close and volume, price change %, close position within the candle, high-low range / close, normalized open, high and low, volume ratio, the last 8 closes, a bias of 1.0. The network input is `[features..., exposure]`.
 
