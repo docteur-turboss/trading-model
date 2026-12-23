@@ -4,7 +4,7 @@ Manifests: `deploy/k8s/` (Kustomize base, `overlays/<env>`, node agents in `over
 
 ## Prerequisites
 
-- Kubernetes cluster 1.28+ (tested with AKS, EKS, GKE, k3s)
+- Kubernetes cluster within one minor of kubectl 1.32.2, i.e. 1.31 to 1.33 (`deploy.yml`); CI runs kind on 1.32
 - Ingress controller (nginx-ingress recommended)
 - cert-manager for TLS certificate management
 - Default StorageClass for the ReadWriteOnce PVCs (MySQL, Redis,
