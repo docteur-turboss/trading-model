@@ -29,7 +29,11 @@ interface SymbolState {
 	lastClose?: number;
 	/** Fetch cursor read from the newest persisted candle (once per process). */
 	cursorLoaded: boolean;
+	/** Cycles in a row that held the cursor before a dropped candle. */
+	holds: number;
 }
+
+const MAX_HOLDS = 3;
 
 /**
  * Runs the scrape of every tracked symbol. Each symbol is isolated: its
@@ -100,15 +104,25 @@ export class WorkerOrchestrator {
 		this._deps.source.confirm?.(symbol);
 		getLogger().debug("Data persisted");
 		// Moves past the last persisted candle; a failed cycle is fetched again.
+		// A candle dropped for a price jump is read again, MAX_HOLDS times at most:
+		// a level change is confirmed by the candles after it, not by waiting.
+		const { heldFrom } = snapshot;
+		const held = heldFrom !== undefined && state.holds < MAX_HOLDS;
+		state.holds = held ? state.holds + 1 : 0;
 		const last = snapshot.candles?.at(-1);
-		if (last) {
+		if (held) {
+			state.cursor = heldFrom;
+			state.lastClose =
+				snapshot.candles?.filter((candle) => candle.timestamp < heldFrom).at(-1)
+					?.close ?? state.lastClose;
+		} else if (last) {
 			state.cursor = UnixTimestamp.of(last.closeTimestamp + 1);
 			state.lastClose = last.close;
 		}
 	}
 
 	private _stateOf(symbol: TradingSymbol): SymbolState {
-		const state = this._states.get(symbol) ?? { cursorLoaded: false };
+		const state = this._states.get(symbol) ?? { cursorLoaded: false, holds: 0 };
 		this._states.set(symbol, state);
 		return state;
 	}
