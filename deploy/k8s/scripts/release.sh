@@ -270,6 +270,7 @@ monitoring() {
 		--set-string "podAnnotations.checksum/provisioning=$sum" || return 1
 	helm template blackbox-exporter "$charts/prometheus-blackbox-exporter-12.1.1.tgz" -n "$ns" \
 		-f "$infra/blackbox-values.yaml" || return 1
+	echo ---
 	kubectl create configmap prometheus-rules -n "$ns" --from-file=alerting.yml="$infra/config/alerting.yml" --dry-run=client -o yaml
 	printf -- '---\napiVersion: v1\nkind: Secret\nmetadata:\n  name: alertmanager-config\n  namespace: %s\nstringData:\n  alertmanager.yml: |\n' "$ns"
 	sed 's/^/    /' "$infra/config/alertmanager.yml"
