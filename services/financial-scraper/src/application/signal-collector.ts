@@ -55,6 +55,32 @@ type CollectionResult =
 	| "rate_limited"
 	| (typeof FAILURES)[number];
 
+class StageError extends Error {
+	constructor(
+		readonly result: CollectionResult,
+		readonly error: unknown
+	) {
+		super(String(error));
+	}
+}
+const stage = <Out>(result: CollectionResult, run: () => Out | Promise<Out>) =>
+	Promise.resolve()
+		.then(run)
+		.catch((error: unknown) => {
+			throw new StageError(result, error);
+		});
+/** An HTTP failure an adapter finds in a 200 body is still a fetch failure: it quarantines. */
+function classify(err: unknown): CollectionResult {
+	const error = err instanceof StageError ? err.error : err;
+	if (error instanceof HttpStatusError) {
+		return "fetch_error";
+	}
+	if (error instanceof InvalidPayloadError) {
+		return "invalid_payload";
+	}
+	return err instanceof StageError ? err.result : "fetch_error";
+}
+
 /** A 429 is a deferral (quarantine until Retry-After), not an outage: SignalSourceStale catches a long one. */
 const IsRateLimit = (failure?: Error) =>
 	failure instanceof HttpStatusError && failure.status === 429;
@@ -345,7 +371,7 @@ export class SignalCollector {
 		request: SourceRequest,
 		signal?: AbortSignal
 	): Promise<Error | undefined> {
-		let result: CollectionResult = "fetch_error";
+		let result: CollectionResult = "success";
 		let fetchFailure: Error | undefined;
 		let cut = false;
 		const ingestedAt = this._deps.now();
@@ -364,67 +390,69 @@ export class SignalCollector {
 				this._markSuccess(source.id, ingestedAt);
 				return undefined;
 			}
-			result = "invalid_payload";
 			let signals: Signal[] = [];
 			let count: number;
 			const adapter = this._deps.adapters.get(source.adapter);
 			if (adapter && "normalizeDocuments" in adapter) {
 				// Document ids hash the source and the item key: a replay stores nothing twice.
-				const documents = adapter
-					.normalizeDocuments(payload)
-					.map(({ key, text, ...record }) => ({
-						...record,
-						...(source.namesPersons && {
-							title: "",
-							url: new URL(record.url).origin,
-						}),
-						id: createHash("sha256")
-							.update(JSON.stringify([source.id, key]))
-							.digest("hex"),
-						sourceId: source.id,
-						enrichment: {
-							...enrich(
-								source.allLitigation ? `${text}\nlitigation` : text,
-								this._deps.assets.values()
-							),
-							titleHash: titleHash(record.title),
-							reliability: source.reliabilityScore,
-						},
-					}));
-				result = "store_error";
-				await this._deps.documents.save(documents);
+				const documents = await stage("invalid_payload", () =>
+					adapter
+						.normalizeDocuments(payload)
+						.map(({ key, text, ...record }) => ({
+							...record,
+							...(source.namesPersons && {
+								title: "",
+								url: new URL(record.url).origin,
+							}),
+							id: createHash("sha256")
+								.update(JSON.stringify([source.id, key]))
+								.digest("hex"),
+							sourceId: source.id,
+							enrichment: {
+								...enrich(
+									source.allLitigation ? `${text}\nlitigation` : text,
+									this._deps.assets.values()
+								),
+								titleHash: titleHash(record.title),
+								reliability: source.reliabilityScore,
+							},
+						}))
+				);
+				await stage("store_error", () => this._deps.documents.save(documents));
 				count = documents.length;
 			} else {
-				signals = this._toSignals(source, request, payload, ingestedAt);
-				result = "store_error";
-				const stale = await this._staleHistory(source, request, signals);
+				signals = await stage("invalid_payload", () =>
+					this._toSignals(source, request, payload, ingestedAt)
+				);
+				const stale = await stage("store_error", () =>
+					this._staleHistory(source, request, signals)
+				);
 				if (stale) {
-					result = "fetch_error";
 					const pages = await this._fetchHistory(
 						source,
 						stale.requests,
 						signal
 					);
-					result = "invalid_payload";
 					// One save with the received window: the series changes scale at once or not at all.
-					signals = [
+					signals = await stage("invalid_payload", () => [
 						...pages.flatMap((page) =>
 							this._toSignals(source, request, page, ingestedAt, true)
 						),
 						...signals,
-					];
-					result = "restatement_gap";
-					_assertCovered(stale.stored, signals);
-					result = "store_error";
+					]);
+					await stage("restatement_gap", () =>
+						_assertCovered(stale.stored, signals)
+					);
 				}
-				await this._deps.store.save(signals, source.restated);
+				await stage("store_error", () =>
+					this._deps.store.save(signals, source.restated)
+				);
 				count = signals.length;
 			}
 			// A {date-N} URL changes every day: its validators would only push the others out.
 			if (!request.url.includes("{date-")) {
-				worker.confirm?.(url);
+				await stage("store_error", () => worker.confirm?.(url));
 			}
-			result = "success";
 			this._markSuccess(source.id, ingestedAt);
 			// observedAt === ingestedAt: the source gave no date, the gauge would follow the clock.
 			const dated = signals.filter((sig) => sig.observedAt !== sig.ingestedAt);
@@ -446,18 +474,12 @@ export class SignalCollector {
 				cut = true;
 				return undefined;
 			}
-			if (err instanceof HttpStatusError) {
-				// `result` is already "invalid_payload" here: without this, an HTTP failure an adapter finds in a 200 body would never quarantine.
-				result = "fetch_error";
-			}
-			if (err instanceof InvalidPayloadError) {
-				result = "invalid_payload";
-			}
+			const error = err instanceof StageError ? err.error : err;
+			result = classify(err);
 			if (
-				result === "fetch_error" &&
+				error instanceof HttpStatusError &&
 				source.accessPolicy.notFoundIsEmpty &&
-				err instanceof HttpStatusError &&
-				err.status === 404
+				error.status === 404
 			) {
 				result = "not_found";
 				this._markSuccess(source.id, ingestedAt);
@@ -467,11 +489,12 @@ export class SignalCollector {
 				return undefined;
 			}
 			if (result === "fetch_error") {
-				fetchFailure = err instanceof Error ? err : new Error(String(err));
+				fetchFailure =
+					error instanceof Error ? error : new Error(String(error));
 			}
 			getLogger().error("Signal collection failed", {
 				context: { source: source.id, subject: request.subject, result },
-				error: err,
+				error,
 			});
 		} finally {
 			if (!cut) {
