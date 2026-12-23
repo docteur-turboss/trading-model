@@ -12,6 +12,7 @@ import {
 	CANDLES_REJECTED_TOTAL,
 	SNAPSHOT_PARTS_FAILED_TOTAL,
 } from "../../../config/metrics";
+import { MINUTE_MS } from "../../../domain/cron-period";
 import type {
 	MarketDataSnapshot,
 	SnapshotPart,
@@ -28,11 +29,7 @@ import type { BinanceClient } from "./binance.client";
 import { normalizeCandles } from "./normalizers/candles";
 import { normalizeOrderBook } from "./normalizers/order-book";
 import { normalizeTicker24h } from "./normalizers/ticker";
-import {
-	MINUTE_MS,
-	normalizeTradeBars,
-	type RawTradeWindow,
-} from "./normalizers/trades";
+import { normalizeTradeBars, type RawTradeWindow } from "./normalizers/trades";
 
 /** Raw answer of each Binance endpoint; absent when that request failed. */
 interface RawBinanceData {

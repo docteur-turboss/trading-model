@@ -7,8 +7,6 @@ import { MINUTE_MS } from "../../../../domain/cron-period";
 import type { TradeBarData } from "../../../../domain/market-data.types";
 import type { BinanceAggTrade } from "../binance.api";
 
-export { MINUTE_MS };
-
 /** Aggregate trades of the minutes in [from, to), both minute boundaries. */
 export interface RawTradeWindow {
 	trades: BinanceAggTrade[];

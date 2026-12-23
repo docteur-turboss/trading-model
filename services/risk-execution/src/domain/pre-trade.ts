@@ -58,8 +58,6 @@ export function preTradeReject(ctx: PreTradeContext): string | null {
 	);
 }
 
-export { marketableLimit };
-
 const orderPrice = ({ intent, market, limits }: PricedContext): number =>
 	intent.limitPrice ?? marketableLimit(intent.side, market, limits);
 
