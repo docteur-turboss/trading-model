@@ -13,7 +13,7 @@ interface WindowingSettings {
 
 /** Contiguous candle count and whether it covers every training window. */
 export function assessTrainingData(
-	candles: readonly CandleData[],
+	candles: CandleData[],
 	windowing: WindowingSettings
 ): { count: number; enough: boolean } {
 	const count = contiguousCandles(candles).length;
