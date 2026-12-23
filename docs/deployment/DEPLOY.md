@@ -157,17 +157,17 @@ Test: `bash tests/k8s/verify-release.test.sh`; `tests/k8s/run-kind.sh verify` ru
 
 ### Database rollback
 
-The automatic rollback never touches the schema. Roll it back only if the N+1 migrations broke N, once the services run N again, with a recent backup, and with `MIGRATE_IMAGE` pinned to the digest of the release that **applied** the migrations (an older image lacks the `.down.sql` of newer ones):
+The automatic rollback never touches the schema. Roll it back only if the N+1 migrations broke N, once the services run N again, with a recent backup, and with `MIGRATE_TAG` set to the release that **applied** the migrations (an older image lacks the `.down.sql` of newer ones; its digest is resolved and cosign-verified; or pin `MIGRATE_IMAGE`):
 
 ```bash
 NS=trading-model-staging
 # Applied migrations
 kubectl exec -n "$NS" mysql-0 -c mysql -- sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "SELECT id FROM financial_scraper._migrations ORDER BY id"'
 # Roll back the last N migrations (default 1), or all
-MIGRATE_IMAGE=<registry>/db-migrate@sha256:<digest-of-release-N+1> bash deploy/k8s/scripts/release.sh migrate-down "$NS" [N|all]
+IMAGE_REGISTRY=ghcr.io/<owner> GITHUB_REPOSITORY=<owner>/<repo> MIGRATE_TAG=vX.Y.Z bash deploy/k8s/scripts/release.sh migrate-down "$NS" [N|all]
 ```
 
-`<registry>` is `${IMAGE_REGISTRY:-ghcr.io/<owner>}`, not the logical name `ghcr.io/trading-model/`. Verify: rerun the `SELECT` (rolled-back ids are gone), read `kubectl logs -n "$NS" job/db-migrate-down`, run the smoke test.
+Verify: rerun the `SELECT` (rolled-back ids are gone), read `kubectl logs -n "$NS" job/db-migrate-down`, run the smoke test.
 
 - Destructive migrations do not return data: `004_fix_market_data_primary_keys` down re-adds `id` to the primary keys, not what the up step discarded. Restore instead (`restore-k8s.sh --until <instant>`, [BACKUP_DR.md](BACKUP_DR.md#point-in-time-restore---until-adr-0031)).
 - A failed run resumes at the failed statement: check `_migration_steps` before rerunning.
