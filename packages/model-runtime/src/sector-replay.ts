@@ -386,6 +386,91 @@ function checkNetworks(
 	}
 }
 
+type Engine = ReturnType<typeof inferenceEngine>;
+
+/** Each analyst's raw output on its own asset's bar. */
+function analystOutputs(
+	steps: readonly CandleStep[],
+	analysts: readonly Engine[],
+	assets: readonly { analyst: SectorNetwork }[]
+) {
+	return analysts.map((engine, idx) => {
+		const network = assets[idx].analyst.genome.network;
+		const market = applyInputMask(
+			steps[idx].features.toFloat32Array(),
+			network.inputMask
+		);
+		// An analyst observes no position: inputs past the market features stay 0.
+		const padded = new Float32Array(network.inputDim);
+		padded.set(market.subarray(0, network.inputDim));
+		return engine.forward(padded).output;
+	});
+}
+
+/** Each sector's pooled signal, manager weights and exposure. */
+function sectorDecisions(
+	outputs: readonly ArrayLike<number>[],
+	sectors: readonly {
+		assets: readonly { analyst: SectorNetwork }[];
+		pooling: PoolingMode;
+	}[],
+	managers: readonly Engine[],
+	widths: readonly number[],
+	starts: readonly number[]
+) {
+	return sectors.map((sector, idx) => {
+		const own = outputs
+			.slice(starts[idx], starts[idx] + sector.assets.length)
+			.map((output, pos) =>
+				toAssetSignal(
+					output,
+					widths[idx],
+					sector.assets[pos].analyst.genome.analyst
+				)
+			);
+		const pooled = poolSignals(own, sector.pooling);
+		return {
+			pooled,
+			...sectorDecision(
+				own.map(
+					(signal) =>
+						managers[idx].forward(Float32Array.from([...signal, ...pooled]))
+							.output
+				)
+			),
+		};
+	});
+}
+
+/** Target share of every asset the bar decides (all, or the `deciding` ones). */
+function barTargets(
+	decided: ReturnType<typeof sectorDecisions>,
+	sectorShares: readonly number[],
+	deciding: ReadonlySet<number> | undefined,
+	bar: {
+		assets: readonly { symbol: string }[];
+		steps: readonly CandleStep[];
+		starts: readonly number[];
+	},
+	hedge: number
+) {
+	return decided.flatMap((sector, sectorIdx) =>
+		sector.weights.flatMap((weight, pos) => {
+			const idx = bar.starts[sectorIdx] + pos;
+			return deciding && !deciding.has(idx)
+				? []
+				: [
+						{
+							symbol: bar.assets[idx].symbol,
+							fill: bar.steps[idx].fillPrice,
+							share: weight * sectorShares[sectorIdx] - (idx === 0 ? hedge : 0),
+							price: bar.steps[idx].price,
+						},
+					];
+		})
+	);
+}
+
 /**
  * Replays sectors (ADR-0076 §3, §7) on one shared-cash portfolio, filling at
  * the next bar's open (ADR-0066): analysts read their own asset, each manager
@@ -491,39 +576,8 @@ export function replaySectors(input: {
 		lastTs = ts;
 		// Closed out: nothing is reopened on this bar.
 		const called = wallet.marginCall();
-		const outputs = analysts.map((engine, idx) => {
-			const network = assets[idx].analyst.genome.network;
-			const market = applyInputMask(
-				steps[idx].features.toFloat32Array(),
-				network.inputMask
-			);
-			// An analyst observes no position: inputs past the market features stay 0.
-			const padded = new Float32Array(network.inputDim);
-			padded.set(market.subarray(0, network.inputDim));
-			return engine.forward(padded).output;
-		});
-		const decided = sectors.map((sector, idx) => {
-			const own = outputs
-				.slice(starts[idx], starts[idx] + sector.assets.length)
-				.map((output, pos) =>
-					toAssetSignal(
-						output,
-						widths[idx],
-						sector.assets[pos].analyst.genome.analyst
-					)
-				);
-			const pooled = poolSignals(own, sector.pooling);
-			return {
-				pooled,
-				...sectorDecision(
-					own.map(
-						(signal) =>
-							managers[idx].forward(Float32Array.from([...signal, ...pooled]))
-								.output
-					)
-				),
-			};
-		});
+		const outputs = analystOutputs(steps, analysts, assets);
+		const decided = sectorDecisions(outputs, sectors, managers, widths, starts);
 		if (lastPrices) {
 			const previous = lastPrices;
 			history.push(
@@ -567,21 +621,12 @@ export function replaySectors(input: {
 						eventK
 					)
 				: undefined;
-		const targets = decided.flatMap((sector, sectorIdx) =>
-			sector.weights.flatMap((weight, pos) => {
-				const idx = starts[sectorIdx] + pos;
-				return deciding && !deciding.has(idx)
-					? []
-					: [
-							{
-								symbol: assets[idx].symbol,
-								fill: steps[idx].fillPrice,
-								share:
-									weight * sectorShares[sectorIdx] - (idx === 0 ? hedge : 0),
-								price: steps[idx].price,
-							},
-						];
-			})
+		const targets = barTargets(
+			decided,
+			sectorShares,
+			deciding,
+			{ assets, steps, starts },
+			hedge
 		);
 		if (!called) {
 			rebalance(wallet, targets);
