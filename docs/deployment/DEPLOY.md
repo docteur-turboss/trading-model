@@ -145,13 +145,15 @@ market data may be missing until first seen, then must stay.
 
 Critical alerts already firing before the deploy are recorded (`release.sh
 firing-critical`, `VERIFY_BASELINE_FILE`) and only reported (same `alertname` +
-`job` = same alert). The market-data check is skipped and `MarketDataStale` ignored
-(`VERIFY_REQUIRE_FRESH_DATA=false`).
+`job` = same alert). By default the market-data check only warns and
+`MarketDataStale` is ignored (`MARKET_DATA_RECOVERY_MODE=warn`, `VERIFY_REQUIRE_FRESH_DATA=false`).
 
 | Variable (GitHub environment) | Default | Role |
 |---|---|---|
 | `VERIFY_WINDOW_SECONDS` | `600` | Observation window (`0` = one pass) |
 | `VERIFY_INTERVAL_SECONDS` | `60` | Pause between passes |
+| `MARKET_DATA_RECOVERY_MODE` | `warn` | Candles not back in time: `warn` or `fail` (`release.sh verify-market-data`) |
+| `VERIFY_REQUIRE_FRESH_DATA` | `false` | `true` makes stale market data (`MarketDataStale`) fail the gate |
 | `VERIFY_EXTERNAL_URL` | unset | Optional real ingress URL (`https://host`) also called with the key, once hosts are defined |
 
 Test: `bash tests/k8s/verify-release.test.sh`; `tests/k8s/run-kind.sh verify` runs the same command.

@@ -760,10 +760,12 @@ jobs:
           bash deploy/k8s/scripts/release.sh smoke-test "$NAMESPACE"
 
       # financial-scraper rolls with Recreate: collection pauses about a minute.
-      # Candles not back in time only warn.
+      # Candles not back in time only warn, unless MARKET_DATA_RECOVERY_MODE says otherwise.
       - name: Verify market data resumed
+        env:
+          MARKET_DATA_RECOVERY_TIMEOUT: '600'
+          MARKET_DATA_RECOVERY_MODE: ${{ vars.MARKET_DATA_RECOVERY_MODE || 'warn' }}
         run: |
-          export MARKET_DATA_RECOVERY_TIMEOUT=600 MARKET_DATA_RECOVERY_MODE=warn
           bash deploy/k8s/scripts/release.sh verify-market-data "$NAMESPACE"
 
       # Functional gate over an observation window: API call through edge-proxy
@@ -774,8 +776,7 @@ jobs:
           VERIFY_WINDOW_SECONDS: ${{ vars.VERIFY_WINDOW_SECONDS || '600' }}
           VERIFY_INTERVAL_SECONDS: ${{ vars.VERIFY_INTERVAL_SECONDS || '60' }}
           VERIFY_EXTERNAL_URL: ${{ vars.VERIFY_EXTERNAL_URL }}
-          # Missing market data only warns (verify-market-data above).
-          VERIFY_REQUIRE_FRESH_DATA: 'false'
+          VERIFY_REQUIRE_FRESH_DATA: ${{ vars.VERIFY_REQUIRE_FRESH_DATA || 'false' }}
         run: |
           bash deploy/k8s/scripts/release.sh verify-release "$NAMESPACE"
 
