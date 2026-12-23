@@ -195,10 +195,11 @@ export class Trainer {
 		// shortcut: no analyst is trained for grouped symbols (FEATURE_SECTOR_MANAGER ignored here), train one per symbol when sectors need them.
 		return await this._start(symbols[0], async (signal) => {
 			const session = await this._runSession(symbols[0], windowSets, signal);
-			const trunk = trunkSha256(
-				session.bestGenome.trainedWeights as Float32Array,
-				session.bestGenome
-			);
+			const weights = session.bestGenome.trainedWeights;
+			if (!weights) {
+				throw new Error("best genome has no trained weights");
+			}
+			const trunk = trunkSha256(weights as Float32Array, session.bestGenome);
 			const components: ModelComponent[] = [
 				{
 					role: "trunk",

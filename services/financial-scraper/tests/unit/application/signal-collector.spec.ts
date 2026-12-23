@@ -12,14 +12,16 @@ jest.mock("@trading-model/contracts/logger-registry", () => ({
 }));
 
 import {
-	recordSourceTerms,
-	restoreFreshness,
 	SignalCollector,
 	type SignalCollectorDeps,
+} from "../../../src/application/signal-collector";
+import {
+	recordSourceTerms,
+	restoreFreshness,
 	scheduledSources,
 	signalUserAgent,
 	zeroCollectionFailures,
-} from "../../../src/application/signal-collector";
+} from "../../../src/application/signal-sources-setup";
 import {
 	SIGNAL_COLLECTIONS_TOTAL,
 	SIGNAL_LAST_SUCCESS,
