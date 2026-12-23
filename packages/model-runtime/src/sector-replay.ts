@@ -646,6 +646,10 @@ export function replaySectors(input: {
 		const decided = sectorDecisions(outputs, sectors, managers, widths, starts);
 		if (lastPrices) {
 			history.push(barReturns(steps, lastPrices, sectors, starts));
+			// Only the last VAR_WINDOW rows are read (riskInput).
+			if (history.length > VAR_WINDOW) {
+				history.shift();
+			}
 		}
 		lastPrices = steps.map((step) => step.price);
 		const sectorShares = sectorSharesOf(
