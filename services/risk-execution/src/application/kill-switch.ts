@@ -1,4 +1,9 @@
-import { type KillTarget, limitBreaches, yearLoss } from "../domain/accounting";
+import {
+	isStale,
+	type KillTarget,
+	limitBreaches,
+	yearLoss,
+} from "../domain/accounting";
 import { engages } from "../domain/kill-switch";
 import { HARD_CEILINGS } from "../domain/limits";
 import { equity } from "../domain/state";
@@ -202,10 +207,8 @@ export class KillSwitch {
 	async checkStale(now: number): Promise<void> {
 		const { state, deps } = this._ctx;
 		const priced = this._ctx.pricedSymbols();
-		const stale = priced.filter(
-			(sym) =>
-				now - state.marks[sym].at >
-				(state.marks[sym].maxAgeMs ?? deps.limits.haltAgeMs)
+		const stale = priced.filter((sym) =>
+			isStale(state.marks[sym], now, deps.limits.haltAgeMs)
 		);
 		for (const sym of stale) {
 			await this.trigger(sym, "stale_data");

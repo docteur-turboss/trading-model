@@ -13,6 +13,9 @@ import {
 } from "../../../src/env/multi-asset-wallet";
 import { makePRNG } from "../../../src/prng";
 
+const cashOf = (w: ReturnType<typeof createWallet>) =>
+	w.getValuation() - w.getPosition() * w.getPrice();
+
 const make = (cfg: Partial<Parameters<typeof createWallet>[0]> = {}) =>
 	createWallet({
 		initialCash: Cash.of(1000),
@@ -45,7 +48,7 @@ describe("Wallet module", () => {
 			maxExposureFraction: 1,
 		});
 		const state = () => [
-			wallet.getCash(),
+			cashOf(wallet),
 			wallet.getPosition(),
 			wallet.getPrice(),
 			wallet.getValuation(),
@@ -89,7 +92,7 @@ describe("Wallet module", () => {
 		});
 		expect(wallet.buy(Volume.of(3))).toBe(false);
 		expect(wallet.buy(Volume.of(0))).toBe(false);
-		expect(wallet.getCash()).toBe(100);
+		expect(wallet.getValuation()).toBe(100);
 		expect(wallet.getPosition()).toBe(0);
 
 		wallet.buy(Volume.of(1));
@@ -142,7 +145,7 @@ describe("Wallet module", () => {
 			(amount, fill, paid) => {
 				const wallet = costly();
 				expect(wallet.buy(Volume.of(amount), fill)).toBe(true);
-				expect(wallet.getCash()).toBeCloseTo(1000 - paid, 8);
+				expect(cashOf(wallet)).toBeCloseTo(1000 - paid, 8);
 				expect(wallet.getPrice()).toBe(100);
 			}
 		);
@@ -150,10 +153,10 @@ describe("Wallet module", () => {
 		test("a sale receives fill × (1 − cost) minus the fee", () => {
 			const wallet = costly();
 			wallet.buy(Volume.of(2), Price.of(100));
-			const cash = Number(wallet.getCash());
+			const cash = cashOf(wallet);
 			expect(wallet.sell(Volume.of(2), Price.of(110))).toBe(true);
 			// 2 × 110 × 0.9995 = 219.89, fee 0.21989
-			expect(wallet.getCash()).toBeCloseTo(cash + 219.89 - 0.21989, 8);
+			expect(cashOf(wallet)).toBeCloseTo(cash + 219.89 - 0.21989, 8);
 		});
 
 		test("rejects an invalid fill price", () => {
@@ -172,12 +175,16 @@ describe("MultiAssetWallet", () => {
 		executionCostRate: Percentage.of(0.0005),
 		maxExposureFraction: 0.5,
 	};
+	const cash = (w: MultiAssetWallet) =>
+		w.valuation() -
+		w.position("A") * w.price("A") -
+		w.position("B") * w.price("B");
 
 	test("assets share one cash balance that never goes negative", () => {
 		const w = new MultiAssetWallet(shared, ["A", "B"]);
 		expect(w.buy("A", Volume.of(10), Price.of(50))).toBe(true);
 		expect(w.buy("B", Volume.of(10), Price.of(50))).toBe(false);
-		expect(w.cash).toBeGreaterThanOrEqual(0);
+		expect(cash(w)).toBeGreaterThanOrEqual(0);
 		expect(w.position("B")).toBe(0);
 		expect(w.valuation()).toBeLessThan(1000);
 	});
@@ -198,13 +205,10 @@ describe("MultiAssetWallet", () => {
 		const before = Number(w.valuation());
 		w.setPrice("B", Price.of(60));
 		expect(before - Number(w.valuation())).toBeCloseTo(100, 6);
-		const cash = Number(w.cash);
+		const held = cash(w);
 		w.finance(0.01);
 		// Short 10 x 60.
-		expect(cash - Number(w.cash)).toBeCloseTo(
-			(Math.max(0, -cash) + 600) * 0.01,
-			6
-		);
+		expect(held - cash(w)).toBeCloseTo((Math.max(0, -held) + 600) * 0.01, 6);
 		expect(w.marginCall()).toBe(false);
 		w.setPrice("A", Price.of(20));
 		expect(w.marginCall()).toBe(true);

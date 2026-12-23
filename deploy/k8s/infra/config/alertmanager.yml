@@ -1,4 +1,4 @@
-# One file for compose (mounted) and K8s (ConfigMap alertmanager-config).
+# One file for compose (mounted) and K8s (Secret alertmanager-config).
 #
 # Alertmanager expands no environment variable: credentials are files under
 # /etc/alertmanager-credentials, read at send time (a missing file fails that
@@ -34,6 +34,7 @@ route:
     # Pushover key never swallows them.
     - matchers: ['severity="critical"']
       receiver: critical-receiver
+      repeat_interval: 3h # Pushover expire: a longer repeat leaves a silent gap
       continue: true
     - matchers: ['severity="critical"']
       receiver: default-receiver

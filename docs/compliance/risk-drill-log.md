@@ -10,6 +10,22 @@
 
 Add one entry per drill, newest first, in the pull request that follows it. Never edit a past entry: add a correction under it. Format of [dr-exercise-log.md](dr-exercise-log.md).
 
+## 2026-12-22 — Kill switch drill in process after the service changes of November-December (issue #4715)
+
+| Field | Value |
+|---|---|
+| **Scenario** | Policy § 7, steps 1 to 8, against the service at commit `5a441f900` (automatic exit #3799, cumulative floor, `not_reconciled` on `reduce` #4525) |
+| **Environment** | Paper: simulated broker (file-backed ledger), service state in files, no live key. In process, by `services/risk-execution/tests/drill/kill-switch-drill.spec.ts` (`bun run --filter risk-execution test`). No staging run: the deployed-environment steps of the 2026-11-22 entry (pod restart, admin routes through `kubectl exec`, alerts in Prometheus) were not re-run |
+| **Operator** | Agent session of issue #4715, for the project owner |
+| **Result** | **Passed** in process, steps 1 to 8. Not a staging drill |
+
+| Step | Expected | Observed |
+|---|---|---|
+| 1 to 7 | as in the 2026-11-20 entry | as expected; switch to last cancellation 2 ms (symbol and global), intent refused after 2 ms |
+| 8. Drawdown stop (0.05 BTC bought at 60 000, price to 48 000, limit 0.5 %, two reads) | global switch `drawdown`, exit order sent, position 0 | as expected; two reads to position at zero 7 ms; exit loss 608 of 100 000 (600 of price move plus costs) |
+
+The test fails when the call to `exitPositions` is disabled (position stays at 0.05).
+
 ## 2026-11-20 — Kill switch drill before paper trading (issue #1695)
 
 | Field | Value |

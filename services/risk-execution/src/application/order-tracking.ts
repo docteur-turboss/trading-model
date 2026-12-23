@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Order } from "@trading-model/contracts/order-intent";
-import { applyFill, reconciliationDiffs } from "../domain/accounting";
+import { applyFill, isStale, reconciliationDiffs } from "../domain/accounting";
 import { FINAL } from "../domain/order";
 import type { BrokerAccount, BrokerOrderView } from "../domain/ports";
 import { marketableLimit } from "../domain/pre-trade";
@@ -136,7 +136,7 @@ export class OrderTracking {
 		for (const sym of Object.keys(state.positions)) {
 			// Read at each turn: a nested kill-switch exit may already have closed it.
 			const held = state.positions[sym];
-			const price = state.marks[sym]?.price;
+			const mark = state.marks[sym];
 			const side = held < 0 ? "buy" : "sell";
 			const closing = Object.values(state.orders)
 				.filter(
@@ -144,7 +144,17 @@ export class OrderTracking {
 				)
 				.reduce((total, open) => total + open.quantity - open.filledQty, 0);
 			const quantity = Math.abs(held) - closing;
-			if (quantity <= 0 || !price || (symbol !== null && sym !== symbol)) {
+			if (
+				quantity <= 0 ||
+				!mark?.price ||
+				(symbol !== null && sym !== symbol)
+			) {
+				continue;
+			}
+			const { price } = mark;
+			// Never priced on a stale mark: the stop retries at each tick until a fresh one (issue #4711).
+			if (isStale(mark, this._ctx.now(), deps.limits.haltAgeMs)) {
+				this._ctx.emit("exit.deferred", { symbol: sym, markAt: mark.at });
 				continue;
 			}
 			const clientOrderId = `exit-${randomUUID()}`;

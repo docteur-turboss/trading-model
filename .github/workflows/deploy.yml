@@ -322,6 +322,14 @@ jobs:
             echo "::error::$file turns Grafana OIDC on without GRAFANA_OIDC_ALLOWED_DOMAINS (docs/deployment/secrets.md)"
             exit 1
           fi
+          # Key name regex of services/api-gateway/src/shared/api-keys.ts: api-gateway refuses to start otherwise.
+          bad=$(sed -nE "s/^ +AUTH_TOKENS: [\"']?([^\"']*)[\"']?\$/\1/p" <<<"$plain" | tr ',' '\n' |
+            sed -E 's/^[[:space:]]+//; /^$/d; /:/!s/.*/(entry without name)/; s/:.*//' |
+            { grep -vE '^(op|svc)-[a-z0-9-]{1,32}$' || [ $? = 1 ]; } | paste -sd ' ' -)
+          if [ -n "$bad" ]; then
+            echo "::error::$file has AUTH_TOKENS key names not matching (op|svc)-[a-z0-9-]{1,32}: $bad (ADR-0059)"
+            exit 1
+          fi
 
       # Grafana is reachable only from allowed CIDRs (issue #1630; docs/deployment/DEPLOY.md).
       - name: Check Grafana allowed CIDRs

@@ -365,13 +365,12 @@ mysql_users() {
 	[ -n "$job" ] || return 1
 	kubectl delete job db-migrate-user -n "$ns" --ignore-not-found &&
 		kubectl apply -n "$ns" -f - <<<"$job" &&
-		bash "$ROOT/deploy/k8s/scripts/wait-job.sh" "$ns" db-migrate-user "$((180 * FACTOR))"
+		bash "$ROOT/deploy/k8s/scripts/wait-job.sh" "$ns" db-migrate-user 180
 }
 
 # GET https URL $3 from container $2 of $1 with the pod's own SVID (node: the images ship no curl).
 svid_get() {
-  kubectl exec -n "$NAMESPACE" "$1" -c "$2" -- \
-    node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/";require("https").get(process.argv[1],{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),ca:f.readFileSync(d+"ca.crt"),servername:process.env.SERVICE_NAME},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("error",()=>process.exit(1))' "$3"
+  kubectl exec -n "$NAMESPACE" "$1" -c "$2" -- node /app/probe.js "$3"
 }
 
 cmd_migrate_down() {

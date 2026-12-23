@@ -1,6 +1,7 @@
 import { DEFAULT_ACTION_SET } from "@trading-model/model-runtime/agent/action-mapper";
 import { crossoverInputMask } from "@trading-model/model-runtime/agent/input-mask";
 import type { PositiveInt } from "@trading-model/primitives/primitives";
+import { either as eitherOf } from "../utils";
 import { encodersOfMask } from "./encoders";
 import type { LayerGenome, NetworkGenome } from "./types";
 
@@ -10,8 +11,7 @@ export function crossoverNetwork(ctx: {
 	rng: () => number;
 }): NetworkGenome {
 	const { left, right, rng } = ctx;
-	const either = <TGene>(geneA: TGene, geneB: TGene): TGene =>
-		rng() < 0.5 ? geneA : geneB;
+	const either = eitherOf(rng);
 
 	// The child takes the action set and output layer size of one parent.
 	const outputParent =

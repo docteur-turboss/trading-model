@@ -20,7 +20,7 @@ type Sectors = Parameters<typeof replaySectors>[0]["sectors"];
 export interface Hierarchy {
 	manifest: ModelManifest;
 	network: SectorNetwork;
-	intervalMs: number;
+	replay: NonNullable<ModelManifest["replay"]>;
 	sectors: {
 		manager: SectorNetwork;
 		pooling: NonNullable<ModelManifest["pooling"]>;
@@ -85,14 +85,14 @@ export async function loadHierarchy(
 	if (manifest.admission?.admissible !== true) {
 		return "not-admissible";
 	}
-	const intervalMs = manifest.replay?.intervalMs;
+	const { replay } = manifest;
 	const refs = components(manifest);
 	if (refs.length === 0) {
 		return "no-components";
 	}
 	if (
-		intervalMs === undefined ||
-		!isSupportedInterval(intervalMs) ||
+		replay === undefined ||
+		!isSupportedInterval(replay.intervalMs) ||
 		refs.length !== (manifest.components ?? []).length
 	) {
 		return "unsupported-interval";
@@ -122,7 +122,7 @@ export async function loadHierarchy(
 			assets,
 		});
 	}
-	return { manifest, network, intervalMs, sectors };
+	return { manifest, network, replay, sectors };
 }
 
 /** Every market symbol the hierarchy decides. */
@@ -146,10 +146,8 @@ export function targetShares(input: {
 	peak: number;
 }): { shares: { symbol: string; share: number }[]; barReturn: number } {
 	const { hierarchy, capital } = input;
-	const { replay, riskLimits: limits } = hierarchy.manifest;
-	if (!replay) {
-		throw new Error("allocator manifest has no replay window");
-	}
+	const { replay } = hierarchy;
+	const { riskLimits: limits } = hierarchy.manifest;
 	const sectors: Sectors = hierarchy.sectors.map((sector) => ({
 		...sector,
 		assets: sector.assets.map((asset) => ({

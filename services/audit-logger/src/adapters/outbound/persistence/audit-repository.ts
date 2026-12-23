@@ -1,5 +1,10 @@
-import { ErrorCode, makeErrorCode } from "@trading-model/contracts/errors";
+import {
+	ErrorCode,
+	errorProp,
+	makeErrorCode,
+} from "@trading-model/contracts/errors";
 import { HTTP_STATUS } from "@trading-model/contracts/http-status";
+import { unavailableError } from "@trading-model/messaging-client/shared/errors";
 import type { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
 import { EVENTS_STORED_TOTAL } from "../../../config/metrics";
 import { computeAuditHash, hashedContentOf } from "../../../domain/audit-chain";
@@ -17,6 +22,17 @@ import {
 import type { AuditEventDocument, AuditEventQuery } from "./filter-builder";
 
 export type { AuditEventDocument, AuditEventQuery };
+
+/** Driver codes of a database that cannot be reached: the event stays in the journal until it is back. */
+const DB_DOWN_CODES: ReadonlySet<string> = new Set([
+	"ECONNREFUSED",
+	"ECONNRESET",
+	"ETIMEDOUT",
+	"EPIPE",
+	"ENOTFOUND",
+	"EAI_AGAIN",
+	"PROTOCOL_CONNECTION_LOST",
+]);
 
 const agentError = makeErrorCode(
 	ErrorCode.Agent,
@@ -82,7 +98,12 @@ export class AuditRepository {
 					this._pending.unshift(...batch);
 					continue;
 				}
-				const err = agentError("Failed to persist audit event", { cause });
+				const code = errorProp(cause, "code");
+				const err = (
+					typeof code === "string" && DB_DOWN_CODES.has(code)
+						? unavailableError
+						: agentError
+				)("Failed to persist audit event", { cause });
 				// Failed before taking its batch: the oldest events fail, the bus retries them.
 				const failed =
 					batch.length > 0 ? batch : this._pending.splice(0, MAX_BATCH);

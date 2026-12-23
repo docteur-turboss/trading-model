@@ -7,6 +7,7 @@ import { sampleGaussian } from "@trading-model/model-runtime/noise";
 import type { PositiveInt } from "@trading-model/primitives/primitives";
 import type { LamarckGenome } from "../genome-fitness";
 import type { MutationGenome } from "../genome-mutation";
+import { clamp } from "../utils";
 import { encodersOfMask } from "./encoders";
 import type { EncoderGenome } from "./types";
 import {
@@ -120,10 +121,7 @@ function _boundTopology(layers: LayerGenome[]): LayerGenome[] {
 	const { maxLayers, minNeurons, maxNeurons } = TOPOLOGY_BOUNDS;
 	return layers.slice(0, maxLayers).map((layer) => ({
 		...layer,
-		neurons: Math.min(
-			maxNeurons,
-			Math.max(minNeurons, layer.neurons)
-		) as PositiveInt,
+		neurons: clamp(layer.neurons, minNeurons, maxNeurons) as PositiveInt,
 	}));
 }
 

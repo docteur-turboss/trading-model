@@ -2,7 +2,7 @@ import type {
 	PositiveInt,
 	SequenceNumber,
 } from "@trading-model/primitives/primitives";
-import { isDeadLetterError } from "../shared/errors";
+import { isDeadLetterError, isUnavailableError } from "../shared/errors";
 
 export enum DlqReason {
 	NoReason = "NO_REASON",
@@ -18,6 +18,9 @@ export function classifyDeliveryError(
 ): string | undefined {
 	if (isDeadLetterError(err)) {
 		return err.reason ?? DlqReason.NoReason;
+	}
+	if (isUnavailableError(err)) {
+		return undefined;
 	}
 	if (deliveryAttempt >= MAX_RETRIES) {
 		return DlqReason.MaxRetriesExceeded;

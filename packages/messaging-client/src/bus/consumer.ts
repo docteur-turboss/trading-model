@@ -12,6 +12,7 @@ import type {
 } from "@trading-model/primitives/primitives";
 import { DurationMs } from "@trading-model/primitives/primitives";
 import { sleep } from "@trading-model/primitives/sleep";
+import { isUnavailableError } from "../shared/errors";
 import { runInMessageTraceContext } from "../shared/trace-context";
 import {
 	ABORT_GRACE_MS,
@@ -317,6 +318,13 @@ export class BusConsumer {
 				// No reason: left pending, due again after the backoff.
 				if (reason) {
 					await deadLetter(reason);
+				} else if (isUnavailableError(err)) {
+					await journal.refundDelivery(
+						group,
+						this._consumer,
+						entry.id,
+						entry.deliveries
+					);
 				}
 				return;
 			}
