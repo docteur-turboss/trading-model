@@ -139,9 +139,8 @@ HELM_DRIVER=configmap helm rollback trading-model <revision> -n trading-model-st
 
 After the smoke test, `deploy.yml` runs `release.sh verify-release <ns>`. Each pass checks
 an API call through `edge-proxy` (200 expected, with the key of Secret `gateway-canary-key`,
-GitHub secret `GATEWAY_CANARY_KEY`, never printed), a candle persisted in the last 15 min and no `severity="critical"` alert firing
-(`Watchdog` excluded). Any failed pass over the window triggers "Rollback on failure";
-market data may be missing until first seen, then must stay.
+GitHub secret `GATEWAY_CANARY_KEY`, never printed) and no `severity="critical"` alert firing
+(`Watchdog` excluded). Any failed pass over the window triggers "Rollback on failure".
 
 Critical alerts already firing before the deploy are recorded (`release.sh
 firing-critical`, `VERIFY_BASELINE_FILE`) and only reported (same `alertname` +
