@@ -8,8 +8,7 @@
   "scripts": {
     "test": "jest",
     "test:coverage": "jest --coverage",
-    "build": "tsc",
-    "dev": "ts-node src/application/index.ts"
+    "build": "tsc"
   },
   "dependencies": {
     "@trading-model/messaging-client": "*",

@@ -81,7 +81,7 @@ Until 2027-02-28 the trainer is measured against an equal-weight buy and hold re
 
 ## Training Pipeline
 
-Self-adaptive multi-objective GA over feedforward deep Q-learning networks. Module layout, GA operators and network internals: [ARCHITECTURE.md](../../services/trader-trainer/ARCHITECTURE.md).
+Self-adaptive multi-objective GA over feedforward deep Q-learning networks.
 
 **Data** (`MarketDataBuffer.getAllWindows()`). `buildMarketSteps()` turns candles into steps (`price`, `features`, `timestamp`). Point in time (ADR-0030): a candle's features read only the candles closed by then and normalisation statistics of those candles; later data never changes an earlier step, and only candles feed the features (ADR-0078), so a new pod and an old one build the same steps. The newest steps are cut off as the test segment (`TRAINER_TEST_SPLIT`, ADR-0068); the rest is split into train and validation (`TRAINER_VALIDATION_SPLIT`), or into folds with `TRAINER_WALK_FORWARD_FOLDS` ≥ 2. With `FEATURE_SIGNAL_INPUTS`, each signal of `TRAINER_SIGNAL_FEATURES` adds a value, an age and a confidence input (ADR-0081).
 

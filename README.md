@@ -17,7 +17,7 @@ Clone, `.env`, first start and a 10-minute walkthrough: [Quick Start](docs/getti
 | API           | Express 5                                                  |
 | Frontend      | None for now — removed, see ADR-0018                       |
 | Security      | mTLS between services; database TLS per ADR-0060           |
-| Databases     | MySQL (single primary, no failover, [ADR-0020](docs/adr/0020-database-topology-as-deployed.md)), Redis (one pod); versions in `docker-compose.yml` |
+| Databases     | MySQL (single primary, no failover, [ADR-0085](docs/adr/0085-single-mysql-pod-accepted.md)), Redis (one pod); versions in `docker-compose.yml` |
 | Validation    | Zod                                                        |
 | Testing       | Jest + Stryker (weekly mutation run)                       |
 | Observability | Prometheus + Grafana + Jaeger + Loki                       |
