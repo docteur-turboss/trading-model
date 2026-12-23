@@ -463,14 +463,23 @@ async function decideHierarchy(
 		skip(ctx, model, "high-water-lost");
 		return;
 	}
-	const { shares, barReturn } = targetShares({
+	const { shares, timestamp, growth } = targetShares({
 		hierarchy,
 		candles,
 		capital: ctx.deps.allocatedCapital,
 		...start,
 	});
-	// A replica that ran this bar first already stored its equity: never apply the return twice.
-	const equity = start.bar >= bar ? start.equity : start.equity * barReturn;
+	// replaySectors cleans the candles: its last bar may be an earlier one.
+	if (timestamp !== bar) {
+		skip(ctx, model, "inconsistent-bar");
+		return;
+	}
+	if (growth === undefined) {
+		skip(ctx, model, "high-water-lost");
+		return;
+	}
+	// Bars after start.bar only: a replica that ran this bar first already stored its equity.
+	const equity = start.equity * growth;
 	await highWater.update(model.version, {
 		bar,
 		equity,

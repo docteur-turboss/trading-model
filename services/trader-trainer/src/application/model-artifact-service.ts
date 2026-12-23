@@ -54,12 +54,12 @@ export async function nextAttempt(
 	symbol: string
 ): Promise<number | undefined> {
 	try {
-		const [latest, versions] = await Promise.all([
+		const [latest, held] = await Promise.all([
 			models.latest(symbol),
-			models.list(symbol),
+			models.count(symbol),
 		]);
 		const recorded = latest?.attempt ?? latest?.admission?.attempt ?? 0;
-		return Math.max(recorded, versions.length) + 1;
+		return Math.max(recorded, held) + 1;
 	} catch (err) {
 		getLogger().warn("Admission attempt rank unavailable, model not stored", {
 			context: { symbol, err: normalizeError(err).message },

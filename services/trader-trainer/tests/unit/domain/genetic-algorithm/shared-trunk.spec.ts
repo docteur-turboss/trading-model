@@ -46,6 +46,7 @@ async function run(group: boolean, options: { failSave?: string } = {}) {
 	const models = {
 		latest: async () => undefined,
 		list: async () => [],
+		count: async () => 0,
 		save: async (artifact: NewModelArtifact) => {
 			if (artifact.symbol === options.failSave) {
 				throw new Error("disk full");
