@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-11
-**Related:** [ADR-0020](./0020-database-topology-as-deployed.md) (database topology), [ADR-0027](./0027-audit-chain-verification-and-anchoring.md) (audit chain, acknowledged losses), [ADR-0017](./0017-no-swallowed-errors.md)
+**Related:** [ADR-0085](./0085-single-mysql-pod-accepted.md) (database topology), [ADR-0027](./0027-audit-chain-verification-and-anchoring.md) (audit chain, acknowledged losses), [ADR-0017](./0017-no-swallowed-errors.md)
 **Verified by:** `tests/backup/pitr-chain.test.sh`, `tests/backup/fetch-offsite.test.sh`, `tests/alerts/run.sh`, `tests/k8s/run-kind.sh`
 
 ## Context
