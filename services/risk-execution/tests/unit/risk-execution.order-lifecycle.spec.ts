@@ -143,6 +143,17 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		}
 	);
 
+	it("a submitted order absent from the live broker goes to unknown and is reconciled right after", async () => {
+		const a = build();
+		a.state().orders = {
+			lost: storedOrder("lost", { status: "submitted", mode: "live" }),
+		};
+		const account = jest.spyOn(a.broker, "account");
+		await started({ store: a.store, broker: a.broker, mode: "live" });
+		expect(a.state().orders.lost.status).toBe("cancel_requested");
+		expect(account).toHaveBeenCalledTimes(2); // resolve, then the start's own
+	});
+
 	it("restart: an accepted order too old or under a switch expires unsent", async () => {
 		const a = await started();
 		await a.svc.engage(symbolTarget("ETHUSDT"), "operator", "ops");

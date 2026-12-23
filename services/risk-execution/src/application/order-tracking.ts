@@ -82,6 +82,7 @@ export class OrderTracking {
 	}
 
 	async resolve(order: Order): Promise<void> {
+		const wasSubmitted = order.status === "submitted";
 		try {
 			const view = await this._ctx.bounded(
 				this._ctx.deps.broker.query(order.clientOrderId),
@@ -105,6 +106,9 @@ export class OrderTracking {
 			if (order.status === "submitted") {
 				this._ctx.move(order, "unknown");
 			}
+		}
+		if (order.status === "unknown" && wasSubmitted) {
+			await this.reconcile();
 		}
 	}
 
