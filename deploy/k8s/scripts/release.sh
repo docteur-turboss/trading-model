@@ -160,6 +160,9 @@ app() {
 	local ns="$1"
 	shift
 	helm_args "$@" && prepull "$ns" || return 1
+	# N-1 ran these two as Deployments on the same ReadWriteOnce PVC: Helm creates the StatefulSet before it
+	# removes the Deployment, so stop the Deployment first (ADR-0094).
+	kubectl delete deployment trader-trainer risk-execution -n "$ns" --ignore-not-found --cascade=foreground --wait || return 1
 	helm upgrade --install trading-model "$CHART" -n "$ns" --wait --atomic "${HELM_ARGS[@]}"
 }
 
@@ -562,7 +565,7 @@ critical_alerts() {
 # Reason of the global kill switch of risk-execution (GET /admin/status with its
 # own SVID, from its pod); empty when off or unreachable.
 risk_global_reason() {
-  svid_get deployment/risk-execution risk-execution https://localhost:3000/admin/status \
+  svid_get pod/risk-execution-0 risk-execution https://localhost:3000/admin/status \
     | jq -r '.killSwitch.global // empty' || true
 }
 
