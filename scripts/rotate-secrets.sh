@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Rotates application secrets of trading-model-secrets, by hand (no CronJob does it).
-# Usage: bash scripts/rotate-secrets.sh [--component tokens|mysql|migrator|retention|audit|all]
+# Usage: bash scripts/rotate-secrets.sh [--component tokens|mysql|migrator|retention|audit|redis|all]
 #   tokens   AUTH_TOKENS           -> api-gateway (only the key API_KEY_NAME is replaced, the others kept;
 #            ADR-0059 `name:scopes:secret`). The new key is written to a 0600 file, path logged.
 #   all      tokens (mysql only when named)
 #   mysql | migrator | retention | audit   MYSQL_PASSWORD (user scraper) / MYSQL_MIGRATE_PASSWORD /
 #            MYSQL_RETENTION_PASSWORD / MYSQL_AUDIT_PASSWORD (user audit-logger) without downtime; other database passwords are refused: docs/deployment/secrets.md.
+#   redis    REDIS_USER=<audit-logger|trader-trainer|risk-execution|decision-consumer|model-evaluator|exporter>:
+#            REDIS_<USER>_PASSWORD, restarts the single redis pod (the message bus pauses until the user's
+#            service is back, ADR-0047), then that service. REDIS_INTERNAL_PASSWORD stays manual.
 # The new value goes into SECRETS_FILE (SOPS, commit it afterwards), then the Secret is applied.
 # Env: DRY_RUN=true (no file change, apply or restart), NAMESPACE, SECRETS_FILE, and the age key
 # of the environment for sops (SOPS_AGE_KEY or SOPS_AGE_KEY_FILE).
@@ -123,6 +126,19 @@ mysql_rotate() { # $1 MySQL user, $2 Secret key, rest: workloads restarted
   ROTATE_MYSQL_USER=$1 PRE_HOOK=mysql_add POST_HOOK=mysql_discard rotate_secret "$2" 24 "" "${@:3}"
 }
 
+redis_rotate() {
+  local user=${REDIS_USER:-}
+  [[ "$user" =~ ^(audit-logger|trader-trainer|risk-execution|decision-consumer|model-evaluator|exporter)$ ]] || die "set REDIS_USER to audit-logger, trader-trainer, risk-execution, decision-consumer, model-evaluator or exporter"
+  log "The message bus pauses from the redis restart until ${user} is back (the AOF keeps the journal)"
+  local key=${user^^}
+  rotate_secret "REDIS_${key//-/_}_PASSWORD" 24 "" statefulset/redis
+  # The exporter sidecar lives in the redis pod: no service to restart.
+  [ "$DRY_RUN" = true ] || [ "$user" = exporter ] || {
+    kubectl rollout restart "deployment/${user}" -n "$NAMESPACE"
+    kubectl rollout status "deployment/${user}" -n "$NAMESPACE" --timeout=120s
+  }
+}
+
 rotate_component() {
   case "$1" in
     tokens)
@@ -132,24 +148,25 @@ rotate_component() {
     migrator) mysql_rotate migrator MYSQL_MIGRATE_PASSWORD ;;
     retention) mysql_rotate retention MYSQL_RETENTION_PASSWORD ;;
     audit) mysql_rotate audit-logger MYSQL_AUDIT_PASSWORD deployment/audit-logger ;;
+    redis) redis_rotate ;;
     *) die "unknown component '$1'" ;;
   esac
 }
 
 COMPONENT=all
-USAGE="Usage: $0 [--component tokens|mysql|migrator|retention|audit|all]"
+USAGE="Usage: $0 [--component tokens|mysql|migrator|retention|audit|redis|all]"
 if [ $# -gt 0 ]; then
   [ $# -eq 2 ] && [ "$1" = --component ] || { echo "$USAGE" >&2; exit 1; }
   COMPONENT="$2"
 fi
 
 case "$COMPONENT" in
-  tokens | mysql | migrator | retention | audit) rotate_component "$COMPONENT" ;;
+  tokens | mysql | migrator | retention | audit | redis) rotate_component "$COMPONENT" ;;
   all) rotate_component tokens ;;
   exporter | MYSQL_EXPORTER_PASSWORD)
     die "exporter is not rotated by this script: the sidecar reads the password from an env var, so the rotation restarts the single-pod StatefulSet mysql and stops MySQL for every service. Set it in the SOPS file, apply the Secret and restart mysql in a quiet window, then rerun db-migrate-user (docs/deployment/secrets.md)" ;;
-  MYSQL_* | REDIS_* | redis)
-    die "this database password is not rotated by this script (Redis: no user holds ACL SETUSER, a password changes only by restarting the redis pod, ADR-0047): follow 'Rotation' in docs/deployment/secrets.md" ;;
+  MYSQL_* | REDIS_*)
+    die "this database password is not rotated by this script (Redis: use --component redis with REDIS_USER): follow 'Rotation' in docs/deployment/secrets.md" ;;
   *) echo "$USAGE" >&2; exit 1 ;;
 esac
 log "Secret rotation complete"

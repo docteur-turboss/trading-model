@@ -54,6 +54,7 @@ export MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-kind-ci}"
 export MYSQL_PASSWORD="${MYSQL_PASSWORD:-kind-ci}"
 export GRAFANA_PASSWORD="${GRAFANA_PASSWORD:-kind-ci}"
 export MYSQL_EXPORTER_PASSWORD="${MYSQL_EXPORTER_PASSWORD:-kind-ci}"
+export MYSQL_AUDIT_PASSWORD="${MYSQL_AUDIT_PASSWORD:-kind-ci}"
 
 log() {
 	echo "[kind] $*"
@@ -363,12 +364,12 @@ applied_migrations() {
 	mysql_root "SELECT id, checksum FROM financial_scraper._migrations ORDER BY id"
 }
 
-# Pod template of every Deployment (images, config checksum), one JSON line each.
+# Pod template of every Deployment or StatefulSet (images, config checksum), one JSON line each.
 templates() {
 	local dep
 	for dep in $(release_script deployments); do
 		# Env sorted by name: a rollback patch may reorder it (no env reads another through $(VAR)).
-		echo "$dep $($KN get deployment "$dep" -o json | jq -cS '.spec.template | .spec.containers[].env |= (. // [] | sort_by(.name))')"
+		echo "$dep $($KN get deployment,statefulset -l "app.kubernetes.io/component=$dep" -o json | jq -cS '.items[0].spec.template | .spec.containers[].env |= (. // [] | sort_by(.name))')"
 	done
 }
 
@@ -437,7 +438,7 @@ _release_under_probe() {
 	(
 		down=0
 		while [ ! -e "$stop" ]; do
-			[ "$($KN get deployment risk-execution -o jsonpath='{.status.readyReplicas}' 2>/dev/null)" -ge 1 ] 2>/dev/null || down=$((down + 2))
+			[ "$($KN get statefulset risk-execution -o jsonpath='{.status.readyReplicas}' 2>/dev/null)" -ge 1 ] 2>/dev/null || down=$((down + 2))
 			sleep 2
 		done
 		echo "$down" >"$WORK/risk-down"
@@ -892,7 +893,7 @@ journal_len() {
 
 # Events risk-execution keeps in its outbox file until the bus accepts them (config/audit.ts).
 risk_outbox_len() {
-	$KN exec deployment/risk-execution -c risk-execution -- node -e 'const f="/data/risk-execution/risk-event-outbox.json",s=require("fs");console.log(s.existsSync(f)?JSON.parse(s.readFileSync(f)).length:0)'
+	$KN exec pod/risk-execution-0 -c risk-execution -- node -e 'const f="/data/risk-execution/risk-event-outbox.json",s=require("fs");console.log(s.existsSync(f)?JSON.parse(s.readFileSync(f)).length:0)'
 }
 
 # Bus library (ADR-0073, issue #1835): model-evaluator's BusConsumer handles an entry
@@ -906,7 +907,7 @@ verify_bus() {
 	wait_for 600 "$cli XINFO GROUPS $key' | awk 'prev==\"name\"{g=(\$0==\"model-evaluator\")} g&&prev==\"entries-read\"{r=\$0} g&&prev==\"pending\"{p=\$0} g&&prev==\"lag\"{l=\$0} {prev=\$0} END{exit !(r>=1 && p==0 && l==0)}'" || {
 		eval "$cli XINFO GROUPS $key'" 2>&1 | tail -40
 		$KN get pods -o wide | grep -E 'redis|model-evaluator|trader-trainer'
-		$KN logs deploy/trader-trainer -c trader-trainer --tail=60 2>&1 | grep -iE "train|publish|error" | grep -v ENOTFOUND | tail -30
+		$KN logs pod/trader-trainer-0 -c trader-trainer --tail=60 2>&1 | grep -iE "train|publish|error" | grep -v ENOTFOUND | tail -30
 		# Entries model-evaluator read but never acknowledged, and what it logged about them.
 		eval "$cli XPENDING $key model-evaluator - + 20'" 2>&1 | tail -40
 		$KN logs deploy/model-evaluator -c model-evaluator --tail=80 2>&1 | grep -iE "evaluat|replay|error|warn" | tail -40
@@ -989,7 +990,7 @@ inspector() {
 # `kill-switch[/rearm]` with body `$2` through edge-proxy and the risk:admin + risk:rearm key, actor = key name (ADR-0059).
 risk_admin() {
 	if [ "$1" = status ]; then
-		$KN exec deployment/risk-execution -c risk-execution -- node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/",[m,u]=process.argv.slice(1);const q=require("https").request(u,{method:m,headers:{"content-type":"application/json"},cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),rejectUnauthorized:false},r=>r.pipe(process.stdout));q.on("error",()=>process.exit(1));q.end()' GET https://localhost:3000/admin/status
+		$KN exec pod/risk-execution-0 -c risk-execution -- node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/",[m,u]=process.argv.slice(1);const q=require("https").request(u,{method:m,headers:{"content-type":"application/json"},cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),rejectUnauthorized:false},r=>r.pipe(process.stdout));q.on("error",()=>process.exit(1));q.end()' GET https://localhost:3000/admin/status
 		return
 	fi
 	$KN port-forward svc/edge-proxy 18452:8080 >/dev/null 2>&1 &
@@ -1133,6 +1134,7 @@ verify_backup() {
 	[ "$listed" -ge 1 ] || fail "the backup run wrote no manifest: restore-k8s.sh would find nothing to restore" || return
 	log "  every file is age-encrypted, $offsite copied off-site, run manifest written"
 	risk_admin kill-switch/rearm '{"scope":"symbol","symbol":"BTCUSDT","reason":"after the backup"}' >/dev/null
+	$KN exec deploy/trader-trainer -c trader-trainer -- touch /data/checkpoints/after-backup.marker
 
 	log "point-in-time: writes after the daily dump (markers, audit events)"
 	local audit_dumped
@@ -1210,16 +1212,16 @@ verify_backup() {
 	[ -z "$claims" ] || fail "restore-runner mounts $claims: the drill would not restore from the off-site copy" || return
 	local started fetch_seconds restore_seconds fetched dir
 	started=$SECONDS
-	runner "bash /scripts/fetch-offsite.sh --pitr --dest /restore"
+	runner "bash /scripts/fetch-offsite.sh --pitr --components mysql,mysql-core,checkpoints,risk --dest /restore"
 	fetch_seconds=$((SECONDS - started))
 	drill_record fetch_offsite "$fetch_seconds"
-	# The daily run: 3 dumps + 1 PITR starting point + the run manifest, plus the
+	# The daily run: 4 dumps (mysql, mysql-core, checkpoints, risk) + 1 PITR starting point + the run manifest, plus the
 	# checkpoints and risk dumps of the db-backup-incremental run and its
 	# manifest (the same staged risk dump, kill switch engaged; taken after
 	# the --until instant below, so restore-k8s.sh takes the daily run's).
 	fetched="$(runner "find /restore -type f \( -name 'financial_scraper_*.sql.gz.age' -o -name 'checkpoints_*.age' -o -name 'risk_*.age' -o -name '*.pitr.age' -o -name 'manifest_*.json.age' \) | wc -l")"
-	[ "$fetched" -eq 8 ] || {
-		log "fetch-offsite.sh fetched $fetched file(s) of the run instead of 8 (3 dumps, 1 PITR starting point, run manifest, 1 newer checkpoints/risk run)"
+	[ "$fetched" -eq 9 ] || {
+		log "fetch-offsite.sh fetched $fetched file(s) of the run instead of 9 (4 dumps, 1 PITR starting point, run manifest, 1 newer checkpoints/risk run)"
 		return 1
 	}
 	for dir in mysql/binlog; do
@@ -1237,6 +1239,27 @@ verify_backup() {
 		return 1
 	}
 	log "  run and archives fetched, an instant past the archives is refused"
+
+	# The mysql-core dump (the only one kept past 30 days, ADR-0032) into the
+	# emptied MySQL; --until is refused for it, so no instant here.
+	log "restore drill: scripts/restore-k8s.sh --components mysql-core --timestamp <run> into the emptied MySQL"
+	started=$SECONDS
+	local core_ts core_audit core_last
+	core_ts="$(runner "ls /restore/mysql-core/financial_scraper_*.sql.gz.age")"
+	core_ts="${core_ts##*financial_scraper_}"
+	core_ts="${core_ts%%.*}"
+	[ -n "$core_ts" ] || fail "fetch-offsite.sh fetched no mysql-core dump" || return
+	with_identity "$restore --components mysql-core --timestamp $core_ts" || fail "restore-k8s.sh failed on mysql-core $core_ts" || return
+	drill_record restore_mysql_core $((SECONDS - started))
+	[ "$(mysql_root "SELECT GROUP_CONCAT(id ORDER BY id) FROM restore_drill.markers")" = "1,2,3" ] || fail "mysql-core: drill markers are not 1,2,3 (the dump holds none of the later writes)" || return
+	[ "$(mysql_root "SELECT COUNT(*) FROM financial_scraper._migrations" | tr -d '\r')" -gt 0 ] || fail "mysql-core: _migrations is empty" || return
+	[ "$(mysql_count market_candles | tr -d '\r')" = "0" ] || fail "mysql-core: market_candles must exist and be empty (excluded table)" || return
+	core_audit="$(audit_chain)"
+	audit_intact "$core_audit" "the audit chain restored from mysql-core is broken" || return 1
+	core_last="$(echo "$core_audit" | json_field last)"
+	[ "$core_last" -gt 0 ] && [ "$core_last" -le "$audit_dumped" ] || fail "mysql-core: audit sequence $core_last outside 1..$audit_dumped" || return
+	log "  mysql-core restored: audit chain intact up to sequence $core_last, markers 1,2,3"
+	mysql_root "DROP DATABASE financial_scraper; DROP DATABASE restore_drill"
 
 	log "restore drill: scripts/restore-k8s.sh --until $until on the fetched run"
 	started=$SECONDS
@@ -1265,6 +1288,7 @@ verify_backup() {
 		log "MySQL: the row past its retention came back with the restore (post-restore purge missing)"
 		return 1
 	}
+	$KN exec deploy/trader-trainer -c trader-trainer -- test ! -e /data/checkpoints/after-backup.marker || fail "checkpoints: a file written after the backup survived the restore" || return
 	risk_admin status | grep -q '"BTCUSDT":"restore_drill"' || fail "risk-execution: the kill switch engaged before the backup is off after the restore" || return
 	# Up to the instant: every audit event written after the dump too, with
 	# the same hashes, and every dead letter.
@@ -1278,7 +1302,11 @@ verify_backup() {
 			return 1
 		}
 	done
-	log "  audit trail restored up to the instant: $(echo "$audit_restored" | json_field count) events" \
+	[ "$(mysql_root "SET SESSION group_concat_max_len = 1073741824; SELECT SHA2(GROUP_CONCAT(data_hash ORDER BY chain_sequence SEPARATOR ''), 256) FROM financial_scraper.audit_events WHERE chain_sequence <= $core_last" | tr -d '\r')" = "$(echo "$core_audit" | json_field digest)" ] || {
+		log "the audit hashes restored from mysql-core differ from the daily dump's up to sequence $core_last"
+		return 1
+	}
+	log "  audit trail restored up to the instant:$(echo "$audit_restored" | json_field count) events" \
 		"(sequence $audit_dumped at the dump, $(echo "$audit_restored" | json_field last) restored), same hashes, chain verified"
 
 	drill_record verify_data $((SECONDS - step_started))
@@ -1383,8 +1411,8 @@ dump() {
 	$KN get --raw /api/v1/namespaces/$NS/services/loki:http/proxy/loki/api/v1/labels 2>&1 || true
 	# The market data path and the audit trail, even when their pods look healthy (verify checks them).
 	for workload in binance-stub financial-scraper audit-logger api-gateway trader-trainer otel-collector; do
-		echo "===== deployment/$workload"
-		$KN logs "deployment/$workload" --all-containers --tail=80 2>&1 | grep -v 'x509 context' || true
+		echo "===== $workload"
+		$KN logs -l "app.kubernetes.io/component=$workload" --all-containers --tail=80 2>&1 | grep -v 'x509 context' || true
 	done
 	prometheus_diagnostics
 	echo "===== market data in MySQL"

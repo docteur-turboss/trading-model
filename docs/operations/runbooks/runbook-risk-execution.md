@@ -7,7 +7,7 @@ Paper only. The switch state is in `/data/risk-execution/state.json` on its PVC;
 
 ## Operate the service
 
-`scripts/risk-admin.sh status` runs `GET /admin/status` from the pod. Engage, reduce and re-arm go through the gateway with an API key (`RISK_ADMIN_URL` = edge-proxy base URL, `RISK_ADMIN_KEY`): scope `risk:admin` to engage or reduce, `risk:rearm` to re-arm. The key name is the recorded actor; the owner is the key named `RISK_OWNER_ACTOR` (default `op-owner`). With the gateway down, no one can engage or re-arm.
+`scripts/risk-admin.sh status` runs `GET /admin/status` from the pod. Engage, reduce and re-arm go through the gateway with an API key (`RISK_ADMIN_URL` = edge-proxy base URL, `RISK_ADMIN_KEY`): scope `risk:admin` to engage or reduce, `risk:rearm` to re-arm. The key name is the recorded actor; the owner is the key named `RISK_OWNER_ACTOR` (default `op-owner`). With the gateway down, only `risk-admin.sh engage --local ...` works (`kubectl exec`, actor `break-glass`); re-arm and reduce need the gateway.
 
 ```bash
 bash scripts/risk-admin.sh status
@@ -75,7 +75,7 @@ No decision pass of decision-consumer ended for 30 minutes while the service is 
 
 Redis lost `trading-model:decision-consumer:hwm:<version>` while `hwm-current` still names that version of `allocator.default`: the hierarchy decides nothing (a lower peak would loosen the drawdown limit, ADR-0076 §8).
 
-Promote a new allocator version (a new version starts at 1).
+Same skip when the replayed window (`DECISION_WINDOW_BARS`) starts after the stored bar, e.g. after a stop longer than the window: nothing resets the state. Promote a new allocator version (a new version starts at 1).
 
 ## RiskMarketDataStale
 

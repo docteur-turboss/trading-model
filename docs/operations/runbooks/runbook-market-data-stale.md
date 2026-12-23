@@ -5,6 +5,7 @@
 
 ```bash
 NS=trading-model-staging
+# PROMQ '<promql>': define it first (on-call.md#health-check-endpoints)
 ```
 
 ## Which alert tells what
@@ -29,10 +30,8 @@ kubectl -n $NS logs deploy/financial-scraper --tail=100 | grep -iE "symbol|sched
 kubectl -n $NS exec deploy/financial-scraper -c financial-scraper -- printenv SYMBOLS_TO_TRACK SCRAPE_INTERVAL
 
 # 3. Counters behind the alerts
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
-  'http://localhost:9090/api/v1/query?query=sum(increase(fs_candles_persisted_total[15m]))'
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
-  'http://localhost:9090/api/v1/query?query=sum by (result) (increase(fs_scrape_cycles_total[15m]))'
+PROMQ 'sum(increase(fs_candles_persisted_total[15m]))'
+PROMQ 'sum by (result) (increase(fs_scrape_cycles_total[15m]))'
 ```
 
 ## Common causes
@@ -53,7 +52,9 @@ kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
      then, stop the collection (empty `SYMBOLS_TO_TRACK`).
    - **403** (WAF), **418** (IP ban) or **429** (rate limit): quarantined until
      `Retry-After` (doubling backoff if absent). Lower the request weight (fewer
-     `SYMBOLS_TO_TRACK`, longer `SCRAPE_INTERVAL`) and wait for the ban to expire.
+     `SYMBOLS_TO_TRACK`) and wait for the ban to expire. Do not lengthen
+     `SCRAPE_INTERVAL`: `services/financial-scraper/src/config/env.ts` refuses
+     a gap over `TRADE_WINDOW_MINUTES` (3) and the pod fails to start.
    - Network errors: the scraper NetworkPolicy allows egress to any public
      address on 443; check DNS and the node's outbound access.
 4. **MySQL writes failing**: cycles fail (`ScrapeCyclesFailing`), MySQL errors
@@ -77,8 +78,8 @@ logs).
 
 ```bash
 # Candles persisted, failed and successful scrapes by symbol over 15 minutes
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO-   'http://localhost:9090/api/v1/query?query=sum by (symbol) (increase(fs_candles_persisted_total[15m]))'
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO-   'http://localhost:9090/api/v1/query?query=sum by (symbol) (increase(fs_symbols_failed_total[15m]))'
+PROMQ 'sum by (symbol) (increase(fs_candles_persisted_total[15m]))'
+PROMQ 'sum by (symbol) (increase(fs_symbols_failed_total[15m]))'
 # The error, for the whole symbol or for its candles part only
 kubectl -n $NS logs deploy/financial-scraper --since=30m   | grep -E "Symbol scrape failed|Market data part (fetch|normalization) failed" | grep <SYMBOL>
 ```
@@ -118,7 +119,7 @@ missing. The alert stays on for 24 hours after the last failure.
 
 ```bash
 # Failures by source and result over the last day
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO-   'http://localhost:9090/api/v1/query?query=sum by (source, result) (increase(fs_signal_collections_total[1d]))'
+PROMQ 'sum by (source, result) (increase(fs_signal_collections_total[1d]))'
 # The error of each failed request
 kubectl -n $NS logs deploy/financial-scraper --since=24h | grep "Signal collection failed"
 ```
@@ -129,8 +130,11 @@ By `result`:
   reached. SEC EDGAR answers 403 without contact e-mail: check that the
   GitHub environment secret `SIGNAL_CONTACT_EMAIL` is set and that the
   `signal-contact` ConfigMap holds it, then restart financial-scraper (it reads
-  the e-mail at start). A 429 means the source rate-limits us: lower
-  `maxRequestsPerMinute` or move the schedule in `signal-registry.json`.
+  the e-mail at start).
+- **`rate_limited`** (HTTP 429): the source rate-limits us. Not a
+  `fetch_error`: this alert ignores it (`SignalSourceStale` catches a long
+  one). Lower `maxRequestsPerMinute` or move the schedule in
+  `signal-registry.json`.
 - **`invalid_payload`**: the source changed its format. Compare the logged
   error with the adapter of `src/adapters/outbound/signal-sources/` and its
   fixture; nothing is stored until the adapter is fixed.
@@ -142,7 +146,8 @@ By `result`:
 **Quarantine.** After 3 consecutive ticks with a `fetch_error`, at once on
 a 401 or 403 or an answer with `Retry-After`, the scraper skips the ticks
 of the source (counted `result="skipped_quarantine"`, so this alert stays on)
-until a deadline: 1 h doubling to 24 h, never before `Retry-After`. One trial
+until a deadline: 24 h at once on a 401 or 403, otherwise 1 h doubling to
+24 h, never before `Retry-After`. One trial
 request follows; a success closes it. Read it: gauge
 `fs_signal_source_quarantined{source}` = 1 and the "Source
 quarantined" log (`until`). A restart does not force a new trial (the

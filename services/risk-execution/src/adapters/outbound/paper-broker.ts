@@ -26,6 +26,7 @@ interface Ledger {
  */
 export class PaperBroker implements BrokerPort {
 	private _ledger: Ledger | null = null;
+	private _saved: Promise<unknown> = Promise.resolve();
 
 	constructor(
 		private readonly _store: StatePort<Ledger>,
@@ -52,7 +53,11 @@ export class PaperBroker implements BrokerPort {
 				delete ledger.orders[id];
 			}
 		}
-		await this._store.save(ledger);
+		// One write at a time: a call that timed out must not let an older registry be renamed last.
+		const save = this._saved.then(() => this._store.save(ledger));
+		// biome-ignore lint/plugin: the caller awaits `save` and gets the error; the queue only keeps going
+		this._saved = save.catch(() => undefined);
+		await save;
 	}
 
 	async submit(order: BrokerOrderRequest): Promise<BrokerOrderView> {

@@ -84,6 +84,7 @@ kubectl create job --from=cronjob/db-backup-incremental db-backup-incremental-ma
 | ------------------------------------------ | -------------------------------------------------------------- | --------------------------------- |
 | MySQL, every non-system database (`financial_scraper`, audit trail included) | `mysqldump --databases … --single-transaction --set-gtid-purged=OFF` | Transaction-consistent snapshot |
 | Trainer checkpoints                        | `tar czf` of `/data/checkpoints/`                              | Filesystem snapshot               |
+| `mysql-core` (tiers `weekly/`, `monthly/`) | MySQL dump without candles, order books and `signal_documents` | Transaction-consistent snapshot |
 | risk-execution state (K8s)                 | `tar czf` of `/data/risk-execution/*.json`; restored with the pod stopped | Per file (each written by rename): the two files can differ by one fill |
 
 The `mysql` system schema is not dumped; users come from the deployment.
@@ -188,8 +189,8 @@ credentials, and must not be able to delete the off-site copies.
   to 30 days), lifecycle rules, and bucket region in
   `BACKUP_S3_ALLOWED_REGIONS` ([ENV.md](ENV.md)), read with the GitHub
   environment's credentials, or else those of the `trading-model-backup-s3`
-  Secret. The audit-anchor bucket has no region check yet
-  (`docs/compliance/third-party-dpas.md`).
+  Secret. `deploy.yml` checks `AUDIT_ANCHOR_REGION` against the EU
+  regions (warning only, never blocking).
 - `scripts/backup-config-check.sh` (issue #331): refuses a production deploy
   without age recipients (variable `BACKUP_AGE_RECIPIENTS` or ConfigMap
   `backup-encryption`), off-site bucket (variable or Secret) or
@@ -198,7 +199,7 @@ credentials, and must not be able to delete the off-site copies.
 
 **Fallbacks** (GitHub environment variables): `BACKUP_S3_IMMUTABILITY_CHECK=warn`
 downgrades the immutability error while the bucket is set up (`enforce` makes a
-staging deploy fail too; no value skips the check), and
+staging deploy fail too; without a value: `enforce` in production, `warn` elsewhere, never skipped), and
 `BACKUP_S3_SECONDARY_CHECK=warn` the missing second bucket (emergency only).
 
 ### Retention
@@ -208,7 +209,7 @@ off-site layout (`scripts/backup-lib.sh`):
 
 | Tier | Run kept | Components | `backup-data` (CronJob) | Off-site |
 | ---- | -------- | ---------- | ----------------------- | -------- |
-| daily | every run | all | 30 days (`RETENTION_DAYS`) | `daily/`, 30 days |
+| daily | every run | all | 30 days (`RETENTION_DAYS`); `checkpoints` and `risk` (copies every 30 min): beyond 72 h, first copy of each day only (`RETENTION_VOLUME_COMPONENTS`) | `daily/`, 30 days |
 | weekly | first complete run of each ISO week (Monday's, normally) | `mysql-core` | no (`RETENTION_WEEKLY_WEEKS=0`) | `weekly/`, 85 days (12 weeks) |
 | monthly | first complete run of each calendar month | `mysql-core` | no (`RETENTION_MONTHLY_MONTHS=0`) | `monthly/`, 1830 days (60 months) |
 
@@ -356,7 +357,9 @@ reaches a temporary file only for the `risk` files.
 Without `--timestamp`, one run is restored for every requested component
 ([Selection rule](#run-manifest)).
 
-Both restore scripts exit 1 if any step fails. Stop the writers first
+Both restore scripts exit 1 if any step fails. `restore-k8s.sh` suspends
+`db-backup`, `db-backup-incremental` and `db-retention` after the check pass
+and reactivates those it suspended on exit, failure included. Stop the writers first
 (`kubectl scale deployment --replicas=0` for financial-scraper and
 audit-logger) when
 restoring after data corruption: a restore running next to live writers can
@@ -586,7 +589,7 @@ credentials of the cloud account (not the ones stored in the cluster);
    | secret | `KUBECONFIG_STAGING` | base64 kubeconfig of the new cluster (`bash deploy/staging-local/bootstrap.sh kubeconfig`) |
    | variables | `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, `BACKUP_S3_ENDPOINT` | only if the bucket changed |
    | secrets | `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | only if the credentials changed |
-   | variable | `BACKUP_AGE_RECIPIENTS` | unchanged (two distinct recipients in production, `BACKUP_MIN_RECIPIENTS=2`) |
+   | variable | `BACKUP_AGE_RECIPIENTS` | unchanged (two distinct recipients in production) |
    | variables | `AUDIT_ANCHOR_BUCKET`, `AUDIT_ANCHOR_REGION`, `AUDIT_ANCHOR_ENDPOINT` | only if the bucket changed |
    | secrets | `AUDIT_ANCHOR_ACCESS_KEY_ID`, `AUDIT_ANCHOR_SECRET_ACCESS_KEY` | only if the credentials changed |
 
@@ -617,8 +620,8 @@ credentials of the cloud account (not the ones stored in the cluster);
 7. **Verify the restore**: [Recovery Verification](#recovery-verification),
    then all Prometheus targets `up` (SPIFFE mTLS works).
 
-8. **Switch the entry point.** The hosts are in `deploy/k8s/ingress/`
-   (`gateway-ingress.yaml`, `grafana-ingress.yaml`). Read the address of the
+8. **Switch the entry point.** The hosts are in
+   `deploy/k8s/overlays/<env>/ingress-hosts.yaml` ([KUBERNETES.md](KUBERNETES.md#2-set-the-ingress-hosts)). Read the address of the
    new ingress controller Service (`kubectl get svc -A | grep ingress`),
    point the DNS records of the API and Grafana hosts to it (lower the TTL
    beforehand if you can), and wait for cert-manager to issue the
@@ -639,7 +642,7 @@ credentials of the cloud account (not the ones stored in the cluster);
 
 The data loss is bounded by the RPO of ADR-0031 (1 hour with `--pitr`) when
 the off-site bucket is intact. Cluster creation and DNS propagation add to the
-4 hour data-store RTO above; no drill measures them yet.
+4 hour data-store RTO above (loss of the host: about 1 day, [DR Exercise Log](../compliance/dr-exercise-log.md)); no drill measures them yet.
 
 ## Backup Verification (CI/CD)
 

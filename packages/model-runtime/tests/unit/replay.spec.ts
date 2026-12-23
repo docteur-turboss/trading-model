@@ -6,6 +6,7 @@ import { decisionBars, playEpisode } from "../../src/agent/decision-events";
 import { TradingAgent } from "../../src/agent/trading-agent";
 import { FEATURE_DIM } from "../../src/feature-vector-codec";
 import { candleSteps } from "../../src/features/feature-builder";
+import * as networkSerialization from "../../src/neural-network/network-serialization";
 import {
 	decideOnLastBar,
 	MIN_DECISION_BARS,
@@ -232,6 +233,42 @@ describe("decideOnLastBar (ADR-0087)", () => {
 		expect(decide(missing)?.barTimestamp).toBe(window[110].timestamp);
 		// The bad bar is dropped, not replaced: same answer as without it.
 		expect(decide(broken)).toEqual(decide(missing));
+	});
+
+	it("decides the same with the network built once per weights as with a fresh one, across holes", () => {
+		const base = replayInput("on-event");
+		// A hole at bar 130: some windows restart after it.
+		const bars = [...candles.slice(0, 130), ...candles.slice(132, 260)];
+		const series = Array.from({ length: 120 }, (_, idx) =>
+			bars.slice(idx, idx + 130)
+		);
+		const decide = (weights: () => Float32Array) =>
+			series.map((window) =>
+				decideOnLastBar({ ...base, weights: weights(), candles: window })
+			);
+		const shared = base.weights;
+		expect(decide(() => shared)).toEqual(decide(() => shared.slice()));
+	});
+
+	it("builds the network once per weights array and genome", () => {
+		const base = replayInput("on-event");
+		const window = candles.slice(0, 130);
+		const built = jest.spyOn(networkSerialization, "setWeights");
+		const decide = (input: Partial<typeof base> = {}) =>
+			decideOnLastBar({ ...base, candles: window, ...input });
+		try {
+			decide();
+			decide();
+			expect(built).toHaveBeenCalledTimes(1);
+			// A new version (or reloaded weights) is a new array.
+			decide({ weights: base.weights.slice() });
+			expect(built).toHaveBeenCalledTimes(2);
+			// Same weights, other genome: the old network is not served.
+			decide({ genome: structuredClone(base.genome) });
+			expect(built).toHaveBeenCalledTimes(3);
+		} finally {
+			built.mockRestore();
+		}
 	});
 
 	it("decides on a daily series with weekends and holidays", () => {

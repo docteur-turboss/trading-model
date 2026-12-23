@@ -270,7 +270,7 @@ tests:
           - exp_labels: {severity: critical, integration: slack}
             exp_annotations:
               summary: 'Alertmanager cannot deliver slack notifications'
-              description: 'Notifications through slack fail: check the alertmanager-credentials Secret (webhook URL, routing key). This alert may not reach you: the dead man''s switch (Watchdog) is the safety net.'
+              description: 'Notifications through slack fail: check the alertmanager-credentials Secret (Slack webhook URL, Pushover keys). This alert may not reach you: the dead man''s switch (Watchdog) is the safety net.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/ALERTING.md#alerts-on-the-alerting-path'
       - eval_time: 8m
         alertname: HighMemoryUsage
@@ -942,7 +942,7 @@ tests:
           - exp_labels: {severity: critical}
             exp_annotations:
               summary: 'Backups are not encrypted'
-              description: 'No age recipient configured (BACKUP_AGE_RECIPIENTS; ConfigMap backup-encryption in K8s), or fewer distinct recipients than BACKUP_MIN_RECIPIENTS (2 in production): backups are refused or written in clear.'
+              description: 'No age recipient configured (BACKUP_AGE_RECIPIENTS; ConfigMap backup-encryption in K8s): backups are refused or written in clear.'
               runbook_url: *backup-dr-monitoring-runbook
       - eval_time: 30h
         alertname: DecisionIntentsRejected

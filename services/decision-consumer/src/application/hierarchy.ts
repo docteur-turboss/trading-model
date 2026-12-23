@@ -20,7 +20,7 @@ type Sectors = Parameters<typeof replaySectors>[0]["sectors"];
 export interface Hierarchy {
 	manifest: ModelManifest;
 	network: SectorNetwork;
-	intervalMs: number;
+	replay: NonNullable<ModelManifest["replay"]>;
 	sectors: {
 		manager: SectorNetwork;
 		pooling: NonNullable<ModelManifest["pooling"]>;
@@ -85,14 +85,14 @@ export async function loadHierarchy(
 	if (manifest.admission?.admissible !== true) {
 		return "not-admissible";
 	}
-	const intervalMs = manifest.replay?.intervalMs;
+	const { replay } = manifest;
 	const refs = components(manifest);
 	if (refs.length === 0) {
 		return "no-components";
 	}
 	if (
-		intervalMs === undefined ||
-		!isSupportedInterval(intervalMs) ||
+		replay === undefined ||
+		!isSupportedInterval(replay.intervalMs) ||
 		refs.length !== (manifest.components ?? []).length
 	) {
 		return "unsupported-interval";
@@ -122,7 +122,7 @@ export async function loadHierarchy(
 			assets,
 		});
 	}
-	return { manifest, network, intervalMs, sectors };
+	return { manifest, network, replay, sectors };
 }
 
 /** Every market symbol the hierarchy decides. */
@@ -132,10 +132,11 @@ export const hierarchySymbols = (hierarchy: Hierarchy): string[] =>
 	);
 
 /**
- * Target shares of the last bar, from `replaySectors` itself (same networks, same
+ * Target shares of the last bar played, from `replaySectors` itself (same networks, same
  * limits, drawdown from `peak`): the weights of the replay, by construction.
- * Also answers the return of the last bar. The risk meter starts from the followed `equity` and `peak`
- * (multiples of `capital`): the window starts with fresh positions, so only the last bar's return is kept.
+ * Also answers that bar's timestamp and `growth`, the product of the bar returns after `bar` (the
+ * followed state's bar): `undefined` when the window starts after it. A never-started state (`bar` 0) takes
+ * the last bar only. The risk meter starts from the followed `equity` and `peak` (multiples of `capital`).
  */
 export function targetShares(input: {
 	hierarchy: Hierarchy;
@@ -144,12 +145,16 @@ export function targetShares(input: {
 	/** Followed equity and its high-water mark, multiples of `capital`. */
 	equity: number;
 	peak: number;
-}): { shares: { symbol: string; share: number }[]; barReturn: number } {
+	/** Bar the followed equity stands at. */
+	bar: number;
+}): {
+	shares: { symbol: string; share: number }[];
+	timestamp: number;
+	growth: number | undefined;
+} {
 	const { hierarchy, capital } = input;
-	const { replay, riskLimits: limits } = hierarchy.manifest;
-	if (!replay) {
-		throw new Error("allocator manifest has no replay window");
-	}
+	const { replay } = hierarchy;
+	const { riskLimits: limits } = hierarchy.manifest;
 	const sectors: Sectors = hierarchy.sectors.map((sector) => ({
 		...sector,
 		assets: sector.assets.map((asset) => ({
@@ -159,8 +164,10 @@ export function targetShares(input: {
 	}));
 	let last = {
 		shares: [] as { symbol: string; share: number }[],
-		barReturn: 1,
+		timestamp: 0,
 	};
+	let first: number | undefined;
+	let growth = 1;
 	let before = capital;
 	replaySectors({
 		sectors,
@@ -180,16 +187,25 @@ export function targetShares(input: {
 			maxExposureFraction: limits?.maxExposureFraction,
 		},
 		peak: (input.peak / input.equity) * capital,
-		onBar: ({ targets, equity }) => {
+		onBar: ({ timestamp, targets, equity }) => {
 			last = {
 				shares: targets.map(({ symbol, share }) => ({
 					symbol: marketSymbol(symbol),
 					share,
 				})),
-				barReturn: equity / before,
+				timestamp,
 			};
+			first ??= timestamp;
+			if (input.bar === 0) {
+				growth = equity / before;
+			} else if (timestamp > input.bar) {
+				growth *= equity / before;
+			}
 			before = equity;
 		},
 	});
-	return last;
+	return {
+		...last,
+		growth: input.bar === 0 || (first ?? 0) <= input.bar ? growth : undefined,
+	};
 }

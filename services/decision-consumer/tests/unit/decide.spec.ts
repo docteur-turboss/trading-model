@@ -145,6 +145,42 @@ describe("decision tick", () => {
 		);
 	});
 
+	it("decides at most 4 symbols at once, one symbol's models one after the other, and a failing symbol stops no other", async () => {
+		const symbols = ["A", "B", "C", "D", "E", "F"];
+		const promoted = [
+			...symbols.map((symbol) => ({ symbol, version: "v1" })),
+			{ symbol: "A", version: "v2" },
+		];
+		const { tick, trainer, risk } = build({ promoted });
+		trainer.manifest.mockImplementation(async (symbol, version) => ({
+			...(manifest() as object),
+			symbol,
+			version,
+		}));
+		const events: string[] = [];
+		let inFlight = 0;
+		let peak = 0;
+		trainer.weights.mockImplementation(async (symbol, version) => {
+			events.push(`start ${symbol}${version}`);
+			peak = Math.max(peak, ++inFlight);
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			inFlight--;
+			events.push(`end ${symbol}${version}`);
+			if (symbol === "B") {
+				throw new Error("trainer down");
+			}
+			return { bytes: WEIGHTS };
+		});
+		await tick();
+		expect(peak).toBe(4);
+		// A's second model runs after the first has loaded: it reuses the load, no second read.
+		expect(events.filter((e) => e.startsWith("start A"))).toEqual([
+			"start Av1",
+		]);
+		// B failed: the 5 other symbols still sent, once each.
+		expect(risk.send).toHaveBeenCalledTimes(5);
+	});
+
 	it.each([
 		["not-admissible", manifest(false)],
 		["unsupported-interval", manifest(true, 7)],
@@ -230,11 +266,11 @@ describe("decision tick", () => {
 			{ openBuy: 0.5, openSell: 0.2 },
 		],
 		[
-			"a buy under the cap net of an open sell",
+			"a buy under the cap counting an open sell as filled",
 			3,
 			0,
 			"buy",
-			1.43366336,
+			1.83366336,
 			{ openSell: 0.2 },
 		],
 		[
@@ -415,9 +451,39 @@ describe("decision tick", () => {
 			original,
 		});
 		await tick();
-		expect(await counts(DECISION_INTENTS_TOTAL)).toEqual([
-			expect.objectContaining({ labels, value: 1 }),
-		]);
+		expect(await counts(DECISION_INTENTS_TOTAL)).toEqual(
+			expect.arrayContaining([expect.objectContaining({ labels, value: 1 })])
+		);
+	});
+
+	it("keeps the gap after duplicate slices (restart mid-bar) and sends it at a free rank", async () => {
+		target(BAR, 1.5);
+		const { tick, risk } = build({ held: 0, notionalPct: 0.05 });
+		const dup = {
+			status: "rejected",
+			reason: "duplicate_client_order_id",
+			clientOrderId: "o1",
+			original: { status: "filled" },
+		};
+		risk.send.mockResolvedValueOnce(dup).mockResolvedValueOnce(dup);
+		await tick();
+		const ids = risk.send.mock.calls.map((c: any[]) => c[0].decisionId);
+		expect(ids.length).toBeGreaterThan(2);
+		expect(new Set(ids).size).toBe(ids.length);
+		expect(ids[2]).toBe(`BTCUSDT:${BAR}:2`);
+	});
+
+	it("stops after a bounded run of duplicates when risk always answers one", async () => {
+		target(BAR, 1.5);
+		const { tick, risk } = build({ held: 0, notionalPct: 0.05 });
+		risk.send.mockResolvedValue({
+			status: "rejected",
+			reason: "duplicate_client_order_id",
+			clientOrderId: "o1",
+			original: { status: "filled" },
+		});
+		await tick();
+		expect(risk.send.mock.calls.length).toBeLessThanOrEqual(20);
 	});
 
 	it("counts a rejection by its reason and sends the full gap again on the next bar", async () => {

@@ -120,6 +120,35 @@ describe("FileModelArtifactStore", () => {
 		).toBe(1);
 	});
 
+	it("lists the readable versions around an unreadable manifest, and still counts it", async () => {
+		const broken = await store.save(artifact([1]));
+		clock = new Date("2026-10-29T10:15:31.000Z");
+		const last = await store.save(artifact([2]));
+		await writeFile(
+			join(root, "BTCUSDT", broken.version, "manifest.json"),
+			"{"
+		);
+
+		expect((await store.list("BTCUSDT")).map((m) => m.version)).toEqual([
+			last.version,
+		]);
+		expect(await store.count("BTCUSDT")).toBe(2);
+	});
+
+	it("prunes an analyst beyond the retention even when another symbol has an unreadable manifest", async () => {
+		const broken = await store.save(artifact([0]));
+		await writeFile(
+			join(root, "BTCUSDT", broken.version, "manifest.json"),
+			"{"
+		);
+		for (const second of [1, 2, 3]) {
+			clock = new Date(`2026-10-29T10:16:0${second}.000Z`);
+			await store.save(artifact([second], "analyst.BTCUSDT"));
+		}
+
+		expect(await store.list("analyst.BTCUSDT")).toHaveLength(2);
+	});
+
 	it("keeps an analyst version a stored sector manager names beyond the retention (ADR-0022)", async () => {
 		const cited = await store.save(artifact([0], "analyst.BTCUSDT"));
 		await store.save({

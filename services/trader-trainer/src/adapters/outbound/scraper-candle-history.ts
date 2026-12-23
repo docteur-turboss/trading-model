@@ -1,6 +1,6 @@
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import type { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
-import { MINUTE_MS } from "@trading-model/model-runtime/model-manifest";
+import { MINUTE_MS } from "@trading-model/primitives/time";
 import type { TradingSymbol } from "../../domain/market-data-types";
 import type { CandleHistoryPort } from "../../domain/ports/candle-history.port";
 

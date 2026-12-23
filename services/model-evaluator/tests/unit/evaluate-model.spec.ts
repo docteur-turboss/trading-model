@@ -4,10 +4,10 @@ import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { deliverToHandler } from "@trading-model/messaging-client/messages.controller";
 import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
-import { DAY_MS } from "@trading-model/model-runtime/features/feature-builder";
 import { MARKET_GROUP_FIELDS } from "@trading-model/model-runtime/features/market-groups";
 import { ModelManifest } from "@trading-model/model-runtime/model-manifest";
 import { replayModel } from "@trading-model/model-runtime/replay";
+import { DAY_MS } from "@trading-model/primitives/time";
 import { createMessageHandler } from "../../src/adapters/inbound/evaluation-subscriber";
 import { createEvaluateModel } from "../../src/application/evaluate-model";
 import {

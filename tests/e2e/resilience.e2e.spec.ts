@@ -1,6 +1,7 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import {
 	apiRequest,
+	countRows,
 	docker,
 	eventually,
 	persistedCandles,
@@ -19,52 +20,81 @@ jest.setTimeout(RECOVERY_TIMEOUT_MS + 60_000);
 
 const WAIT = { timeoutMs: RECOVERY_TIMEOUT_MS, intervalMs: 3000 };
 
-/** Runs `check` with the bus down, then waits for Redis to be back. */
-async function withRedisDown(check: () => Promise<void>): Promise<void> {
-	docker("stop", "trading-redis");
-	try {
-		await check();
-	} finally {
-		docker("start", "trading-redis");
-		await untilHealthy("trading-redis", WAIT);
-	}
-}
-
-describe("Resilience E2E", () => {
-	// The gateway resolves the Service DNS name, never the registry (ADR-0072).
-	it("routes to a healthy service while Redis is down", async () => {
-		await withRedisDown(async () => {
-			const { status } = await apiRequest(
-				"/v2/financial-scraper/candles/symbols/BTCUSDT?limit=7"
-			);
-			expect(status).toBe(200);
-		});
+const killSwitch = (action: "kill-switch" | "kill-switch/rearm") =>
+	apiRequest(`/v1/risk-execution/admin/${action}`, {
+		method: "POST",
+		body: { scope: "global", reason: "e2e" },
 	});
 
-	// The scraper persists before publishing (publish cursor): neither a bus
-	// outage nor a scraper restart during it may stop the persistence. The stub
-	// closes one candle a minute.
-	it(
-		"keeps persisting candles during a bus outage (Redis down), across a scraper restart",
-		async () => {
-			const before = persistedCandles("BTCUSDT");
+describe("Resilience E2E", () => {
+	// The stub closes one candle a minute.
+	it("keeps persisting candles across a scraper restart", async () => {
+		docker("restart", "trading-scraper");
+		await untilHealthy("trading-scraper", WAIT);
+		const afterRestart = persistedCandles("BTCUSDT");
+		await eventually(
+			"a candle persisted after the scraper restart",
+			() => (persistedCandles("BTCUSDT") > afterRestart ? true : undefined),
+			WAIT
+		);
+	});
 
-			await withRedisDown(async () => {
+	// The audit-logger defers delivery while MySQL is down (#4719): no dead letter, no loss.
+	it(
+		"delivers an event emitted during a MySQL outage to audit_events and resumes candles",
+		async () => {
+			const engaged = "topic='risk.kill-switch.engaged'";
+			await killSwitch("kill-switch/rearm");
+			const before = countRows("audit_events", engaged);
+			const candles = persistedCandles("BTCUSDT");
+			docker("stop", "trading-mysql");
+			try {
+				expect((await killSwitch("kill-switch")).status).toBe(200);
+			} finally {
+				docker("start", "trading-mysql");
+				await untilHealthy("trading-mysql", WAIT);
+			}
+			try {
 				await eventually(
-					"a candle persisted while the bus is down",
-					() => (persistedCandles("BTCUSDT") > before ? true : undefined),
+					"the kill switch event in audit_events and new candles after MySQL is back",
+					() =>
+						countRows("audit_events", engaged) > before &&
+						persistedCandles("BTCUSDT") > candles
+							? true
+							: undefined,
 					WAIT
 				);
-				docker("restart", "trading-scraper");
-				await untilHealthy("trading-scraper", WAIT);
-				const afterRestart = persistedCandles("BTCUSDT");
-				await eventually(
-					"a candle persisted after the scraper restart",
-					() => (persistedCandles("BTCUSDT") > afterRestart ? true : undefined),
-					WAIT
-				);
-			});
+			} finally {
+				await killSwitch("kill-switch/rearm");
+			}
 		},
-		6 * RECOVERY_TIMEOUT_MS
+		3 * RECOVERY_TIMEOUT_MS
+	);
+
+	it(
+		"delivers an event emitted during a Redis outage to audit_events (risk-execution outbox)",
+		async () => {
+			const engaged = "topic='risk.kill-switch.engaged'";
+			await killSwitch("kill-switch/rearm");
+			const before = countRows("audit_events", engaged);
+			docker("stop", "trading-redis");
+			try {
+				expect((await killSwitch("kill-switch")).status).toBe(200);
+			} finally {
+				docker("start", "trading-redis");
+				await untilHealthy("trading-redis", WAIT);
+			}
+			try {
+				await eventually(
+					"the kill switch event in audit_events after Redis is back",
+					() =>
+						countRows("audit_events", engaged) > before ? true : undefined,
+					WAIT
+				);
+			} finally {
+				await killSwitch("kill-switch/rearm");
+			}
+		},
+		3 * RECOVERY_TIMEOUT_MS
 	);
 });

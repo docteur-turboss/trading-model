@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-11
-**Related:** [ADR-0020](./0020-database-topology-as-deployed.md) (MySQL topology, Follow-up closed here), [ADR-0024](./0024-pod-spread-across-nodes.md) (spread and PDBs), [ADR-0031](./0031-point-in-time-recovery-hourly-archives.md) (RPO 1 h), [ADR-0092](./0092-blocking-pdb-for-mysql-and-risk-execution.md) (replaces the rejection of B for MySQL: blocking PDB in the base)
+**Related:** ADR-0020 (deleted) (MySQL topology, Follow-up closed here), [ADR-0024](./0024-pod-spread-across-nodes.md) (spread and PDBs), [ADR-0031](./0031-point-in-time-recovery-hourly-archives.md) (RPO 1 h), [ADR-0092](./0092-blocking-pdb-for-mysql-and-risk-execution.md) (replaces the rejection of B for MySQL: blocking PDB in the base)
 **Verified by:** manual review 2026-11-20 (`deploy/k8s/infra/mysql.yaml`, `docs/deployment/BACKUP_DR.md`); the restore of MySQL after the loss of the cluster is the restore drill of `tests/k8s/run-kind.sh`
 
 ## Context

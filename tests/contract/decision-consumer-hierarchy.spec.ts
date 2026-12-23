@@ -129,6 +129,7 @@ async function storedAdmission(gain: number) {
 	const models = {
 		latest: async () => null,
 		list: async () => [],
+		count: async () => 0,
 		save: async (manifest: typeof saved) => {
 			saved = manifest;
 			return {

@@ -1,6 +1,6 @@
 # Release
 
-A release is a git tag `vX.Y.Z` pushed to `origin`. The tag triggers the **Release** workflow (`.github/workflows/release.yml`, `on: push: tags: v*`). The workflow has no manual trigger and publishes only container images.
+A release is a git tag `vX.Y.Z` pushed to `origin`. The tag triggers the **Release** workflow (`.github/workflows/release.yml`, `on: push: tags: v*`). The workflow has no manual trigger and publishes the container images and, in its `notes` job, creates the GitHub Release.
 
 ## 1. Cut the tag (`scripts/release.mjs`)
 

@@ -34,7 +34,7 @@ List and filter audit events, newest first. Parameters and responses: `AUDIT_API
 | `endDate`       | ISO date or date-time | `receivedAt` at or before (a date: whole UTC day); before `startDate`: 400 |
 | `before`        | integer ≥ 1           | Cursor: events with `chainSequence` below it (`nextCursor` of the previous page) |
 | `withTotal`     | boolean               | `true` adds `total` (a count, slow on a large trail; default: `false`) |
-| `limit`         | integer ≥ 1           | Results per page (default: 100, capped at 1000) |
+| `limit`         | integer ≥ 1           | Results per page (default: 100, capped at 200) |
 
 `nextCursor` is `null` on the last page; `total` only appears with `withTotal=true`.
 

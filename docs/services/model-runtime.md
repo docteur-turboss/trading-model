@@ -29,7 +29,7 @@ Depends on `primitives`, `contracts` and `runtime-http`. Not deployed on its own
 | `errors` | `agentError` code | |
 | `feature-vector` | candle features and signal inputs of one bar | [0081](../adr/0081-signal-inputs-to-the-network.md) |
 | `feature-vector-codec` | input layout and encode/decode | [0022](../adr/0022-versioned-model-artifacts.md) |
-| `features/feature-builder` | candle checks, daily bars, feature state | [0078](../adr/0078-trainer-features-from-candles-only.md), [0083](../adr/0083-daily-bars-from-signals-for-registry-assets.md) |
+| `features/feature-builder` | candle checks, daily bars, feature state | [0099](../adr/0099-trainer-inputs-from-order-book-trades-and-higher-candles.md), [0083](../adr/0083-daily-bars-from-signals-for-registry-assets.md) |
 | `features/normalization-stats` | running z-score stats, manifest `normalization` | |
 | `features/signal-features` | signal keys and as-of signal inputs | [0081](../adr/0081-signal-inputs-to-the-network.md) |
 | `neural-network/activation` | activation functions | |
@@ -47,4 +47,4 @@ Depends on `primitives`, `contracts` and `runtime-http`. Not deployed on its own
 | `signals/scraper-signal-history` | stored signals of an asset | [0036](../adr/0036-multi-dimension-signals-mvp.md) |
 | `signals/signal-bar-history` | daily bars rebuilt from signals | [0083](../adr/0083-daily-bars-from-signals-for-registry-assets.md) |
 
-See also [trader-trainer.md](trader-trainer.md#training-pipeline) and [ARCHITECTURE.md](../../services/trader-trainer/ARCHITECTURE.md) of trader-trainer.
+See also [trader-trainer.md](trader-trainer.md#training-pipeline).

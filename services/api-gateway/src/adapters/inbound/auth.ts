@@ -41,7 +41,11 @@ export function parseKeys(authTokens: string): HashedKey[] {
 function findKey(digest: Buffer, keys: HashedKey[]): ApiKey | undefined {
 	let found: ApiKey | undefined;
 	for (const key of keys) {
-		if (timingSafeEqual(digest, key.digest) && !found) {
+		if (
+			timingSafeEqual(digest, key.digest) &&
+			!found &&
+			(key.expiresAt === undefined || Date.now() < key.expiresAt)
+		) {
 			found = key;
 		}
 	}

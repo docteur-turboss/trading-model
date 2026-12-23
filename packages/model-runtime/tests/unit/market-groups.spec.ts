@@ -3,6 +3,7 @@ import { applyInputMask, inputGroupNames } from "../../src/agent/input-mask";
 import { candleSteps } from "../../src/features/feature-builder";
 import {
 	addMarketGroups,
+	aggregate,
 	MARKET_GROUPS,
 	MARKET_LOOKBACK_BARS,
 	summarizeBook,
@@ -89,4 +90,33 @@ it("masks each group alone, and reads zeros without data", () => {
 	expect(share).toBeCloseTo(2 / 8);
 	expect(mean).toBeCloseTo(1, 0);
 	expect(max).toBeCloseTo(1);
+});
+
+test("aggregate equals the slice-based reference on a series with gaps", () => {
+	const reference = (list: CandleData[], minutes: number) => {
+		const barMs = minutes * 60_000;
+		const out: CandleData[] = [];
+		for (let end = minutes; end <= list.length; end++) {
+			const part = list.slice(end - minutes, end);
+			const [first] = part;
+			if (first.timestamp % barMs !== 0) {
+				continue;
+			}
+			out.push({
+				...first,
+				high: Math.max(...part.map((b) => b.high)),
+				low: Math.min(...part.map((b) => b.low)),
+				close: part[minutes - 1].close,
+				volume: part.reduce((s, b) => s + b.volume, 0),
+				closeTimestamp: first.timestamp + barMs - 1,
+			} as unknown as CandleData);
+		}
+		return out;
+	};
+	const gappy = candles.filter((_, i) => i % 17 !== 3 && i % 29 !== 5);
+	for (const minutes of [5, 15, 60]) {
+		const got = aggregate(gappy, minutes);
+		expect(got.length).toBeGreaterThan(0);
+		expect(got).toEqual(reference(gappy, minutes));
+	}
 });

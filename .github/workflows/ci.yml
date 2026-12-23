@@ -59,6 +59,8 @@ jobs:
 
   lint:
     needs: gate
+    # Also on the merge push to development (gate skipped, see its if), like typecheck.
+    if: ${{ !cancelled() && (needs.gate.result == 'success' || (github.event_name == 'push' && github.ref == 'refs/heads/development' && github.event.head_commit.committer.name == 'GitHub')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -180,6 +182,8 @@ jobs:
 
   observability:
     needs: gate
+    # Also on the merge push to development (gate skipped, see its if), like typecheck.
+    if: ${{ !cancelled() && (needs.gate.result == 'success' || (github.event_name == 'push' && github.ref == 'refs/heads/development' && github.event.head_commit.committer.name == 'GitHub')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -215,6 +219,10 @@ jobs:
             values=(-f "deploy/helm/trading-model/values-$env.yaml")
             [ "$env" != staging-local ] || values=(-f deploy/helm/trading-model/values-staging.yaml "${values[@]}")
             helm lint --strict deploy/helm/trading-model "${values[@]}" --set signalRegistry=x
+            # ADR-0094: the Role backup-volumes-runner execs only into <statefulset>-0
+            sts=$(helm template t deploy/helm/trading-model "${values[@]}" --set signalRegistry=x | awk '/^kind: /{k=$2;n=0} k=="StatefulSet" && !n && /^  name: /{print $2;n=1}' | sort | tr '\n' ' ')
+            [ "$sts" = "risk-execution trader-trainer " ] || { echo "::error::StatefulSets of $env: '$sts'"; exit 1; }
+            for s in $sts; do grep -qE "resourceNames: \[.*\"$s-0\"" deploy/k8s/jobs/backup-cronjob.yaml || { echo "::error::backup-volumes-runner lacks $s-0"; exit 1; }; done
           done
       - name: Test the release N-1 resolution (stub git and docker)
         run: bash tests/k8s/resolve-previous-release.test.sh
@@ -245,6 +253,7 @@ jobs:
       MYSQL_PASSWORD: ci-mysql-app-password
       GRAFANA_PASSWORD: ci-grafana-password
       MYSQL_EXPORTER_PASSWORD: ci-mysql-exporter-password
+      MYSQL_AUDIT_PASSWORD: ci-mysql-audit-password
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -488,7 +497,7 @@ jobs:
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             # A failing git diff must run the drill, never skip it.
             changed=$(git diff --name-only HEAD^1 HEAD) || changed='?'
-            if ! printf '%s\n' "$changed" | grep -qE '^(\?|scripts/[^/]*(backup|restore|fetch-offsite|retention|migrat)|deploy/(backup|k8s/jobs|k8s/scripts|migrate)/|deploy/k8s/infra/mysql|services/audit-logger/|tests/(backup|k8s)/|\.github/workflows/(ci|backup-test))'; then
+            if ! printf '%s\n' "$changed" | grep -qE '^(\?|scripts/[^/]*(backup|restore|fetch-offsite|retention|migrat)|deploy/(backup|k8s/jobs|k8s/scripts|migrate)/|deploy/k8s/infra/mysql|tests/(backup|k8s)/|\.github/workflows/ci)'; then
               echo "skip=true" >> "$GITHUB_OUTPUT"
             fi
           fi

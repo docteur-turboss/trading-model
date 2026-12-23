@@ -140,6 +140,12 @@ describe("proxy-handler", () => {
 		}
 	});
 
+	it("keeps an upstream answer of exactly PROXY_MAX_RESPONSE_BYTES", async () => {
+		stubUpstream(body("[111111111", ",2222]"));
+
+		await expect(forward()).resolves.toMatchObject({ status: 200 });
+	});
+
 	it("cuts an upstream answer past PROXY_MAX_RESPONSE_BYTES", async () => {
 		const { res } = stubUpstream(body("[111111111", ",222222222"));
 
