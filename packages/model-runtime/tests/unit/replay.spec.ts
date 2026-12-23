@@ -234,6 +234,21 @@ describe("decideOnLastBar (ADR-0087)", () => {
 		expect(decide(broken)).toEqual(decide(missing));
 	});
 
+	it("decides the same with the network built once per weights as with a fresh one, across holes", () => {
+		const base = replayInput("on-event");
+		// A hole at bar 130: some windows restart after it.
+		const bars = [...candles.slice(0, 130), ...candles.slice(132, 260)];
+		const series = Array.from({ length: 120 }, (_, idx) =>
+			bars.slice(idx, idx + 130)
+		);
+		const decide = (weights: () => Float32Array) =>
+			series.map((window) =>
+				decideOnLastBar({ ...base, weights: weights(), candles: window })
+			);
+		const shared = base.weights;
+		expect(decide(() => shared)).toEqual(decide(() => shared.slice()));
+	});
+
 	it("decides on a daily series with weekends and holidays", () => {
 		const DAY = 86_400_000;
 		// 500 calendar days of a stock: no weekend bar, one Monday off in ten.
