@@ -78,6 +78,7 @@ services:
   api-gateway:
     readinessDelaySeconds: 5
     env:
+      - *instanceId
       - name: NODE_OPTIONS
         value: --max-old-space-size=128
       - name: AUTH_TOKENS
