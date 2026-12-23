@@ -42,7 +42,7 @@ The port 3001 health check below does not use TLS: also check that the logs show
 # 1. Pod is running
 kubectl get pods -n "$NS" -l app.kubernetes.io/component=<service-name>
 
-# 2. Health endpoint responds: see on-call.md#health-check-endpoints
+# 2. Health endpoint responds (/ping or /health/ready per service): on-call.md#health-check-endpoints
 
 # 3. Dependent services are healthy
 # 4. Alertmanager alert resolves

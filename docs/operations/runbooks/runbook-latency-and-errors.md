@@ -35,9 +35,8 @@ kubectl -n $NS get pods -l app.kubernetes.io/component=$JOB
 # 3. Dependencies: errors and timeouts in the logs
 kubectl -n $NS logs deploy/$JOB --tail=200 | grep -iE "timeout|ECONN|slow|circuit"
 
+# 4. The service itself (prefix with `time` for the latency): /health/ready, see on-call.md#health-check-endpoints
 ```
-
-4. The service itself (`time` for the latency): `/health/ready` as in [on-call.md](../on-call.md#health-check-endpoints), Kubernetes or Compose.
 
 Common causes:
 
