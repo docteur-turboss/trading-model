@@ -122,9 +122,7 @@ jobs:
           persist-credentials: false
           ref: ${{ steps.ref.outputs.ref }}
 
-      # Rollback helpers (schema-check, prune-network-policies) postdate every
-      # published tag: run them from the workflow's own revision, not the target.
-      # So do the Redis steps: N-1's script does not know N's Redis downgrade (issue #3870).
+      # Run from the workflow's own revision, not the target: the Redis steps (N-1's script does not know N's Redis downgrade, issue #3870).
       # The k8s-tools action (helm, sops) is read from here too: the target tag may predate it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -610,6 +608,7 @@ jobs:
       # Prometheus Operator CRDs and the cert-manager CSI driver, at the versions of this release.
       # A rollback keeps those of the release it leaves.
       - name: Install cluster prerequisites
+        id: cluster_prereqs
         if: ${{ !inputs.rollback }}
         run: bash deploy/k8s/scripts/release.sh cluster-prereqs
 
@@ -637,6 +636,7 @@ jobs:
 
       # A rollback re-applies the N-1 node agents, Promtail included: kept until the next upgrade.
       - name: Remove Promtail (replaced by Alloy)
+        id: prune_promtail
         if: ${{ !inputs.rollback }}
         run: bash deploy/k8s/scripts/release.sh prune-promtail
 
@@ -801,14 +801,18 @@ jobs:
         id: prestate
         if: ${{ (failure() || cancelled()) && steps.apply.outcome == 'skipped' }}
         env:
+          CLUSTER_PREREQS: ${{ steps.cluster_prereqs.outcome }}
           NODE_AGENTS: ${{ steps.node_agents.outcome }}
+          PRUNE_PROMTAIL: ${{ steps.prune_promtail.outcome }}
           SECRETS: ${{ steps.apply_secrets.outcome }}
         run: |
           {
             echo "### Deploy stopped before \"Apply overlay\""
             echo "Overlay and chart not applied (still on the previous release): nothing to roll back."
             echo "Already changed by earlier steps, never undone automatically:"
+            echo "- cluster prerequisites (CRDs, CSI driver): $CLUSTER_PREREQS"
             echo "- node agents (trading-model-node): $NODE_AGENTS"
+            echo "- Promtail removal: $PRUNE_PROMTAIL"
             echo "- application secrets (trading-model-secrets): $SECRETS"
           } >> "$GITHUB_STEP_SUMMARY"
 
