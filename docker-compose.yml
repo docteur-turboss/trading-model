@@ -425,7 +425,7 @@ services:
 
   # ---------------------------------------------------------------------------
   #  Edge proxy — external entry point to the api-gateway (ADR-0018)
-  #  Plain HTTP from the host, /v1 forwarded to the gateway with the edge-proxy
+  #  Plain HTTP from the host, /v<major> forwarded to the gateway with the edge-proxy
   #  SVID (the gateway only accepts SPIFFE mTLS clients).
   # ---------------------------------------------------------------------------
   edge-proxy:
