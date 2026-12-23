@@ -270,7 +270,7 @@ tests:
           - exp_labels: {severity: critical, integration: slack}
             exp_annotations:
               summary: 'Alertmanager cannot deliver slack notifications'
-              description: 'Notifications through slack fail: check the alertmanager-credentials Secret (webhook URL, routing key). This alert may not reach you: the dead man''s switch (Watchdog) is the safety net.'
+              description: 'Notifications through slack fail: check the alertmanager-credentials Secret (Slack webhook URL, Pushover keys). This alert may not reach you: the dead man''s switch (Watchdog) is the safety net.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/ALERTING.md#alerts-on-the-alerting-path'
       - eval_time: 8m
         alertname: HighMemoryUsage
