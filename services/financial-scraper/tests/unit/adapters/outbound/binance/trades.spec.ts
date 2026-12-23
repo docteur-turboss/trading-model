@@ -104,4 +104,15 @@ describe("fetchTradeWindow", () => {
 		expect(c.getAggTrades).toHaveBeenCalledTimes(MAX_AGG_TRADE_PAGES);
 		expect(window.to).toBe(to - MIN);
 	});
+
+	it("resumes at the end of a cut window instead of the fixed span, so the next cycle reaches the later minutes", async () => {
+		const c = client([[]]);
+
+		const window = await fetchTradeWindow(c, BTC, now, undefined, to - 6 * MIN);
+
+		expect(window.from).toBe(to - 6 * MIN);
+		expect(c.getAggTrades.mock.calls[0]?.[0]).toMatchObject({
+			startTime: to - 6 * MIN,
+		});
+	});
 });

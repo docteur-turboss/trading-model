@@ -64,20 +64,25 @@ export const TRADE_WINDOW_MINUTES = 3;
 const AGG_TRADES_LIMIT = 1000;
 /** Weight 4 each: at most 40 per symbol and cycle. */
 export const MAX_AGG_TRADE_PAGES = 10;
+/** End of the last trade window per symbol; in memory (shortcut: a restart falls back to the fixed span, a backlog grows the next window without bound while trades outpace the page cap). */
+const TRADE_WINDOW_RESUME = new Map<TradingSymbol, number>();
 
 /**
  * The aggregate trades of the last closed minutes. Past the page cap, the
  * window ends at the minute of the last trade read, so no stored bar misses a
- * trade.
+ * trade. `resumeFrom` (the `to` of the previous window) starts the window
+ * earlier than the fixed span when that cycle was cut, so a busy minute is
+ * read by a later cycle instead of leaving the window.
  */
 export async function fetchTradeWindow(
 	client: BinanceClient,
 	symbol: TradingSymbol,
 	now: number,
-	signal?: AbortSignal
+	signal?: AbortSignal,
+	resumeFrom = Number.POSITIVE_INFINITY
 ): Promise<RawTradeWindow> {
 	const to = Math.floor((now - CLOSE_MARGIN_MS) / MINUTE_MS) * MINUTE_MS;
-	const from = to - TRADE_WINDOW_MINUTES * MINUTE_MS;
+	const from = Math.min(to - TRADE_WINDOW_MINUTES * MINUTE_MS, resumeFrom);
 	const trades: BinanceAggTrade[] = [];
 	let page = await client.getAggTrades(
 		{ symbol, startTime: from, endTime: to - 1, limit: AGG_TRADES_LIMIT },
@@ -161,7 +166,17 @@ export async function fetchAllRawData(
 			}
 			return rows;
 		},
-		tradeBars: () => fetchTradeWindow(client, symbol, Date.now(), signal),
+		tradeBars: async () => {
+			const window = await fetchTradeWindow(
+				client,
+				symbol,
+				Date.now(),
+				signal,
+				TRADE_WINDOW_RESUME.get(symbol)
+			);
+			TRADE_WINDOW_RESUME.set(symbol, window.to);
+			return window;
+		},
 	};
 
 	const keys = Object.keys(requests) as SnapshotPart[];
