@@ -212,11 +212,19 @@ const MAX_CONSECUTIVE_DUPLICATES = 20;
 async function sendSlices(
 	ctx: Ctx,
 	model: PromotedModel,
-	symbol: string,
-	bar: number,
-	side: Intent["side"],
-	quantity: number,
-	price: number
+	{
+		symbol,
+		bar,
+		side,
+		quantity,
+		price,
+	}: {
+		symbol: string;
+		bar: number;
+		side: Intent["side"];
+		quantity: number;
+		price: number;
+	}
 ): Promise<{ remaining: number; reason: string }> {
 	// Slices of at most the per-order caps, valued at the worst price risk-execution can check (no limit price is sent).
 	const { orderNotionalPct, priceBandPct, maxQuantity } = ctx.deps.orderLimits;
@@ -328,15 +336,13 @@ async function trade(
 	DECISION_BAR_TO_SEND_SECONDS.observe(
 		(ctx.now() - bar - order.intervalMs) / 1000
 	);
-	const { remaining, reason } = await sendSlices(
-		ctx,
-		model,
+	const { remaining, reason } = await sendSlices(ctx, model, {
 		symbol,
 		bar,
 		side,
 		quantity,
-		price
-	);
+		price,
+	});
 	return {
 		shortfall: floor8(Math.abs(gap) - quantity + remaining),
 		reason: reason || "sized",

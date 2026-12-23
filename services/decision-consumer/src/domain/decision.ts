@@ -100,7 +100,7 @@ export function sized(
 		order.side === "buy"
 			? Math.max(
 					0,
-					cap / (price * worstPriceFactor(bandPct)) - held - openBuy - openSell
+					cap / (price * worstPriceFactor(bandPct)) - held - openBuy + openSell
 				)
 			: held - openSell;
 	return floor8(Math.min(order.quantity, room));

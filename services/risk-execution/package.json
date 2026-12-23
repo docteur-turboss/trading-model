@@ -9,8 +9,7 @@
     "test": "jest",
     "test:coverage": "jest --coverage",
     "stryker": "stryker run",
-    "build": "tsc",
-    "dev": "ts-node src/application/index.ts"
+    "build": "tsc"
   },
   "dependencies": {
     "@trading-model/messaging-client": "*",

@@ -21,7 +21,6 @@
   "scripts": {
     "build": "tsc",
     "test:coverage": "jest --coverage",
-    "dev": "ts-node src/application/index.ts",
     "bench": "node -r ts-node/register/transpile-only bench/ga-generation.bench.ts",
     "test": "jest",
     "stryker": "stryker run"

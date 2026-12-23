@@ -1,5 +1,6 @@
 import type { CandleInterval } from "@trading-model/contracts/market-data.types";
 import type {
+	DataSource,
 	Limit,
 	TradingSymbol,
 	UnixTimestamp,
@@ -36,7 +37,23 @@ export interface MarketDataSnapshot {
 	ticker24h?: TickerData[];
 	/** Closed minutes with at least one trade. */
 	tradeBars?: TradeBarData[];
+	/** Open time of the first candle dropped for a price jump: the next fetch resumes there. */
+	heldFrom?: UnixTimestamp;
 	fetchedAt: number;
 }
 
-export type SnapshotPart = Exclude<keyof MarketDataSnapshot, "fetchedAt">;
+export type SnapshotPart = Exclude<
+	keyof MarketDataSnapshot,
+	"fetchedAt" | "heldFrom"
+>;
+
+export interface CandleSeries {
+	source: DataSource;
+	symbol: TradingSymbol;
+	interval: CandleInterval;
+}
+
+export interface LastCandle {
+	openTime: UnixTimestamp;
+	close: number;
+}
