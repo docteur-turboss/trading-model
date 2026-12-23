@@ -209,7 +209,7 @@ off-site layout (`scripts/backup-lib.sh`):
 
 | Tier | Run kept | Components | `backup-data` (CronJob) | Off-site |
 | ---- | -------- | ---------- | ----------------------- | -------- |
-| daily | every run | all | 30 days (`RETENTION_DAYS`) | `daily/`, 30 days |
+| daily | every run | all | 30 days (`RETENTION_DAYS`); `checkpoints` and `risk` (copies every 30 min): beyond 72 h, first copy of each day only (`RETENTION_VOLUME_COMPONENTS`) | `daily/`, 30 days |
 | weekly | first complete run of each ISO week (Monday's, normally) | `mysql-core` | no (`RETENTION_WEEKLY_WEEKS=0`) | `weekly/`, 85 days (12 weeks) |
 | monthly | first complete run of each calendar month | `mysql-core` | no (`RETENTION_MONTHLY_MONTHS=0`) | `monthly/`, 1830 days (60 months) |
 
