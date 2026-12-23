@@ -120,17 +120,8 @@ or lost, yearly at the latest):
 
 `deploy.yml` writes the environment variable `BACKUP_AGE_RECIPIENTS` into the
 `backup-encryption` ConfigMap. The off-site Secret `trading-model-backup-s3`
-([Off-site storage](BACKUP_DR.md#off-site-storage-mandatory-in-kubernetes)) can
-also be created by hand:
-
-```bash
-NS=trading-model-staging
-kubectl -n "$NS" create secret generic trading-model-backup-s3 \
-  --from-literal=BACKUP_S3_BUCKET=s3://backups/trading-model \
-  --from-literal=AWS_ACCESS_KEY_ID=... --from-literal=AWS_SECRET_ACCESS_KEY=... \
-  --from-literal=AWS_REGION=eu-west-3 \
-  --from-literal=S3_ENDPOINT=https://minio.example.net --from-literal=S3_PROVIDER=Minio
-```
+(keys: [Off-site storage](BACKUP_DR.md#off-site-storage-mandatory-in-kubernetes)) can
+also be created by hand with `kubectl create secret generic --from-literal=KEY=...`.
 
 ## Why not database-native encryption
 

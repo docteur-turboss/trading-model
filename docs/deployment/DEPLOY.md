@@ -50,9 +50,7 @@ Environments that hold secrets are limited by hand (issue #847), then checked by
   branches and tags" with exactly the branches `development`, `main` and
   `release/*` and the tag rule `v*` (the release deploys its tag).
   A gap is a warning in the `check-environment` job of `deploy.yml`, it does not block.
-  Exception: a deploy on the self-hosted runner fails unless fork pull
-  request workflows need approval
-  ([STAGING_LOCAL.md](STAGING_LOCAL.md#runner-isolation), issue #842).
+  Exception: a deploy on the self-hosted runner fails unless fork PR workflows need approval ([STAGING_LOCAL.md](STAGING_LOCAL.md#runner-isolation), issue #842).
 - `release` (approval of `release.yml` before any image is published or signed): a required
   reviewer and the tag rule `v*`. "Prevent self-review" stays off while the owner pushes
   the tags. `release.yml` checks it first. The orchestrator approves
