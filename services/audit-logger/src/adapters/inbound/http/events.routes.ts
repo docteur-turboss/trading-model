@@ -18,7 +18,7 @@ function toAuditEventQuery(query: ListEventsQuery): AuditEventQuery {
 		dateRange: DateRange.fromQueryParams(query.startDate, query.endDate),
 		withTotal: query.withTotal,
 		before: query.before,
-		limit: query.limit === undefined ? undefined : Limit.of(query.limit, 1000),
+		limit: query.limit === undefined ? undefined : Limit.of(query.limit, 200),
 	};
 }
 

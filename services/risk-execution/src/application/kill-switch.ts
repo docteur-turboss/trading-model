@@ -60,31 +60,15 @@ export class KillSwitch {
 					"Kill switch state is unreadable or unwritable: fix the state file or its volume, then restart"
 				);
 			}
-			const { state, deps } = this._ctx;
+			const { state } = this._ctx;
 			const ks = state.killSwitch;
 			const current = symbol === undefined ? ks.global : ks.symbols[symbol];
 			if (!current) {
 				return; // nothing engaged: no state change, no `rearmed` audit event
 			}
-			const { allocatedCapital, cumulativeLossPct } = deps.limits;
-			if (
-				symbol === undefined &&
-				equity(state) < (1 - cumulativeLossPct) * allocatedCapital
-			) {
-				refuse(
-					"Equity is under the cumulative loss floor: no re-arm until equity is back over it, after an owner review of the stop and a change of the allocated capital"
-				);
-			}
-			if (
-				symbol === undefined &&
-				yearLoss(state) >= HARD_CEILINGS.cumulativeLossPct * allocatedCapital
-			) {
-				refuse(
-					"The losses of the last 365 days reach the loss budget: no re-arm until they fall under it"
-				);
-			}
-			if (current === "drawdown" && actor !== deps.ownerActor) {
-				refuse("Only the owner re-arms after the drawdown stop");
+			const refusal = this._rearmRefusal(symbol === undefined, current, actor);
+			if (refusal) {
+				refuse(refusal);
 			}
 			// Without this the drawdown (hwm - equity) is still over the limit and the switch re-engages at the next tick.
 			const previousHwm = state.hwm;
@@ -119,6 +103,31 @@ export class KillSwitch {
 				}),
 			});
 		});
+	}
+
+	private _rearmRefusal(
+		isGlobal: boolean,
+		current: string,
+		actor: string
+	): string | undefined {
+		const { state, deps } = this._ctx;
+		const { allocatedCapital, cumulativeLossPct } = deps.limits;
+		if (
+			isGlobal &&
+			equity(state) < (1 - cumulativeLossPct) * allocatedCapital
+		) {
+			return "Equity is under the cumulative loss floor: no re-arm until equity is back over it, after an owner review of the stop and a change of the allocated capital";
+		}
+		if (
+			isGlobal &&
+			yearLoss(state) >= HARD_CEILINGS.cumulativeLossPct * allocatedCapital
+		) {
+			return "The losses of the last 365 days reach the loss budget: no re-arm until they fall under it";
+		}
+		if (current === "drawdown" && actor !== deps.ownerActor) {
+			return "Only the owner re-arms after the drawdown stop";
+		}
+		return undefined;
 	}
 
 	/**

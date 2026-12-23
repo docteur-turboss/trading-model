@@ -60,6 +60,17 @@ describe("AUTH_MIDDLEWARE", () => {
 		expect(res.setHeader).toHaveBeenCalledWith("x-actor", "op-alice");
 	});
 
+	it("refuses a key past its expiry day, accepts a future or absent one", async () => {
+		ENV.AUTH_TOKENS =
+			"op-a:read:2020-01-01:old-key,op-b:read:2999-01-01:new-key,op-c:read:no-date";
+
+		expect(await authenticate({ "x-api-key": "old-key" })).toMatchObject({
+			status: 401,
+		});
+		expect(await authenticate({ "x-api-key": "new-key" })).toBeUndefined();
+		expect(await authenticate({ "x-api-key": "no-date" })).toBeUndefined();
+	});
+
 	it("ignores a bare-secret entry: its secret authenticates nobody", async () => {
 		ENV.AUTH_TOKENS = "bare-secret,op-01:read:ok-secret";
 

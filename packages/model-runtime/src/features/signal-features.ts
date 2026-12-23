@@ -1,10 +1,11 @@
 import type { Signal } from "@trading-model/contracts/wire/signals";
+import { DAY_MS, HOUR_MS } from "@trading-model/primitives/time";
 import { FeatureVector } from "../feature-vector";
 
 /** Inputs per metric: value, age, confidence (ADR-0081). */
 const SIGNAL_INPUTS_PER_METRIC = 3;
-const MAX_AGE_MS = 365 * 24 * 3_600_000;
-const HOUR_MS = 3_600_000;
+// 365-day year: signal age cap.
+const MAX_AGE_MS = 365 * DAY_MS;
 const MAX_ABS_VALUE = 5;
 
 /** One `<subject>:<dimension>:<metric>` key (`BTC:social:pageviews`), subject = asset id, sector or area. */

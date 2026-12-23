@@ -1,6 +1,6 @@
+import { DAY_MS, HOUR_MS, MINUTE_MS } from "@trading-model/primitives/time";
 import { z } from "zod";
 import type { SourceAdapter } from "../../../domain/ports/signal-source.port";
-import { DAY_MS } from "./common";
 
 const Count = z
 	.string()
@@ -40,8 +40,8 @@ function _nthWeekday(year: number, month: number, dow: number, nth: number) {
 
 /** UTC instant of `hour:minute` New York time on the UTC-midnight `day` (EST or EDT). */
 export function newYorkLocalToUtc(day: number, hour: number, minute: number) {
-	const est = day + (hour + 5) * 3_600_000 + minute * 60_000;
-	return Number(NEW_YORK_HOUR.format(est)) === hour ? est : est - 3_600_000;
+	const est = day + (hour + 5) * HOUR_MS + minute * MINUTE_MS;
+	return Number(NEW_YORK_HOUR.format(est)) === hour ? est : est - HOUR_MS;
 }
 
 /** Federal holidays of a year as UTC midnights; a weekend one is observed on Friday or Monday. */
@@ -69,7 +69,7 @@ export function federalHolidays(year: number) {
 }
 
 /** Longest gap between two collections of a calendar source (both run hourly). */
-const COLLECTION_INTERVAL_MS = 3_600_000;
+const COLLECTION_INTERVAL_MS = HOUR_MS;
 
 /**
  * A report published later than its calendar says was unknown until a

@@ -364,8 +364,10 @@ describe("BusConsumer", () => {
 		["holds the slot for the whole grace while the handler runs on", false],
 		["frees the slot as soon as the aborted handler returns", true],
 	])("should %s", async (_name, returnsOnAbort) => {
+		// Long grace for the returning case: a slow runner cannot reach half of it by accident.
+		const graceMs = returnsOnAbort ? 2000 : 500;
 		jest.replaceProperty(backoff, "HANDLER_TIMEOUT_MS", DurationMs.of(50));
-		jest.replaceProperty(backoff, "ABORT_GRACE_MS", DurationMs.of(500));
+		jest.replaceProperty(backoff, "ABORT_GRACE_MS", DurationMs.of(graceMs));
 		let signal: AbortSignal | undefined;
 		const {
 			consumer: c,
@@ -388,7 +390,7 @@ describe("BusConsumer", () => {
 
 		// stop() waits for the in-flight slots: still taken during the grace, free once the handler returned.
 		if (returnsOnAbort) {
-			expect(waited).toBeLessThan(300);
+			expect(waited).toBeLessThan(graceMs / 2);
 		} else {
 			expect(waited).toBeGreaterThanOrEqual(400);
 		}

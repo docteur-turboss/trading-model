@@ -2,18 +2,16 @@
 // Observability invariants, one numbered section each (AGENTS.md "Alerting"). Run: bun scripts/observability-gate.mjs
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { exitOnErrors, ROOT, rel, walk as walkFiles, workspaceDirs } from "./lib/fs.mjs";
 
 const SERVICES = readdirSync(join(ROOT, "services")).filter((s) => existsSync(join(ROOT, "services", s, "package.json")));
-
-const METRIC_DEF_RE = /export\s+const\s+([A-Z0-9_]+)\s*=\s*new\s+(?:promClient\.)?(Counter|Gauge|Histogram|Summary)\b/g;
 
 const errors = [];
 
 const walk = (dir) => walkFiles(dir, (file) => file.endsWith(".ts"));
 
-// ── 1 + 2 + 5: /metrics routes, dead metrics, dependency-aware readiness ────
+// ── 1 + 5: /metrics routes, dependency-aware readiness (dead metrics: knip, deps:check) ────
 for (const service of SERVICES) {
 	const files = walk(join(ROOT, "services", service, "src")).map((p) => p.replace(/\\/g, "/"));
 
@@ -22,18 +20,6 @@ for (const service of SERVICES) {
 		return content.includes('"/metrics"') && content.includes("metricsHandler");
 	});
 	if (!hasMetricsRoute) errors.push(`${service}: /metrics route with metricsHandler not found`);
-
-	const definitionFiles = files.filter((f) => f.endsWith("/metrics.ts"));
-	for (const def of definitionFiles) {
-		const source = readFileSync(def, "utf-8");
-		for (const match of source.matchAll(METRIC_DEF_RE)) {
-			const name = match[1];
-			const referencedElsewhere = files.some((f) => f !== def && new RegExp(`\\b${name}\\b`).test(readFileSync(f, "utf-8")));
-			if (!referencedElsewhere) {
-				errors.push(`Dead metric: ${name} defined in ${relative(ROOT, def)} is never referenced outside its definition file`);
-			}
-		}
-	}
 
 	const serverFile = files.find((f) => f.endsWith("/application/server.ts") || f.endsWith("/app/server.ts"));
 	if (serverFile && /readiness:\s*\[\s*\]/.test(readFileSync(serverFile, "utf-8"))) {

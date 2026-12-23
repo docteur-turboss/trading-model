@@ -52,7 +52,7 @@ export class AuditQuerier {
 	constructor(private readonly _pool: Pool) {}
 
 	async query(query: AuditEventQuery): Promise<AuditPage> {
-		const limit = Limit.of(query.limit ?? 100, 1000);
+		const limit = Limit.of(query.limit ?? 100, 200);
 		const filter = buildAuditEventFilter(query);
 		// Keyset on the primary key: the cost of a page does not grow with the trail.
 		const page = {

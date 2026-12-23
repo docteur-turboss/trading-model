@@ -1,7 +1,87 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
+import {
+	mkdir,
+	open,
+	readdir,
+	readFile,
+	rename,
+	rm,
+	stat,
+	utimes,
+	writeFile,
+} from "node:fs/promises";
+import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { StatePort } from "../../domain/ports";
+
+const LOCK_REFRESH_MS = 10_000;
+const LOCK_LEASE_MS = 30_000;
+
+/**
+ * Takes the exclusive writer lock of the state directory: `.lock` (O_EXCL) holds `host:pid`, and its mtime is refreshed as a lease.
+ * Throws while another owner holds it: same host, a live other PID; another host (pod), a lease younger than 30 s.
+ * A lock of a dead process, an expired lease or an unreadable content is taken over; so is our own `host:pid` (container restart).
+ * shortcut: the takeover (rm then create) is not atomic, two starts racing on a stale lock can both win; ReadWriteOncePod is the other guard.
+ */
+export async function acquireStateLock(dir: string): Promise<void> {
+	await mkdir(dir, { recursive: true });
+	const path = join(dir, ".lock");
+	const owner = `${hostname()}:${process.pid}`;
+	for (let attempt = 0; ; attempt++) {
+		try {
+			await writeFile(path, owner, { flag: "wx" });
+			setInterval(() => {
+				const now = new Date();
+				// biome-ignore lint/plugin: a missed refresh only ages the lease; the next tick retries
+				utimes(path, now, now).catch(() => undefined);
+			}, LOCK_REFRESH_MS).unref();
+			return;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "EEXIST" || attempt > 0) {
+				throw error;
+			}
+		}
+		const held = await readFile(path, "utf8");
+		if (await isHeld(path, held, owner)) {
+			throw new Error(`state directory ${dir} is locked by ${held}`);
+		}
+		await rm(path, { force: true });
+	}
+}
+
+async function isHeld(
+	path: string,
+	held: string,
+	owner: string
+): Promise<boolean> {
+	if (held === owner) {
+		return false;
+	}
+	const match = /^(.+):([1-9]\d*)$/.exec(held);
+	if (!match) {
+		return false;
+	}
+	if (match[1] === hostname()) {
+		return isAlive(Number(match[2]));
+	}
+	return Date.now() - (await stat(path)).mtimeMs < LOCK_LEASE_MS;
+}
+
+function isAlive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === "ESRCH") {
+			return false;
+		}
+		if (code === "EPERM") {
+			return true;
+		}
+		throw error;
+	}
+}
 
 /** One JSON document on a PVC, replaced atomically and durably (tmp file fsynced, rename, directory fsynced). */
 export class JsonFile<Doc> implements StatePort<Doc> {

@@ -12,17 +12,15 @@ import {
 	SIGNAL_READ_ERRORS_TOTAL,
 	SIGNAL_WINDOW_SIZE,
 } from "../../../config/metrics";
-import {
-	contiguousCandles,
-	hasEnoughTrainingData,
-} from "../../../domain/market-data/window-splitter";
 import type { MarketDataBuffer } from "../../../domain/market-data-buffer";
-import {
-	DAILY_MAX_DATA_AGE_MS,
-	type TradingSymbol,
-} from "../../../domain/market-data-types";
+import type { TradingSymbol } from "../../../domain/market-data-types";
 import type { CandleHistoryPort } from "../../../domain/ports/candle-history.port";
 import type { SignalHistoryPort } from "../../../domain/ports/signal-history.port";
+import {
+	assessTrainingData,
+	isDataFresh,
+	isTrainedOnNewestBar,
+} from "../../../domain/training-eligibility";
 import type { TrainingResult } from "../../../domain/training-types";
 
 /** Delay before a cycle that could not read the stored candles runs again (the scraper restarts with this pod). */
@@ -213,14 +211,9 @@ export class TrainingLoop {
 	}
 
 	private _hasEnoughData(symbol: TradingSymbol): boolean {
-		const count = contiguousCandles(
-			this._deps.dataBuffer.getSymbolState(symbol)?.candles ?? []
-		).length;
-		const enough = hasEnoughTrainingData(
-			count,
-			this._deps.windowing.validationSplit,
-			this._deps.windowing.walkForwardFolds,
-			this._deps.windowing.testSplit
+		const { count, enough } = assessTrainingData(
+			this._deps.dataBuffer.getSymbolState(symbol)?.candles ?? [],
+			this._deps.windowing
 		);
 		if (enough) {
 			this._shortSymbols.delete(symbol);
@@ -234,10 +227,10 @@ export class TrainingLoop {
 	}
 
 	private _isTrainedOnNewestBar(symbol: TradingSymbol): boolean {
-		return (
-			this._deps.daily?.has(symbol) === true &&
-			this._trainedBar.get(symbol) ===
-				this._deps.dataBuffer.getLastCandleCloseTime(symbol)
+		return isTrainedOnNewestBar(
+			this._deps.daily?.has(symbol) === true,
+			this._trainedBar.get(symbol),
+			this._deps.dataBuffer.getLastCandleCloseTime(symbol)
 		);
 	}
 
@@ -248,9 +241,11 @@ export class TrainingLoop {
 		}
 		const ageMs = Date.now() - lastClose;
 		LAST_CANDLE_AGE_SECONDS.set({ symbol }, ageMs / 1000);
-		const fresh =
-			ageMs <=
-			(this._deps.daily?.has(symbol) ? DAILY_MAX_DATA_AGE_MS : maxDataAgeMs);
+		const fresh = isDataFresh(
+			ageMs,
+			this._deps.daily?.has(symbol) === true,
+			maxDataAgeMs
+		);
 		// Logs only transitions, not every cycle of a long outage.
 		const wasStale = this._staleSymbols.has(symbol);
 		if (!(fresh || wasStale)) {

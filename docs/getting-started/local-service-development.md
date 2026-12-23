@@ -1,6 +1,6 @@
 # Local service development
 
-How to change one service and see it run. Supported method: **rebuild that service's container in the Compose stack**. Running a service outside a container (`bun run dev`) is **not supported**, for any service (listed in [services/README.md](../services/README.md)): they all share the same `dev` script and the same TLS requirement.
+How to change one service and see it run. Supported method: **rebuild that service's container in the Compose stack**. Running a service outside a container is **not supported**, for any service (listed in [services/README.md](../services/README.md)): they all need the same TLS identity.
 
 A service needs its SVID files in `/var/run/secrets/spiffe.io` (ADR-0011), which only the compose `certs` job writes.
 

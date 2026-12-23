@@ -10,6 +10,8 @@ export interface ModelArtifactStorePort {
 	save(artifact: NewModelArtifact): Promise<ModelSummary>;
 	/** Versions of a symbol, newest first. */
 	list(symbol: string): Promise<ModelSummary[]>;
+	/** Versions on disk, readable or not: the attempt rank counts each one. */
+	count(symbol: string): Promise<number>;
 	latest(symbol: string): Promise<ModelManifest | undefined>;
 	manifest(symbol: string, version: string): Promise<ModelManifest | undefined>;
 }

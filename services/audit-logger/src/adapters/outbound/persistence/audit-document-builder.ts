@@ -7,7 +7,7 @@ import {
 	ServiceId,
 	Topic,
 } from "@trading-model/primitives/primitives";
-import { MS_PER_DAY } from "../../../domain/audit-chain";
+import { DAY_MS } from "@trading-model/primitives/time";
 import type { AuditEventDocument } from "./audit-repository";
 
 /** A message as the bus delivers it: only the topic is guaranteed. */
@@ -32,7 +32,8 @@ const MAX_FIELD = 255;
  */
 function stored(value: string, field: string): string {
 	const text = Buffer.from(value).toString();
-	if (text.length > MAX_FIELD) {
+	// VARCHAR counts code points, not UTF-16 units.
+	if ([...text].length > MAX_FIELD) {
 		throw deadLetterError(
 			`Audit event ${field} exceeds ${MAX_FIELD} characters`
 		);
@@ -52,7 +53,7 @@ export function buildAuditDocument(
 	const emittedAt = new Date(metadata.emittedAt || Number.NaN);
 	return {
 		receivedAt: Number.isNaN(emittedAt.getTime()) ? new Date() : emittedAt,
-		ttl: new Date(Date.now() + ttlDays * MS_PER_DAY),
+		ttl: new Date(Date.now() + ttlDays * DAY_MS),
 		dataHash: "",
 		previousHash: "",
 		chainSequence: 0,
