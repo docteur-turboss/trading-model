@@ -112,13 +112,13 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-service-down.md#1-oomkilled-out-of-memory'
 
       - alert: BackupFailed
-        expr: time() - backup_last_success_timestamp > 90000
-        for: 1h
+        expr: 'time() - backup_last_success_timestamp > 90000 or backup_last_status{run="",component=~"mysql|mysql-core"} == 0'
+        for: 5m
         labels:
           severity: critical
         annotations:
-          summary: 'Database backup failed or too old'
-          description: 'Last successful backup was more than 25 hours ago — check backup job.'
+          summary: 'Database backup failed or too old: {{ $labels.component }}'
+          description: 'The last daily dump failed or the last success is more than 25 hours old — check backup job.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
       - alert: BackupJobStale
