@@ -13,7 +13,6 @@ The trading-model platform is a microservices-based algorithmic trading research
 | Question                                  | Answer | Justification                                                                                                                                                     |
 | ----------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Is personal data collected?               | **Minimal** | Only the caller IP of the public API, truncated by the edge-proxy (IPv4 /24, IPv6 /48) before it is logged or forwarded, kept 31 days in Loki (register activity 6). Operators' e-mail, name, login and pseudonymous API key name: register activity 8. DVF sale rows (memory only) and public persons named in document titles: activity 1 |
-| Could the system function with less data? | N/A    | The system already operates with the minimum data necessary: trading symbols + numeric market data                                                                |
 | Are data subjects informed?               | **Callers and operators only** | API callers and operators: yes, [privacy notice](privacy-notice.md) (Art. 13), cited by the OpenAPI. Persons in DVF rows and titles: not individually (Art. 14(5)(b), register activity 1) |
 | Is consent required?                      | **No** | Art. 6(1)(f) — legitimate interest applies. No human interaction occurs                                                                                           |
 | Is profiling performed?                   | **No** | The system makes no decisions about individuals. ML agents make trading decisions on synthetic/market data                                                        |
@@ -44,15 +43,7 @@ Likelihood: Low. Impact: Low. Severity: Negligible (market data only, no persona
 
 ## 4. Data Protection by Design Measures
 
-| Measure                          | Status         | Details                                                |
-| -------------------------------- | -------------- | ------------------------------------------------------ |
-| Minimal PII architecture         | ✅ Implemented | No accounts or profiles. Caller IPs truncated by the edge-proxy before logging and forwarding; application logs redact by key; context fields sanitized before persistence |
-| TLS 1.3 mTLS between services    | ✅ Implemented | Service-to-service mTLS. Redis accepts TLS only (ADR-0047); MySQL is TLS with client certificates and `require` (#767) |
-| Storage & backup encryption      | Planned (disk); ✅ backups | Disks: [Encryption at Rest](../deployment/ENCRYPTION_AT_REST.md); every backup age-encrypted before it is written or copied off-site |
-| Log redaction                    | ✅ Implemented | `sensitive-data-sanitizer.ts`: 11 sensitive-key patterns (credentials, IP keys) redacted to `[REDACTED]`, plus PEM blocks stripped by `sanitizeForLog`, before persistence |
-| Append-only audit trail          | ✅ Implemented | MySQL hash chain verified every 15 min, head anchored in S3 Object Lock (ADR-0027) |
-| Automatic TTL-based retention    | ✅ Implemented | `db-retention` CronJob (1827 days audit), Loki 31 days, Prometheus 30 days; others: [Data Retention Policy](data-retention-policy.md) |
-| RBAC service isolation           | ✅ Implemented | K8s ServiceAccounts, Network Policies                  |
+Measures (minimal PII, TLS, encryption, log redaction, audit trail, retention): [register](data-processing-register.md), [Data Retention Policy](data-retention-policy.md), [Encryption at Rest](../deployment/ENCRYPTION_AT_REST.md).
 
 ## 5. DPIA Action Items
 

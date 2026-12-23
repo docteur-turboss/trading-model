@@ -16,7 +16,7 @@ The trading-model platform processes machine-generated financial market data and
 
 | Objective | Metric | Target |
 |---|---|---|
-| Prevent unauthorised access to platform services | mTLS authentication coverage | 100% of service-to-service HTTP communication (database clients excluded, ADR-0060) |
+| Prevent unauthorised access to platform services | mTLS authentication coverage | 100% of service-to-service HTTP communication |
 | Ensure data integrity in transit and at rest | Encryption coverage | 100% of service-to-service HTTP in transit (TLS 1.3) and of backups; data disks: planned on the production host (ADR-0098); database client traffic: §5.1 |
 | Maintain service availability | Uptime per service | ≥ 99% over 30 days (production target, [SLO](../operations/slo.md)) |
 | Detect and respond to security incidents | Time to detect (TTD) | ≤ 15 minutes |
@@ -50,11 +50,7 @@ The trading-model platform processes machine-generated financial market data and
 
 ### 4.2 Asset Inventory
 
-All platform assets are documented in:
-- `docker-compose.yml` — container definitions
-- `deploy/` — Kubernetes manifests
-- `docs/deployment/ENV.md` — environment variables and secrets
-- `docs/services/` — service API documentation
+Assets are documented in `docker-compose.yml`, `deploy/`, [ENV.md](../deployment/ENV.md) and `docs/services/`.
 
 ## 5. Access Control
 
@@ -71,28 +67,13 @@ All service-to-service HTTP requires mutual TLS 1.3 with SPIFFE SVIDs and passes
 
 ## 6. Cryptography
 
-### 6.1 Encryption Standards
-
-| Use Case | Algorithm | Key Length | Standard |
-|---|---|---|---|
-| Transport security (service-to-service HTTP; not database clients) | TLS 1.3 (mTLS) | EC P-256 / RSA 2048+ (SVIDs) | NIST SP 800-52 Rev. 2 |
-| SVID signing | EC P-256 (SPIFFE CA) | 256-bit (EC) | NIST SP 800-186 |
-| Secure random generation | CSPRNG | — | NIST SP 800-90A |
-
-### 6.2 Key Management
-
-| Key Type | Storage | Rotation | Access |
-|---|---|---|---|
-| SPIFFE CA key | Secret `spiffe-ca` | Automated (cert-manager, 5 years) | cert-manager only |
-| SVIDs | In-memory + `/var/run/secrets/spiffe.io` (CSI volume) | Auto-renewal (1h) | The pod |
-| Database credentials | SOPS files (age) | Manual rotation via `scripts/rotate-secrets.sh` | Service accounts via RBAC |
+Transport: TLS 1.3 mTLS (§5.1). Keys, SVID rotation and secret rotation: [secrets](../deployment/secrets.md), [Access Control Policy](access-control-policy.md).
 
 ## 7. Physical & Environmental Security
 
 Production runs on a home host: physical security is the operator's. The platform ensures:
 
-- No sensitive data written to persistent host volumes
-- Database data encrypted at rest: disks not encrypted yet (planned on the production host, not on staging), backups age-encrypted ([Encryption at Rest](../deployment/ENCRYPTION_AT_REST.md))
+- Data at rest (volumes, databases, backups): [Encryption at Rest](../deployment/ENCRYPTION_AT_REST.md)
 - Secrets stored in git only encrypted with SOPS (age); the deploy workflow decrypts them into K8s Secrets, mounted as files or injected as environment variables
 
 ## 8. Operations Security
@@ -103,12 +84,7 @@ Logs go to Loki (stdout → Alloy), audit events to MySQL (audit-logger), metric
 
 ### 8.2 Log Redaction
 
-All logs pass through two layers of sensitive data redaction before persistence:
-
-1. **Sensitive-key patterns** — 11 patterns (token, password, IP keys, etc.) redacted in logged objects and in context objects before the audit write
-2. **PEM sanitizer** — Strips PEM blocks (certificates, private keys) from log output
-
-Implementation: `@trading-model/runtime-http/sensitive-data-sanitizer.ts`
+Logs and context fields are redacted before persistence: [Data Protection Impact Assessment](dpia.md) and [register](data-processing-register.md), activity 6. Implementation: `@trading-model/runtime-http/sensitive-data-sanitizer.ts`.
 
 ## 9. Communications Security
 
