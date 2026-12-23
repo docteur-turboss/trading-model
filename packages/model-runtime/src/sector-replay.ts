@@ -2,6 +2,7 @@ import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { Price, Volume } from "@trading-model/primitives/primitives";
 import {
 	barMove,
+	type DecisionGenome,
 	eventStrength,
 	strongestEvents,
 } from "./agent/decision-events";
@@ -471,6 +472,77 @@ function barTargets(
 	);
 }
 
+/** Prices the wallet at the bar, charges the financing, then margin-calls: true when closed out. */
+function openBar(
+	wallet: MultiAssetWallet,
+	assets: readonly { symbol: string }[],
+	steps: readonly CandleStep[],
+	elapsedMs: number
+) {
+	assets.forEach((asset, idx) => {
+		wallet.setPrice(asset.symbol, steps[idx].price);
+	});
+	wallet.finance((FINANCING_RATE_PER_YEAR * elapsedMs) / (365 * 86_400_000));
+	return wallet.marginCall();
+}
+
+/** Return of every asset since the previous bar, per sector. */
+function barReturns(
+	steps: readonly CandleStep[],
+	previous: readonly number[],
+	sectors: readonly { assets: readonly unknown[] }[],
+	starts: readonly number[]
+) {
+	return sectors.map((sector, idx) =>
+		sector.assets.map((_, pos) => {
+			const at = starts[idx] + pos;
+			return steps[at].price / previous[at] - 1;
+		})
+	);
+}
+
+/** The `topK` assets with the strongest events on bar `at`. */
+function decidingAssets(
+	series: readonly (readonly CandleStep[])[],
+	at: number,
+	symbols: readonly string[],
+	gene: DecisionGenome,
+	topK: number
+) {
+	return strongestEvents(
+		series.map((bars) =>
+			eventStrength(
+				barMove(bars, at),
+				Number(bars[at].features.candle.volumeRatio),
+				gene
+			)
+		),
+		symbols,
+		topK
+	);
+}
+
+/** Share of each sector (and of the hedge): the allocator's pick, or the lone manager's exposure. */
+function sectorSharesOf(
+	decided: ReturnType<typeof sectorDecisions>,
+	widths: readonly number[],
+	allocator: { engine: Engine; limits: AllocatorLimits } | undefined,
+	state: { history: number[][][]; held: number[]; drawdown: number }
+) {
+	return allocator
+		? allocate({
+				forward: (inputs) => allocator.engine.forward(inputs).output,
+				view: decided.flatMap((sector, idx) => [
+					...sector.pooled.slice(0, widths[idx]),
+					sector.exposure,
+				]),
+				limits: allocator.limits,
+				weights: decided.map((sector) => sector.weights),
+				...state,
+			})
+		: [decided[0].exposure];
+}
+
 /**
  * Replays sectors (ADR-0076 §3, §7) on one shared-cash portfolio, filling at
  * the next bar's open (ADR-0066): analysts read their own asset, each manager
@@ -567,57 +639,30 @@ export function replaySectors(input: {
 	let lastTs: number | undefined;
 	for (const [at, ts] of timestamps.entries()) {
 		const steps = series.map((bars) => bars[at]);
-		assets.forEach((asset, idx) => {
-			wallet.setPrice(asset.symbol, steps[idx].price);
-		});
-		wallet.finance(
-			(FINANCING_RATE_PER_YEAR * (ts - (lastTs ?? ts))) / (365 * 86_400_000)
-		);
-		lastTs = ts;
 		// Closed out: nothing is reopened on this bar.
-		const called = wallet.marginCall();
+		const called = openBar(wallet, assets, steps, ts - (lastTs ?? ts));
+		lastTs = ts;
 		const outputs = analystOutputs(steps, analysts, assets);
 		const decided = sectorDecisions(outputs, sectors, managers, widths, starts);
 		if (lastPrices) {
-			const previous = lastPrices;
-			history.push(
-				sectors.map((sector, idx) =>
-					sector.assets.map((_, pos) => {
-						const at = starts[idx] + pos;
-						return steps[at].price / previous[at] - 1;
-					})
-				)
-			);
+			history.push(barReturns(steps, lastPrices, sectors, starts));
 		}
 		lastPrices = steps.map((step) => step.price);
-		const sectorShares =
-			allocator && allocatorEngine
-				? allocate({
-						forward: (inputs) => allocatorEngine.forward(inputs).output,
-						view: decided.flatMap((sector, idx) => [
-							...sector.pooled.slice(0, widths[idx]),
-							sector.exposure,
-						]),
-						limits: allocator.limits,
-						weights: decided.map((sector) => sector.weights),
-						history,
-						held,
-						drawdown: meter.drawdown,
-					})
-				: [decided[0].exposure];
+		const sectorShares = sectorSharesOf(
+			decided,
+			widths,
+			allocator && allocatorEngine && { ...allocator, engine: allocatorEngine },
+			{ history, held, drawdown: meter.drawdown }
+		);
 		held = sectorShares;
 		const hedge = maxHedgeFraction ? sectorShares[sectors.length] : 0;
 		const deciding =
 			gene && eventK
-				? strongestEvents(
-						series.map((bars) =>
-							eventStrength(
-								barMove(bars, at),
-								Number(bars[at].features.candle.volumeRatio),
-								gene
-							)
-						),
+				? decidingAssets(
+						series,
+						at,
 						assets.map((asset) => asset.symbol),
+						gene,
 						eventK
 					)
 				: undefined;
