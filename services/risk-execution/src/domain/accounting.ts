@@ -1,6 +1,6 @@
 import type { Order } from "@trading-model/contracts/order-intent";
 import type { RiskLimits } from "./limits";
-import type { BrokerAccount, BrokerOrderView } from "./ports";
+import type { BrokerAccount, BrokerOrderView, MarketPrice } from "./ports";
 import { dailyLoss, symbolLoss } from "./pre-trade";
 import { equity, isOpen, type RiskState, utcDate } from "./state";
 
@@ -107,6 +107,15 @@ export function yearLoss(state: RiskState): number {
 	return Math.max(0, state.day.startEquity - equity(state) - closed);
 }
 
+/** Whether a mark is older than its max age (`haltAgeMs` when it has none). */
+export function isStale(
+	mark: MarketPrice,
+	now: number,
+	haltAgeMs: number
+): boolean {
+	return now - mark.at > (mark.maxAgeMs ?? haltAgeMs);
+}
+
 /**
  * Starts a new UTC day when the date changed: day start equity and per-symbol start values.
  * Deferred while a held position's mark is older than its max age: the baseline is never priced on stale marks.
@@ -120,12 +129,12 @@ export function rollDay(
 	if (state.day.date === date) {
 		return;
 	}
-	const staleHeld = Object.entries(state.positions).some(([sym, qty]) => {
-		const mark = state.marks[sym];
-		return (
-			qty !== 0 && Boolean(mark) && now - mark.at > (mark.maxAgeMs ?? haltAgeMs)
-		);
-	});
+	const staleHeld = Object.entries(state.positions).some(
+		([sym, qty]) =>
+			qty !== 0 &&
+			Boolean(state.marks[sym]) &&
+			isStale(state.marks[sym], now, haltAgeMs)
+	);
 	if (staleHeld) {
 		return;
 	}

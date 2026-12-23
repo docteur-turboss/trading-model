@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it } from "@jest/globals";
-import { isDeadLetterError } from "@trading-model/messaging-client/shared/errors";
+import {
+	isDeadLetterError,
+	isUnavailableError,
+} from "@trading-model/messaging-client/shared/errors";
 import type { Pool } from "mysql2/promise";
 import { buildAuditDocument } from "../../../src/adapters/outbound/persistence/audit-document-builder";
 import { AuditRepository } from "../../../src/adapters/outbound/persistence/audit-repository";
@@ -42,6 +45,13 @@ describe("buildAuditDocument", () => {
 			error = caught;
 		}
 		expect(isDeadLetterError(error)).toBe(true);
+	});
+
+	it("counts code points, not UTF-16 units, against VARCHAR(255)", () => {
+		const build = (messageId: string) =>
+			buildAuditDocument({ metadata: { topic: "t", messageId } }, 1);
+		expect(build("😀".repeat(255)).metadata.messageId).toBe("😀".repeat(255));
+		expect(() => build("😀".repeat(256))).toThrow("exceeds 255 characters");
 	});
 });
 
@@ -137,6 +147,19 @@ describe("AuditRepository", () => {
 			).rejects.toThrow("Failed to persist audit event");
 			expect(inserted()).toBeUndefined();
 			expect(connection.release).toHaveBeenCalledTimes(1);
+		});
+
+		it.each([
+			["ECONNREFUSED", true],
+			["ER_PARSE_ERROR", false],
+		])("flags the driver error %s as unavailable: %s", async (code, down) => {
+			pool.getConnection.mockRejectedValueOnce(
+				Object.assign(new Error("driver"), { code })
+			);
+			const failure = await repository
+				.insert(buildAuditDocument(envelope("a"), 30))
+				.catch((err: unknown) => err);
+			expect(isUnavailableError(failure)).toBe(down);
 		});
 
 		it("keeps inserting after a failed batch", async () => {

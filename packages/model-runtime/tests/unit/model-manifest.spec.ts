@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { describe, expect, test } from "@jest/globals";
+import { MINUTE_MS } from "@trading-model/primitives/time";
 import {
 	isSupportedInterval,
-	MINUTE_MS,
 	type ModelManifest,
 	ModelManifestSchema,
 	verifyModel,

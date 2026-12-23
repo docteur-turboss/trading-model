@@ -44,9 +44,10 @@ issued again at mount.
 ## Lost or Replaced CA
 
 The SPIFFE CA is not backed up. If the Secret `spiffe-ca` is lost, cert-manager
-creates a new CA; restart every Deployment so that each pod holds a certificate
+creates a new CA; restart every Deployment and the Prometheus StatefulSet so that each pod holds a certificate
 and a `ca.crt` of the new CA:
 
 ```bash
 kubectl rollout restart deployment -n "$NS"
+kubectl rollout restart statefulset prometheus-server -n "$NS"   # Prometheus holds an SVID too
 ```

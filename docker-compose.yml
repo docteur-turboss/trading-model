@@ -131,6 +131,25 @@ services:
       mysql:
         condition: service_healthy
 
+  # Least-privilege MySQL user of audit-logger, once the audit tables exist.
+  audit-db-user:
+    logging: *default-logging
+    image: mysql:8.4.13@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
+    container_name: trading-audit-db-user
+    restart: "no"
+    entrypoint: ["sh", "/audit-user.sh"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
+      AUDIT_PASSWORD: ${MYSQL_AUDIT_PASSWORD:?set MYSQL_AUDIT_PASSWORD in .env}
+    volumes:
+      - ./deploy/compose/audit-user.sh:/audit-user.sh:ro
+      - ./scripts/audit-grants.sql:/audit-grants.sql:ro
+    networks:
+      - data-net
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   # Paged read indexes (ADR-0088): built apart from `migrate`, nothing waits for it.
   index-build:
     logging: *default-logging
@@ -143,7 +162,7 @@ services:
     environment:
       DB_HOST: mysql
       DB_PORT: "3306"
-      DB_USER: ${MYSQL_USER:-root}
+      DB_USER: root
       DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
       DB_NAME: ${MYSQL_DATABASE:-financial_scraper}
       DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
@@ -195,9 +214,6 @@ services:
     env_file: deploy/compose/services.env
     environment:
       <<: *core-env
-      # Registered for release N-1 gateways only (/v2/financial-scraper); the
-      # major now lives in the service routes and PUBLIC_ROUTES (ADR-0072).
-      APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: financial-scraper
       INSTANCE_ID: financial-scraper-1
       BINANCE_BASE_URL: ${BINANCE_BASE_URL:-https://api.binance.com}
@@ -246,7 +262,6 @@ services:
     env_file: deploy/compose/services.env
     environment:
       <<: *message-env
-      APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: trader-trainer
       NODE_OPTIONS: --max-old-space-size=640
       INSTANCE_ID: trader-trainer-1
@@ -307,13 +322,10 @@ services:
       - '127.0.0.1:${AUDIT_PORT:-8450}:3000'
     environment:
       <<: *message-env
-      APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: audit-logger
       INSTANCE_ID: audit-logger-1
-      # shortcut: compose uses the scraper's MySQL user (all rights on the database); K8s
-      # binds a least-privilege `audit-logger` user to its certificate. Add one if compose ever matters.
-      DB_USER: ${MYSQL_USER:-scraper}
-      DB_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+      DB_USER: audit-logger
+      DB_PASSWORD: ${MYSQL_AUDIT_PASSWORD:?set MYSQL_AUDIT_PASSWORD in .env}
       DB_NAME: ${MYSQL_DATABASE:-financial_scraper}
       DB_HOST: mysql
       DB_PORT: '3306'
@@ -328,7 +340,7 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
-      migrate:
+      audit-db-user:
         condition: service_completed_successfully
 
   # ---------------------------------------------------------------------------
@@ -341,13 +353,13 @@ services:
     container_name: trading-model-evaluator
     restart: unless-stopped
     stop_grace_period: 2m
-    mem_limit: 256m
+    mem_limit: 512m
     ports:
       - '127.0.0.1:${MODEL_EVALUATOR_PORT:-8453}:3000'
     environment:
       <<: *message-env
-      APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: model-evaluator
+      NODE_OPTIONS: --max-old-space-size=256
       INSTANCE_ID: model-evaluator-1
     volumes:
       - svid-evaluator:/var/run/secrets/spiffe.io:ro
@@ -376,7 +388,6 @@ services:
     env_file: deploy/compose/services.env
     environment:
       <<: *message-env
-      APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: risk-execution
       INSTANCE_ID: risk-execution-1
       EXECUTION_MODE: paper
@@ -407,7 +418,6 @@ services:
     env_file: deploy/compose/services.env
     environment:
       <<: *message-env
-      APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: decision-consumer
       INSTANCE_ID: decision-consumer-1
       PROMOTED_MODELS: ${PROMOTED_MODELS:-}
@@ -424,7 +434,7 @@ services:
 
   # ---------------------------------------------------------------------------
   #  Edge proxy — external entry point to the api-gateway (ADR-0018)
-  #  Plain HTTP from the host, /v1 forwarded to the gateway with the edge-proxy
+  #  Plain HTTP from the host, /v<major> forwarded to the gateway with the edge-proxy
   #  SVID (the gateway only accepts SPIFFE mTLS clients).
   # ---------------------------------------------------------------------------
   edge-proxy:

@@ -72,12 +72,13 @@ x-env:
     readOnly: true
 
 # Workloads (templates/services.yaml). Keys: image (edge-proxy), config, bus,
-# singleton (one pod, no spread), replicas, strategy, env,
+# singleton (one pod, no spread), stateful (StatefulSet), replicas, strategy, env,
 # envFrom, volumes, volumeMounts, resources, hpa, pdb, vpa, probe and stop timings.
 services:
   api-gateway:
     readinessDelaySeconds: 5
     env:
+      - *instanceId
       - name: NODE_OPTIONS
         value: --max-old-space-size=128
       - name: AUTH_TOKENS
@@ -297,22 +298,22 @@ services:
     terminationGracePeriodSeconds: 120
     env:
       - name: NODE_OPTIONS
-        value: --max-old-space-size=128
+        value: --max-old-space-size=256
       - *instanceId
     volumes:
       - *checkpointsVolume
     volumeMounts:
       - *checkpointsMount
     resources:
-      requests: {cpu: 50m, memory: 128Mi}
-      limits: {cpu: 500m, memory: 256Mi}
+      requests: {cpu: 50m, memory: 256Mi}
+      limits: {cpu: 500m, memory: 512Mi}
     bus: true
 
   risk-execution:
     # One replica: the state (kill switch, orders, paper ledger, ADR-0064) lives on a
     # ReadWriteOnce volume, so a rollout stops the old pod first.
     singleton: true
-    strategy: {type: Recreate}
+    stateful: true # StatefulSet: stable pod name risk-execution-0 (ADR-0094)
     env:
       - name: NODE_OPTIONS
         value: --max-old-space-size=128
@@ -344,7 +345,7 @@ services:
     # train or write the checkpoint volume together: on SIGTERM it ends its generation,
     # stores and publishes its model, then the new pod starts.
     singleton: true
-    strategy: {type: Recreate}
+    stateful: true # StatefulSet: stable pod name trader-trainer-0 (ADR-0094)
     revisionHistoryLimit: 3
     terminationGracePeriodSeconds: 120
     env:
@@ -369,15 +370,16 @@ services:
 
 persistentVolumeClaims:
   # Unmounted since #3976, declared only where it exists: Helm cannot roll back to a release listing a
-  # kept PVC that the current one dropped. shortcut: remove once no N-1 release lists it (v3.9.0 still does; delete the PVC first).
+  # kept PVC that the current one dropped. shortcut: remove once no N-1 release lists it (v3.13.0 still does; delete the PVC first).
   model-evaluations-pvc:
     component: model-evaluator
     onlyIfExists: true
     accessModes: [ReadWriteOnce]
     resources: {requests: {storage: 1Gi}}
+  # ReadWriteOncePod: one pod may mount it (single writer, ADR-0064). An existing PVC keeps its access mode (immutable once bound): delete it before the upgrade to switch (staging).
   risk-execution-pvc:
     component: risk-execution
-    accessModes: [ReadWriteOnce]
+    accessModes: [ReadWriteOncePod]
     resources: {requests: {storage: 1Gi}}
   # Checkpoints measure ~28 KB per model; a bound PVC cannot shrink (issue #2393).
   trainer-checkpoints-pvc:

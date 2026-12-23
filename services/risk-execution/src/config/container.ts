@@ -6,7 +6,7 @@ import { buildTlsFromEnv } from "@trading-model/runtime-http/config/tls-paths";
 import { svidReadinessCheck } from "@trading-model/runtime-http/readiness";
 import { createServiceServer } from "@trading-model/runtime-http/service-server-factory";
 import { createHandlers, mountRiskRoutes } from "../adapters/inbound/handlers";
-import { JsonFile } from "../adapters/outbound/json-file";
+import { acquireStateLock, JsonFile } from "../adapters/outbound/json-file";
 import { PaperBroker } from "../adapters/outbound/paper-broker";
 import { ScraperPrices } from "../adapters/outbound/scraper-prices";
 import { TrainerAdmission } from "../adapters/outbound/trainer-admission";
@@ -51,18 +51,27 @@ export async function createRiskExecutionApp() {
 	});
 	const mode = ENV.EXECUTION_MODE;
 	const tls = buildTlsFromEnv(ENV);
+	await acquireStateLock(ENV.RISK_STATE_DIR);
+	let risk: RiskExecution | undefined;
+	let lostBeforeRisk = false;
+	const onDropped = () => {
+		if (!risk) {
+			// The startup replay inside `createRiskOutbox` can drop before `risk` exists.
+			lostBeforeRisk = true;
+			return;
+		}
+		void risk.auditLost().catch((error) =>
+			getLogger().error("kill switch on dropped audit event failed", {
+				error: normalizeError(error),
+			})
+		);
+	};
 	const outbox = await createRiskOutbox(
 		new JsonFile(join(ENV.RISK_STATE_DIR, "risk-event-outbox.json")),
 		new JsonFile(join(ENV.RISK_STATE_DIR, "risk-notice-outbox.json")),
-		// Only `emit` below fills the outbox, so `risk` exists when this runs.
-		() =>
-			void risk.auditLost().catch((error) =>
-				getLogger().error("kill switch on dropped audit event failed", {
-					error: normalizeError(error),
-				})
-			)
+		onDropped
 	);
-	const risk = new RiskExecution({
+	risk = new RiskExecution({
 		limits,
 		mode,
 		ownerActor: ENV.RISK_OWNER_ACTOR,
@@ -82,6 +91,9 @@ export async function createRiskExecutionApp() {
 		},
 	});
 	await risk.start();
+	if (lostBeforeRisk) {
+		onDropped();
+	}
 
 	const stop = startRiskLoop({
 		risk,
@@ -97,11 +109,8 @@ export async function createRiskExecutionApp() {
 		env: ENV,
 		serviceId: ServiceId.of("risk-execution"),
 		routes: (app) => mountRiskRoutes(app, handlers),
-		// No `redis`: the kill switch stays reachable during a bus outage.
-		readiness: [
-			svidReadinessCheck(ENV),
-			{ name: "reconciliation", check: () => risk.isReady() },
-		],
+		// No `redis`, no reconciliation: the kill switch stays reachable through the gateway during a bus outage or a mismatch (orders are refused `not_reconciled`).
+		readiness: [svidReadinessCheck(ENV)],
 	});
 	return { server, stop };
 }

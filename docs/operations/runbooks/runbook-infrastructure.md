@@ -2,6 +2,7 @@
 
 ```bash
 NS=trading-model-staging
+# PROMQ '<promql>': define it first (on-call.md#health-check-endpoints)
 ```
 
 ## Where the metrics come from
@@ -20,8 +21,7 @@ kubectl -n $NS logs redis-0 -c redis-exporter --tail=20      # "WRONGPASS" = use
 ```
 
 The users come from the keys `MYSQL_EXPORTER_PASSWORD` and
-`REDIS_EXPORTER_PASSWORD` of `trading-model-secrets`
-([secrets.md](../../deployment/secrets.md)):
+`REDIS_EXPORTER_PASSWORD` ([ENV.md](../../deployment/ENV.md#database-exporters-adr-0056)):
 MySQL user created by Job `db-migrate-user` (runs at every deploy), Redis user
 by `redis.sh` when the pod starts (`kubectl -n $NS rollout restart
 statefulset/redis` after adding the key).
@@ -111,7 +111,7 @@ kubectl -n $NS exec <pod> -- df -h <mount path>
   volume.
 - `redis-data-*`: grow the volume; for Redis also check the
   journal backlog ([runbook-message-bus-outage](runbook-message-bus-outage.md#3-backlog-of-a-subscriber)).
-- `prometheus-data-*`, `data-loki-*`: retention (Prometheus 30 days) or volume size.
+- `storage-volume-prometheus-server-0`, `data-loki-*`: retention (Prometheus 35 days, 7 days on staging-local) or volume size.
 - `backup-data`: `BackupVolumeFilling` covers it ([BACKUP_DR](../../deployment/BACKUP_DR.md#monitoring)).
 
 Grow a volume when its StorageClass allows it (`allowVolumeExpansion: true`):
@@ -181,7 +181,7 @@ Causes: CPU limit, JSON parsing, GC, memory pressure.
 
 Trainer: the DQN step is another cause (the GA runs in a worker thread and does not
 block the loop). Above 10 s, `ServiceDown` and `BusDeadLetters` follow. Raise the CPU
-limit, lower `TRAINER_POPULATION_SIZE`. Peak lag: `kubectl -n $NS exec prometheus-server-0 -c prometheus-prometheus -- wget -qO- 'http://localhost:9090/api/v1/query?query=max_over_time(nodejs_eventloop_lag_max_seconds{job="trader-trainer"}[1h])'`.
+limit, lower `TRAINER_POPULATION_SIZE`. Peak lag: `PROMQ 'max_over_time(nodejs_eventloop_lag_max_seconds{job="trader-trainer"}[1h])'`.
 
 ## DbIndexBuildFailed
 

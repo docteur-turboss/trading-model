@@ -160,6 +160,7 @@ function build(
 		send?: () => Promise<object>;
 		peak?: { peak: number; equity: number; bar: number } | undefined;
 		promoted?: { symbol: string; version: string }[];
+		series?: Record<string, CandleData[]>;
 	} = {}
 ) {
 	const risk = {
@@ -192,7 +193,7 @@ function build(
 					signal?: AbortSignal
 				) => {
 					signal?.throwIfAborted();
-					return CANDLES[symbol].filter(
+					return (over.series ?? CANDLES)[symbol].filter(
 						(c) => c.timestamp >= from && c.timestamp < to
 					);
 				}
@@ -283,6 +284,62 @@ describe("hierarchy decisions (ADR-0076 §8)", () => {
 		const [, first] = fresh.highWater.update.mock.calls[0];
 		expect(stored.equity).toBeCloseTo(1.3 * first.equity, 9);
 		expect(stored.peak).toBeGreaterThanOrEqual(1.3);
+	});
+
+	it("skips a pass whose last bar replaySectors dropped: no order, no high-water update", async () => {
+		const bad = { ...CANDLES.A[BARS - 1], high: 1, low: 2 } as CandleData;
+		const { tick, risk, highWater } = build({
+			series: { ...CANDLES, A: [...CANDLES.A.slice(0, BARS - 1), bad] },
+		});
+		await tick();
+		expect(risk.send).not.toHaveBeenCalled();
+		expect(highWater.update).not.toHaveBeenCalled();
+		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
+			expect.objectContaining({ labels: { reason: "inconsistent-bar" } }),
+		]);
+	});
+
+	it("compounds the returns of the bars missed since the followed bar", async () => {
+		const equities: number[] = [];
+		replaySectors({
+			sectors: [
+				{
+					manager,
+					pooling: "mean",
+					assets: analysts.map(({ symbol, net }, idx) => ({
+						symbol,
+						analyst: net,
+						candles: CANDLES[SYMBOLS[idx]],
+					})),
+				},
+			],
+			allocator: { network: allocator, limits: LIMITS },
+			testFrom: 0,
+			simulator: { ...SIMULATOR, maxExposureFraction: 1 },
+			onBar: ({ equity }) => equities.push(equity),
+		});
+		const last = equities.length - 1;
+		const missed = build({
+			peak: { peak: 1, equity: 1, bar: BAR - 3 * MINUTE },
+		});
+		await missed.tick();
+		const [, stored] = missed.highWater.update.mock.calls[0];
+		expect(stored.equity).toBeCloseTo(equities[last] / equities[last - 3], 9);
+		const done = build({ peak: { peak: 1, equity: 1.2, bar: BAR } });
+		await done.tick();
+		expect(done.highWater.update.mock.calls[0][1].equity).toBe(1.2);
+	});
+
+	it("treats a window that starts after the followed bar as a lost high-water mark", async () => {
+		const { tick, risk, highWater } = build({
+			peak: { peak: 1, equity: 1, bar: 1 },
+		});
+		await tick();
+		expect(risk.send).not.toHaveBeenCalled();
+		expect(highWater.update).not.toHaveBeenCalled();
+		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
+			expect.objectContaining({ labels: { reason: "high-water-lost" } }),
+		]);
 	});
 
 	it("decides nothing for an allocator that is not admissible", async () => {

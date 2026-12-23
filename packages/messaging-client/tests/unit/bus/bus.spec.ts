@@ -29,7 +29,7 @@ import {
 } from "../../../src/bus/metrics";
 import { publishToBus } from "../../../src/bus/publisher";
 import { RedisMessageJournal } from "../../../src/bus/redis-journal";
-import { deadLetterError } from "../../../src/shared/errors";
+import { deadLetterError, unavailableError } from "../../../src/shared/errors";
 import { createMockMessage } from "../../fixtures/broker.fixture";
 import { StreamRedis } from "../../fixtures/stream-redis";
 
@@ -364,8 +364,10 @@ describe("BusConsumer", () => {
 		["holds the slot for the whole grace while the handler runs on", false],
 		["frees the slot as soon as the aborted handler returns", true],
 	])("should %s", async (_name, returnsOnAbort) => {
+		// Long grace for the returning case: a slow runner cannot reach half of it by accident.
+		const graceMs = returnsOnAbort ? 2000 : 500;
 		jest.replaceProperty(backoff, "HANDLER_TIMEOUT_MS", DurationMs.of(50));
-		jest.replaceProperty(backoff, "ABORT_GRACE_MS", DurationMs.of(500));
+		jest.replaceProperty(backoff, "ABORT_GRACE_MS", DurationMs.of(graceMs));
 		let signal: AbortSignal | undefined;
 		const {
 			consumer: c,
@@ -388,7 +390,7 @@ describe("BusConsumer", () => {
 
 		// stop() waits for the in-flight slots: still taken during the grace, free once the handler returned.
 		if (returnsOnAbort) {
-			expect(waited).toBeLessThan(300);
+			expect(waited).toBeLessThan(graceMs / 2);
 		} else {
 			expect(waited).toBeGreaterThanOrEqual(400);
 		}
@@ -489,6 +491,31 @@ describe("BusConsumer", () => {
 			expect(pendingOf(parts.redis)).toBe(0);
 		}
 	);
+
+	it("should give back the delivery attempt of an unavailable dependency instead of dead-lettering", async () => {
+		const parts = bus();
+		await parts.journal.register(GROUP);
+		await publishToBus(parts.journal, "a", METADATA);
+		const [read] = await parts.journal.readNew(GROUP, "mm", 1);
+		(
+			pendingList(parts.redis)?.get(read?.id as string) as {
+				deliveries: number;
+			}
+		).deliveries = 9;
+		const refund = jest.spyOn(parts.journal, "refundDelivery");
+		const handler = jest.fn(async () => {
+			throw unavailableError("db down");
+		});
+		const { consumer: c, onDeadLetter } = consumer(handler, parts);
+
+		await c.start([TOPIC]);
+		await until(() => refund.mock.calls.length === 1);
+		await c.stop();
+
+		expect(refund.mock.calls[0]?.[3]).toBe(10);
+		expect(onDeadLetter).not.toHaveBeenCalled();
+		expect(await parts.streams.list(TOPIC)).toEqual([]);
+	});
 
 	it("should claim and handle an entry the retired message-manager read but never acknowledged (#1241)", async () => {
 		const parts = bus();

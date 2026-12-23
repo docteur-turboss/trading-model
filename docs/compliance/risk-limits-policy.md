@@ -67,7 +67,7 @@ Other stops never close positions: a forced close in a fast or illiquid market c
 |---|---|---|
 | Daily loss, drawdown stop | §3 | Global |
 | Daily loss per symbol | §3 | Symbol |
-| Stale market data | Reference price of a symbol (last closed candle the service reads from financial-scraper, never the caller's price) older than 15 min (the trainer's `TRAINER_MAX_DATA_AGE_MS` default); every symbol stale at once engages the global switch | Symbol, or global |
+| Stale market data | Reference price of a symbol (last closed candle the service reads from financial-scraper, never the caller's price) older than 15 min (2 bars of its model when longer, up to 48 h for daily bars); every symbol stale at once engages the global switch | Symbol, or global |
 | Reconciliation mismatch | Any position or open order difference with the broker, or a balance difference above 0.1 % of allocated capital (rounding and fees), found by a reconciliation run every 5 min, at startup and after any order in state `unknown` (ADR-0064 §4) | Global |
 | Reject rate | 5 broker rejections or errors within 10 min on one symbol engage that symbol; 10 within 10 min across symbols engage the global switch | Symbol, or global |
 | Unreadable switch state | The service cannot read its stored state: it counts as on (fail closed, ADR-0064 §5) | Global |
@@ -97,7 +97,7 @@ The stale data, reconciliation and reject triggers cover the cases where the los
 
 **Decision (project owner, 2026-12-09, issue #3780, [ADR-0095](../adr/0095-portfolio-loss-limit-five-percent.md)): the owner accepts at most 5 % of loss of the total capital per year.** First step, applied: drawdown stop 3 %, cumulative loss floor 5 %, daily loss 1 % (defaults of the service). Second step, implemented in #3799: automatic reduction after a `drawdown` or `cumulative_loss` stop, hard ceilings at these values, re-arming refused while the losses of the last 365 days reach 5 %. The exit loss per stop is to be measured by the paper drill (abandon criterion of the ADR: above 0.5 % of capital on 2027-02-28).
 
-**Operator present (issue #2801).** The exit uses the last mark, without a freshness check. The reduction of §4.1 bounds the loss of the positions to the market move until the operator acts, plus at most the price band (1 %, ceiling 5 %) and fees on the value sold. With the 10 % cap and the 5 % order notional, a symbol at the cap closes in two orders, within the order rate. The unattended worst case above is unchanged.
+**Operator present (issue #2801).** The exit uses the last mark; a symbol whose mark is stale (stale data threshold above) is not sold, logged `exit.deferred`, and retried at each tick until a fresh mark (issue #4711). The reduction of §4.1 bounds the loss of the positions to the market move until the operator acts, plus at most the price band (1 %, ceiling 5 %) and fees on the value sold. With the 10 % cap and the 5 % order notional, a symbol at the cap closes in one exit order for its whole quantity. The unattended worst case above is unchanged.
 
 ## 7. Drill
 

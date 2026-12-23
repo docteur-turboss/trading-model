@@ -17,7 +17,7 @@ The compose stack keeps `http://localhost:8449` (edge-proxy).
 ## Selection in deploy.yml
 
 - Environment `staging`: keep its branch and tag rule
-  ([DEPLOY.md](DEPLOY.md#prerequisites-secrets), issue #847).
+  ([DEPLOY.md](DEPLOY.md#protect-the-environments), issue #847).
 - Repository variable `STAGING_RUNNER` (`trading-staging`): `runs-on` label of the
   staging job. Unset: `ubuntu-24.04`.
 - Variable `K8S_OVERLAY` of the environment `staging` (`staging-local`): the

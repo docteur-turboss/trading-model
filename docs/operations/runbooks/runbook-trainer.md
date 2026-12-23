@@ -5,6 +5,7 @@ No fresh market data is `TrainerMarketDataStale`
 
 ```bash
 NS=trading-model-staging
+# PROMQ '<promql>': define it first (on-call.md#health-check-endpoints)
 ```
 
 ## TrainingCompletionRateLow
@@ -18,23 +19,20 @@ with the symbol and the error); the previous models stay valid.
 
 ```bash
 # 1. Failures and their error message
-kubectl -n $NS logs deploy/trader-trainer --tail=500 | grep -E "Training failed|Training complete"
+kubectl -n $NS logs pod/trader-trainer-0 --tail=500 | grep -E "Training failed|Training complete"
 
 # 2. Sessions by result, and their duration
-kubectl -n $NS exec prometheus-server-0 -c prometheus-prometheus -- wget -qO- \
-  'http://localhost:9090/api/v1/query?query=sum by (result) (increase(tt_training_sessions_total[1h]))'
-kubectl -n $NS exec prometheus-server-0 -c prometheus-prometheus -- wget -qO- \
-  'http://localhost:9090/api/v1/query?query=histogram_quantile(0.95,sum by (le) (rate(tt_training_duration_seconds_bucket[1h])))'
+PROMQ 'sum by (result) (increase(tt_training_sessions_total[1h]))'
+PROMQ 'histogram_quantile(0.95,sum by (le) (rate(tt_training_duration_seconds_bucket[1h])))'
 # Genome evaluation time (runs in a worker thread, not an event loop signal)
-kubectl -n $NS exec prometheus-server-0 -c prometheus-prometheus -- wget -qO- \
-  'http://localhost:9090/api/v1/query?query=histogram_quantile(0.99,sum by (le) (rate(tt_genome_evaluation_seconds_bucket[1h])))'
+PROMQ 'histogram_quantile(0.99,sum by (le) (rate(tt_genome_evaluation_seconds_bucket[1h])))'
 
 # 3. Memory and restarts
 kubectl -n $NS top pods -l app.kubernetes.io/component=trader-trainer
 kubectl -n $NS get pods -l app.kubernetes.io/component=trader-trainer
 
 # 4. Current status (mTLS only: use its SVID)
-kubectl exec -n $NS deployment/trader-trainer -c trader-trainer -- \
+kubectl exec -n $NS pod/trader-trainer-0 -c trader-trainer -- \
   node -e "$SVID_GET" https://localhost:3000/v1/training-status
 ```
 
@@ -44,7 +42,7 @@ Common causes:
    candles after a restore; the error names the symbol. Check the source with
    [runbook-market-data-stale](runbook-market-data-stale.md).
 2. **Bad configuration after a change** of `TRAINER_*`
-   (`services.trader-trainer.config` of `deploy/helm/trading-model/values.yaml`):
+   (overrides in `services.trader-trainer.config` of `deploy/helm/trading-model/values-staging.yaml`):
    `TRAINER_FITNESS_TYPE`, `TRAINER_WALK_FORWARD_FOLDS` too high for
    `TRAINER_DATA_WINDOW`, population or generations out of range. Compare two
    chart revisions:
@@ -65,6 +63,7 @@ Common causes:
 - Memory: raise the memory limit or lower `TRAINER_POPULATION_SIZE` /
   `TRAINER_EPISODES_PER_INDIVIDUAL`.
 - Bad data: fix the source; the buffer refills from new candles.
+- `TrainerTimeBudgetExceeded` (a session cut by `TRAINER_TIME_BUDGET_MS`, counted as a success): check `tt_genome_evaluation_seconds` and the pod CPU; raise the budget or lower `TRAINER_POPULATION_SIZE`.
 
 ## ModelArtifactWriteFailing
 
@@ -75,16 +74,16 @@ lives in memory and is lost at the next restart.
 
 ```bash
 # 1. The write error (ENOSPC, EACCES, EROFS...)
-kubectl -n $NS logs deploy/trader-trainer --tail=500 | grep -A3 "Failed to store model artifact"
+kubectl -n $NS logs pod/trader-trainer-0 --tail=500 | grep -A3 "Failed to store model artifact"
 
 # 2. The volume: mounted, writable, not full (PVC trainer-checkpoints-pvc, ReadWriteMany)
 kubectl -n $NS get pvc trainer-checkpoints-pvc
-kubectl exec -n $NS deployment/trader-trainer -c trader-trainer -- df -h /data/checkpoints
-kubectl exec -n $NS deployment/trader-trainer -c trader-trainer -- \
+kubectl exec -n $NS pod/trader-trainer-0 -c trader-trainer -- df -h /data/checkpoints
+kubectl exec -n $NS pod/trader-trainer-0 -c trader-trainer -- \
   sh -c 'touch /data/checkpoints/models/.write-test && rm /data/checkpoints/models/.write-test && echo writable'
 
 # 3. Versions already kept per symbol (TRAINER_MODEL_RETENTION, default 20)
-kubectl exec -n $NS deployment/trader-trainer -c trader-trainer -- ls /data/checkpoints/models
+kubectl exec -n $NS pod/trader-trainer-0 -c trader-trainer -- ls /data/checkpoints/models
 ```
 
 Compose: same commands with `docker exec trading-trainer ...` (volume
@@ -109,9 +108,9 @@ the alert: the in-memory agent would be lost too.
 
 ## TrainerNoModelStored
 
-**Critical (pages).** The trainer runs but stores no model, whatever
-the cause (a healthy one stores one every 4 hours). It inhibits the `warning`
-alerts of the same job: look at them in Prometheus.
+**Warning.** The trainer runs but stores no model, whatever
+the cause (a healthy one stores one every 4 hours). It inhibits nothing: look
+at the other alerts of the same job in Prometheus.
 
 ### Diagnosis
 
@@ -119,12 +118,12 @@ alerts of the same job: look at them in Prometheus.
 # 1. What the sessions end with: "Training failed" (with the error), "Training
 #    complete" then "Model stored" / "Failed to store model artifact" /
 #    "Model not stored", or "Market data is stale: training paused"
-kubectl -n $NS logs deploy/trader-trainer -c trader-trainer --tail=500 \
+kubectl -n $NS logs pod/trader-trainer-0 -c trader-trainer --tail=500 \
   | grep -E "Training failed|Training complete|Model stored|Failed to store|Model not stored|training paused"
 
 # 2. The version that runs: compare it with the release that fixed the error
 #    (Prometheus: build_info{service="trader-trainer"}, labels version + git_sha)
-kubectl -n $NS get deploy trader-trainer -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
+kubectl -n $NS get pod trader-trainer-0 -o jsonpath='{.spec.containers[0].image}{"\n"}'
 ```
 
 Compose: `docker logs trading-trainer 2>&1 | grep ...` and
@@ -153,7 +152,7 @@ hold on the same bars. The streak
 # Model vs baseline, by symbol (Prometheus)
 tt_model_sharpe - on (job, instance, symbol, segment) tt_model_buy_and_hold_sharpe
 # The published metrics of the stored versions (newest first)
-kubectl -n $NS exec deploy/trader-trainer -c trader-trainer --   ls /data/checkpoints/models/<SYMBOL>
+kubectl -n $NS exec pod/trader-trainer-0 -c trader-trainer --   ls /data/checkpoints/models/<SYMBOL>
 ```
 
 Dashboard "Trader Trainer", panel "Model Sharpe vs buy and hold".
@@ -180,7 +179,7 @@ over the normalized fields since the newest stored model (ADR-0022).
 
 ```bash
 # Which field moved: the statistics stored with the newest model
-kubectl -n $NS exec deploy/trader-trainer -c trader-trainer --   sh -c 'cat /data/checkpoints/models/<SYMBOL>/$(ls /data/checkpoints/models/<SYMBOL> | tail -1)/manifest.json'   | jq .normalization
+kubectl -n $NS exec pod/trader-trainer-0 -c trader-trainer --   sh -c 'cat /data/checkpoints/models/<SYMBOL>/$(ls /data/checkpoints/models/<SYMBOL> | tail -1)/manifest.json'   | jq .normalization
 ```
 
 Compare each `mean` (and `sqrt(m2 / (count - 1))`) with the recent candles of
@@ -197,7 +196,7 @@ The alert resolves once a session measures a score at or below 3.
 
 ## ModelPublishFailing
 
-A model was stored but its bus publication failed (`tt_model_publish_failures_total`, by `symbol`): decision-consumer and model-evaluator do not see it. Look for `Failed to publish model` in the trader-trainer logs (Redis down: [runbook-message-bus-outage](runbook-message-bus-outage.md)). The next stored model of the symbol is published again.
+A model was stored but its bus publication failed (`tt_model_publish_failures_total`, by `symbol`): decision-consumer and model-evaluator do not see it. Look for `Failed to publish model` in the trader-trainer logs (Redis down: [runbook-message-bus-outage](runbook-message-bus-outage.md)). The publication is retried at every training cycle until it succeeds.
 
 ## TrainerSignalReadErrors
 

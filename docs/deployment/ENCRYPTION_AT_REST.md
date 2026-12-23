@@ -24,10 +24,9 @@ age-keygen -o escrow-key.txt     # private key: the owner's password manager (se
 
 Any one private key of `BACKUP_AGE_RECIPIENTS` (space or newline separated)
 decrypts every file. Production needs **at least two distinct recipients**
-(issue #327), enforced twice: the backup job writes nothing below
-`BACKUP_MIN_RECIPIENTS` (alert `BackupUnencrypted`), and
-`scripts/backup-recipients-check.sh` fails the production deploy before any
-change (staging only warns).
+(issue #327), enforced by
+`scripts/backup-recipients-check.sh`, which fails the production deploy before
+any change (staging only warns).
 
 ### Key custody
 
@@ -51,7 +50,7 @@ image. Set up the GitHub environment `backup-key-check` once
 (Settings → Environments):
 
 - Protect the environment **before** storing the escrow key:
-  [DEPLOY.md, Prerequisites (secrets)](DEPLOY.md#prerequisites-secrets).
+  [DEPLOY.md, Protect the environments](DEPLOY.md#protect-the-environments).
 - Secret `BACKUP_ESCROW_AGE_IDENTITY`: the whole content of
   `escrow-key.txt` (the `AGE-SECRET-KEY-1…` line, comments allowed).
 - Secrets `BACKUP_S3_READ_ACCESS_KEY_ID` / `BACKUP_S3_READ_SECRET_ACCESS_KEY`:
@@ -121,17 +120,8 @@ or lost, yearly at the latest):
 
 `deploy.yml` writes the environment variable `BACKUP_AGE_RECIPIENTS` into the
 `backup-encryption` ConfigMap. The off-site Secret `trading-model-backup-s3`
-([Off-site storage](BACKUP_DR.md#off-site-storage-mandatory-in-kubernetes)) can
-also be created by hand:
-
-```bash
-NS=trading-model-staging
-kubectl -n "$NS" create secret generic trading-model-backup-s3 \
-  --from-literal=BACKUP_S3_BUCKET=s3://backups/trading-model \
-  --from-literal=AWS_ACCESS_KEY_ID=... --from-literal=AWS_SECRET_ACCESS_KEY=... \
-  --from-literal=AWS_REGION=us-east-1 \
-  --from-literal=S3_ENDPOINT=https://minio.example.net --from-literal=S3_PROVIDER=Minio
-```
+(keys: [Off-site storage](BACKUP_DR.md#off-site-storage-mandatory-in-kubernetes)) can
+also be created by hand with `kubectl create secret generic --from-literal=KEY=...`.
 
 ## Why not database-native encryption
 

@@ -53,11 +53,12 @@ const needsNamedKey = () =>
 
 const adminGuard = (
 	req: Request,
-	{ scope, symbol }: { scope: "global" | "symbol"; symbol?: string }
+	{ scope, symbol }: { scope: "global" | "symbol"; symbol?: string },
+	localActor?: string
 ):
 	| { denied: ReturnType<typeof sendResponse> }
 	| { actor: string; target: KillTarget } => {
-	const actor = actorOf(req);
+	const actor = actorOf(req) ?? localActor;
 	if (!actor) {
 		return { denied: needsNamedKey() };
 	}
@@ -96,7 +97,7 @@ export function createHandlers(
 		return sendResponse(result, HTTP_STATUS.OK);
 	};
 	const cancel: Handler<"cancel"> = async ({ params }, req) => {
-		const denied = forbidden(req, CONSUMER, OPERATOR);
+		const denied = forbidden(req, OPERATOR);
 		if (denied) {
 			return denied;
 		}
@@ -111,7 +112,12 @@ export function createHandlers(
 	const adminStatus: Handler<"adminStatus"> = (_in, req) =>
 		forbidden(req, OPERATOR) ?? sendResponse(risk.status(), HTTP_STATUS.OK);
 	const adminEngage: Handler<"adminEngage"> = async ({ body }, req) => {
-		const guarded = adminGuard(req, body);
+		// Break-glass (gateway down): only the pod itself, only engage; not a gateway key name (ADR-0059).
+		const guarded = adminGuard(
+			req,
+			body,
+			callerOf(req) === OPERATOR ? "break-glass" : undefined
+		);
 		if ("denied" in guarded) {
 			return guarded.denied;
 		}

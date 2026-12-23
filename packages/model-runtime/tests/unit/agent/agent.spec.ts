@@ -105,6 +105,9 @@ describe("input mask (ADR-0082)", () => {
 	});
 });
 
+// Private state: epsilon has no production reader.
+const epsilonOf = (agent: object) => (agent as { _epsilon: number })._epsilon;
+
 describe("TradingAgent", () => {
 	/** Agent whose network always picks the unit `pick.unit`. */
 	function make(cfg: Partial<TradingAgentConfig> = {}, units = 3) {
@@ -191,7 +194,9 @@ describe("TradingAgent", () => {
 		agent.step(Float32Array.of(0.5));
 		expect(agent.wallet.getPrice()).toBe(100);
 		step(2, 105, 104);
-		expect(agent.wallet.getCash()).toBe(1000 - 100 - 104);
+		expect(
+			agent.wallet.getValuation() - agent.wallet.getPosition() * 105
+		).toBeCloseTo(1000 - 100 - 104, 8);
 		expect(agent.wallet.getPrice()).toBe(105);
 	});
 
@@ -264,11 +269,11 @@ describe("TradingAgent", () => {
 	])("decays epsilon %j per step down to its floor", (cfg, first, floor) => {
 		const { agent, step } = make({ stateManagerCfg: cfg, rng: () => 0.9 });
 		step(1);
-		expect(agent.epsilon).toBeCloseTo(first, 10);
+		expect(epsilonOf(agent)).toBeCloseTo(first, 10);
 		for (let i = 0; i < 2000; i++) {
 			step(1);
 		}
-		expect(agent.epsilon).toBe(floor);
+		expect(epsilonOf(agent)).toBe(floor);
 	});
 
 	it("resetEpisode restores the wallet, epsilon and the reward baseline", () => {
@@ -277,13 +282,13 @@ describe("TradingAgent", () => {
 			rng: () => 0.9,
 		});
 		step(2);
-		expect(agent.epsilon).toBe(0.25);
+		expect(epsilonOf(agent)).toBe(0.25);
 
 		agent.resetEpisode();
 
 		expect(position()).toBe(0);
-		expect(agent.wallet.getCash()).toBe(1000);
-		expect(agent.epsilon).toBe(0.5);
+		expect(agent.wallet.getValuation()).toBe(1000);
+		expect(epsilonOf(agent)).toBe(0.5);
 		expect(step(1, 150).reward).toBe(0);
 	});
 });

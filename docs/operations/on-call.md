@@ -48,6 +48,9 @@ Service images have no `curl`. Port 3000 only accepts mTLS clients: for its rout
 ```bash
 SVID_GET='const f=require("fs"),d="/var/run/secrets/spiffe.io/",[u,m,h,b]=process.argv.slice(1);const q=require("https").request(u,{method:m||"GET",headers:JSON.parse(h||"{}"),cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),ca:f.readFileSync(d+"ca.crt"),servername:u.includes("//localhost")?process.env.SERVICE_NAME:void 0},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1});q.on("error",e=>{console.error(e.message);process.exit(1)});q.end(b)'
 
+# Prometheus instant query (runbooks call it with the PromQL as argument)
+PROMQ() { kubectl -n "$NS" exec prometheus-server-0 -c prometheus-prometheus -- wget -qO- "http://localhost:9090/api/v1/query?query=$1"; }
+
 # Health, Kubernetes (<service> and <route> from the table)
 kubectl exec -n "$NS" deployment/<service> -c <service> -- \
   wget -qO- http://localhost:3001/<route>

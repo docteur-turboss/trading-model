@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Versioned JSON Schema snapshot of the bus messages, docs/services/events/schemas.json (ADR-0061).
+// Versioned JSON Schema snapshot of the bus messages, HTTP reads and model manifest, docs/services/events/schemas.json (ADR-0061).
 // Default: fail when stale; --write: regenerate; --compat: fail on a break against the newest release tag
 // holding a snapshot (none: success), unless docs/services/events/breaking-exceptions.json lists the line.
 // Usage: bun run contracts:check | contracts:write | contracts:compat
@@ -20,8 +20,11 @@ const { EVENT_VALIDATORS } = await import(join(ROOT, "packages/messaging-client/
 
 const { HTTP_READ_SCHEMAS } = await import(join(ROOT, "packages/contracts/src/http-reads.ts"));
 
-// Bus messages, then the inter-service HTTP reads (keyed by route).
-const schemas = { ...EVENT_VALIDATORS, ...HTTP_READ_SCHEMAS };
+// Trainer manifest: a file contract (volume trainer-checkpoints), written by the trainer, read by three services.
+const { ModelManifestSchema } = await import(join(ROOT, "packages/model-runtime/src/model-manifest.ts"));
+
+// Bus messages, then the inter-service HTTP reads (keyed by route), then the manifest file.
+const schemas = { ...EVENT_VALIDATORS, ...HTTP_READ_SCHEMAS, "FILE model-manifest.json": ModelManifestSchema };
 const snapshot = {};
 for (const type of Object.keys(schemas).sort()) {
 	snapshot[type] = z.toJSONSchema(schemas[type], { unrepresentable: "any", io: "input" });

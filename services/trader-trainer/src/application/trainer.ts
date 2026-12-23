@@ -64,14 +64,8 @@ export interface TrainerDeps {
 	sectorOf?: (symbol: TradingSymbol) => Promise<string | undefined>;
 }
 
-enum TrainerStatus {
-	Idle = "idle",
-	Training = "training",
-}
-
 /** Orchestrates GA training cycles: feeds market data, runs generations, tracks best genome. */
 export class Trainer {
-	private _status: TrainerStatus = TrainerStatus.Idle;
 	private _lastInfo: TrainingSnapshot = new NullLastTrainingInfo();
 	private readonly _symbolSnapshots = new Map<
 		TradingSymbol,
@@ -107,7 +101,7 @@ export class Trainer {
 	}
 
 	isTraining(): boolean {
-		return this._status === TrainerStatus.Training;
+		return this._trainingSymbol !== undefined;
 	}
 
 	/** Symbol of the session in flight, else of the last completed one. */
@@ -201,10 +195,11 @@ export class Trainer {
 		// shortcut: no analyst is trained for grouped symbols (FEATURE_SECTOR_MANAGER ignored here), train one per symbol when sectors need them.
 		return await this._start(symbols[0], async (signal) => {
 			const session = await this._runSession(symbols[0], windowSets, signal);
-			const trunk = trunkSha256(
-				session.bestGenome.trainedWeights as Float32Array,
-				session.bestGenome
-			);
+			const weights = session.bestGenome.trainedWeights;
+			if (!weights) {
+				throw new Error("best genome has no trained weights");
+			}
+			const trunk = trunkSha256(weights as Float32Array, session.bestGenome);
 			const components: ModelComponent[] = [
 				{
 					role: "trunk",
@@ -241,7 +236,7 @@ export class Trainer {
 	private _validate(symbol: TradingSymbol) {
 		return validateTrainingPrerequisites(
 			this._dataBuffer,
-			() => this._status === TrainerStatus.Training,
+			() => this.isTraining(),
 			symbol,
 			this._deps.settings
 		);
@@ -266,35 +261,26 @@ export class Trainer {
 		work: (signal: AbortSignal) => Promise<TrainingSuccess>
 	): Promise<TrainingResult> {
 		const abort = new AbortController();
-		const done = this._guarded(symbol, () => work(abort.signal));
-		this._session = { abort, done };
-		return await done;
-	}
-
-	private async _guarded(
-		symbol: TradingSymbol,
-		work: () => Promise<TrainingSuccess>
-	): Promise<TrainingResult> {
-		this._status = TrainerStatus.Training;
 		this._trainingSymbol = symbol;
 		TRAINING_STATUS.set(1);
 		const start = performance.now();
-
-		try {
-			const result = await work();
-			TRAINING_SESSIONS_TOTAL.inc({ result: "success" });
-			return result;
-		} catch (err) {
-			TRAINING_SESSIONS_TOTAL.inc({ result: "fail" });
-			return this._handleTrainingError(symbol, err);
-		} finally {
-			const duration = (performance.now() - start) / 1000;
-			TRAINING_DURATION_SECONDS.observe(duration);
-			TRAINING_STATUS.set(0);
-			this._status = TrainerStatus.Idle;
-			this._trainingSymbol = undefined;
-			this._session = undefined;
-		}
+		const done = (async (): Promise<TrainingResult> => {
+			try {
+				const result = await work(abort.signal);
+				TRAINING_SESSIONS_TOTAL.inc({ result: "success" });
+				return result;
+			} catch (err) {
+				TRAINING_SESSIONS_TOTAL.inc({ result: "fail" });
+				return this._handleTrainingError(symbol, err);
+			} finally {
+				TRAINING_DURATION_SECONDS.observe((performance.now() - start) / 1000);
+				TRAINING_STATUS.set(0);
+				this._trainingSymbol = undefined;
+				this._session = undefined;
+			}
+		})();
+		this._session = { abort, done };
+		return await done;
 	}
 
 	private async _runSession(

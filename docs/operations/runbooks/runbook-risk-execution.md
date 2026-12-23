@@ -7,7 +7,7 @@ Paper only. The switch state is in `/data/risk-execution/state.json` on its PVC;
 
 ## Operate the service
 
-`scripts/risk-admin.sh status` runs `GET /admin/status` from the pod. Engage, reduce and re-arm go through the gateway with an API key (`RISK_ADMIN_URL` = edge-proxy base URL, `RISK_ADMIN_KEY`): scope `risk:admin` to engage or reduce, `risk:rearm` to re-arm. The key name is the recorded actor; the owner is the key named `RISK_OWNER_ACTOR` (default `op-owner`). With the gateway down, no one can engage or re-arm.
+`scripts/risk-admin.sh status` runs `GET /admin/status` from the pod. Engage, reduce and re-arm go through the gateway with an API key (`RISK_ADMIN_URL` = edge-proxy base URL, `RISK_ADMIN_KEY`): scope `risk:admin` to engage or reduce, `risk:rearm` to re-arm. The key name is the recorded actor; the owner is the key named `RISK_OWNER_ACTOR` (default `op-owner`). With the gateway down, only `risk-admin.sh engage --local ...` works (`kubectl exec`, actor `break-glass`); re-arm and reduce need the gateway.
 
 ```bash
 bash scripts/risk-admin.sh status
@@ -19,11 +19,11 @@ bash scripts/risk-admin.sh rearm --reason "<what you checked>"
 bash scripts/risk-admin.sh reduce --symbol BTCUSDT --quantity 0.5
 ```
 
-Service unreachable, last resort: revoke the broker API key at the exchange, or scale `risk-execution` to zero (ADR-0064 §5). Closing positions is never automatic: decide it explicitly, and use `reduce` rather than the broker (a close at the broker engages the switch on reconciliation).
+Service unreachable, last resort: revoke the broker API key at the exchange, or scale `risk-execution` to zero (ADR-0064 §5). After a `drawdown` or `cumulative_loss` stop the service sells by itself (policy §4.1): do not `reduce` or sell at the broker in parallel (reconciliation mismatch, and a double sale in live). For any other stop, decide the close explicitly and use `reduce` rather than the broker (a close at the broker engages the switch on reconciliation).
 
 ## KillSwitchEngaged
 
-1. `GET /admin/status`: `killSwitch.global` / `killSwitch.symbols` name the reason: `daily_loss`, `daily_loss_symbol`, `drawdown`, `stale_data`, `reconciliation`, `rejects`, `state_missing`, `state_unreadable`, `audit_outbox_overflow`, `operator`.
+1. `GET /admin/status`: `killSwitch.global` / `killSwitch.symbols` name the reason: `daily_loss`, `daily_loss_symbol`, `drawdown`, `cumulative_loss`, `stale_data`, `reconciliation`, `rejects`, `state_missing`, `state_unreadable`, `audit_outbox_overflow`, `operator`.
 2. Check the cause is gone, then re-arm (policy §4.4):
    - `daily_loss`, `daily_loss_symbol`: the limit restarts at 00:00 UTC but the switch does not; re-arm after review.
    - `drawdown`: only the owner (`RISK_OWNER_ACTOR`) re-arms, after reviewing the strategy.
@@ -33,7 +33,7 @@ Service unreachable, last resort: revoke the broker API key at the exchange, or 
 
 ## ReconciliationMismatch
 
-The service state and the broker differ (a position, an open order, or a balance beyond 0.1 % of allocated capital). The service never fixes its store: the global switch is on and the pod is not ready. `risk-admin.sh reduce` is refused (`not_reconciled`) until the mismatch is gone (issue #4525): follow the steps below first.
+The service state and the broker differ (a position, an open order, or a balance beyond 0.1 % of allocated capital). The service never fixes its store: the global switch is on and `status` reports `ready: false` (the pod stays in the Service, the admin routes stay reachable). `risk-admin.sh reduce` is refused (`not_reconciled`) until the mismatch is gone (issue #4525): follow the steps below first.
 
 1. Read the `reconciliation.mismatch` log line (`diffs`: `position:<symbol>`, `open_orders`, `balance`).
 2. Paper mode: compare `state.json` and `paper-ledger.json`. Someone or something changed one of them (restore of one file only, manual edit, crash between the two writes of a fill).
@@ -75,11 +75,11 @@ No decision pass of decision-consumer ended for 30 minutes while the service is 
 
 Redis lost `trading-model:decision-consumer:hwm:<version>` while `hwm-current` still names that version of `allocator.default`: the hierarchy decides nothing (a lower peak would loosen the drawdown limit, ADR-0076 §8).
 
-Promote a new allocator version (a new version starts at 1).
+Same skip when the replayed window (`DECISION_WINDOW_BARS`) starts after the stored bar, e.g. after a stop longer than the window: nothing resets the state. Promote a new allocator version (a new version starts at 1).
 
 ## RiskMarketDataStale
 
-A price older than 15 min (2 bars of its model when longer): that symbol is switched off, the global switch when every priced symbol is stale. An instrument never priced is not stale. Intents decided on a price older than 1 min are rejected without engaging anything.
+A price older than 15 min (2 bars of its model when longer): that symbol is switched off, the global switch when every priced symbol is stale. An instrument never priced is not stale. Below that threshold, an intent decided more than 1 min ago (`referenceAt`, its decision time) is rejected without engaging anything.
 
 1. The service reads the last closed candle of each instrument from financial-scraper at every tick: check the `prices.error` log lines, then [runbook-market-data-stale](runbook-market-data-stale.md) for the feed.
 2. When fresh prices flow, re-arm the symbol (and the global switch if engaged).
@@ -102,7 +102,7 @@ A price older than 15 min (2 bars of its model when longer): that symbol is swit
 
 The periodic tick threw for 5 min (`risk tick failed` log line): state is no longer persisted.
 
-1. Read the `risk tick failed` error: PVC full or read-only (`df` in the pod), broker unreachable, state file unwritable. `state write timeout` (slow or stuck volume): the pod stays not ready and writes nothing until that write settles (`state.write_error` log line if it failed), then resumes; a write that never settles needs the volume fixed, then a restart.
+1. Read the `risk tick failed` error: PVC full or read-only (`df` in the pod), broker unreachable, state file unwritable. `state write timeout` (slow or stuck volume): `status` reports `ready: false` and nothing is written until that write settles (`state.write_error` log line if it failed), then resumes; a write that never settles needs the volume fixed, then a restart.
 2. Fix the cause, then check `GET /admin/status`. Copy `state.json` out of the pod before restarting (the newest backup may be older).
 
 ## RiskIntentSlow

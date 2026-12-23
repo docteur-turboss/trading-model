@@ -27,6 +27,7 @@ services:
   model-evaluator: *isolated
   risk-execution: *isolated
   index-build: *isolated
+  audit-db-user: *isolated
   decision-consumer: *isolated
   edge-proxy:
     container_name: !reset null

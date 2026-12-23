@@ -30,8 +30,7 @@
     "test:coverage": "jest --coverage",
     "stryker": "stryker run",
     "test:db": "jest -c jest.db.config.js",
-    "build": "tsc",
-    "dev": "ts-node src/application/index.ts"
+    "build": "tsc"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1189.0",

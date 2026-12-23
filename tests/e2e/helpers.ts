@@ -168,9 +168,9 @@ export function untilHealthy(
 	);
 }
 
-/** Rows of `symbol` in MySQL `market_candles`. */
-export function persistedCandles(symbol: string): number {
-	const query = `SELECT COUNT(*) FROM market_candles WHERE symbol='${symbol}'`;
+/** Rows of `table` matching the SQL `where` in the application MySQL database. */
+export function countRows(table: string, where: string): number {
+	const query = `SELECT COUNT(*) FROM ${table} WHERE ${where}`;
 	return Number(
 		docker(
 			"exec",
@@ -181,3 +181,7 @@ export function persistedCandles(symbol: string): number {
 		).trim()
 	);
 }
+
+/** Rows of `symbol` in MySQL `market_candles`. */
+export const persistedCandles = (symbol: string) =>
+	countRows("market_candles", `symbol='${symbol}'`);

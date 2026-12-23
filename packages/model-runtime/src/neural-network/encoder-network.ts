@@ -43,15 +43,26 @@ export class EncoderNetwork {
 	}
 
 	forward(input: Float32Array): EncoderContext {
-		const encoders = this._encoders.map((encoder, index) =>
-			this._parts[index].forward.forward(
-				Float32Array.from(encoder.inputs, (at) => input[at])
-			)
+		const encoders = this._encoders.map((encoder, index) => {
+			const { inputs } = encoder;
+			const own = new Float32Array(inputs.length);
+			for (let i = 0; i < inputs.length; i++) {
+				own[i] = input[inputs[i]];
+			}
+			return this._parts[index].forward.forward(own);
+		});
+		const state = input.subarray(this._marketSize);
+		const headInput = new Float32Array(
+			encoders.reduce((sum, context) => sum + context.output.length, 0) +
+				state.length
 		);
-		const token = encoders.flatMap((context) => [...context.output]);
-		const head = this._parts[encoders.length].forward.forward(
-			Float32Array.from([...token, ...input.subarray(this._marketSize)])
-		);
+		let offset = 0;
+		for (const context of encoders) {
+			headInput.set(context.output, offset);
+			offset += context.output.length;
+		}
+		headInput.set(state, offset);
+		const head = this._parts[encoders.length].forward.forward(headInput);
 		return { encoders, head, output: head.output };
 	}
 

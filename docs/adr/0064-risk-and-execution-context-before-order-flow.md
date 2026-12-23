@@ -73,7 +73,7 @@ Every limit has a hard ceiling in code that configuration cannot raise, and a co
 | --- | --- |
 | Control | Compare positions, balances and open orders of the service store with the broker account. |
 | Location | Inside the Risk/Execution service, the only holder of the broker credentials. |
-| Trigger | At startup, before accepting any intent (the service stays not ready until the first reconciliation passes); periodically (interval set by the [policy](../compliance/risk-limits-policy.md)); after every `unknown` order. |
+| Trigger | At startup, before accepting any intent (intents are refused `not_reconciled` until the first reconciliation passes); periodically (interval set by the [policy](../compliance/risk-limits-policy.md)); after every `unknown` order. |
 | On mismatch | Any difference beyond a tolerance (rounding, fees) engages the kill switch (section 5) with the reason `reconciliation`, raises an alert, and keeps the broker state for the operator. The service never "fixes" its store silently to match. Until the store and the broker agree again, every intent is rejected `not_reconciled`, the operator reduction of section 5 included (issue #4525). |
 | Proof | Spec with a fake broker reporting an extra position: kill switch on, alert metric set. Drill on paper: change the paper ledger behind the service, check the halt and the alert. Alert rule and promtool case in `tests/alerts/alerting.test.yml`. |
 

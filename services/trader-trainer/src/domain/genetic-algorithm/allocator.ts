@@ -17,8 +17,9 @@ import {
 	signalWidth,
 } from "@trading-model/model-runtime/sector-replay";
 import { PositiveInt, Ratio } from "@trading-model/primitives/primitives";
-import { DAY_MS } from "../market-data-types";
+import { DAY_MS } from "@trading-model/primitives/time";
 import {
+	average,
 	evolve,
 	network,
 	networkConfig,
@@ -214,8 +215,7 @@ function allocatorMeta(
 	const { curve, trades } = simulate(genome, bars, limits);
 	let level = 0;
 	const benchmark = bars.map((bar) => {
-		level +=
-			bar.returns.reduce((sum, ret) => sum + ret, 0) / bar.returns.length;
+		level += average(bar.returns);
 		return { timestamp: bar.timestamp, price: level };
 	});
 	return {

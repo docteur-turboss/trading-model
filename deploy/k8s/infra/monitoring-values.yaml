@@ -51,7 +51,7 @@ server:
     digest: sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
   global: {scrape_interval: 30s, scrape_timeout: 10s, evaluation_interval: 30s}
   extraFlags: [enable-feature=exemplar-storage]
-  retention: 30d
+  retention: 35d
   retentionSize: 40GB
   resources:
     requests: {cpu: 200m, memory: 512Mi}
@@ -155,7 +155,7 @@ extraScrapeConfigs: |
     static_configs: [{targets: ['localhost:9090']}]
   # /ping of every service with the blackbox SVID (CertificateExpiry); edge-proxy is
   # plain HTTP (no `up` series: only this probe sees it down, EdgeProxyProbeFailing).
-  {{- range $job, $p := dict "blackbox-exporter" (list "http_2xx" "https://%s:3000/ping" "financial-scraper" "trader-trainer" "api-gateway" "audit-logger" "model-evaluator" "risk-execution" "decision-consumer") "blackbox-edge-proxy" (list "http_2xx_no_tls" "http://%s:8080/ping" "edge-proxy") }}
+  {{- range $job, $p := dict "blackbox-exporter" (list "http_2xx" "https://%s:3000/ping" "financial-scraper" "trader-trainer" "api-gateway" "audit-logger" "model-evaluator" "risk-execution" "decision-consumer") "blackbox-edge-proxy" (list "http_2xx_no_tls" "http://%s:8080/health/ready" "edge-proxy") }}
   - job_name: '{{ $job }}'
     metrics_path: /probe
     params: {module: [{{ index $p 0 }}]}
