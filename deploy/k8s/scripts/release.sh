@@ -8,7 +8,7 @@
 #
 #   release.sh render <overlay-dir> <registry> <digests-file> [<tag>]
 #       Prints the overlay with every first-party image pinned by digest ("<image> <sha256:...>" per line),
-#       then the observability charts (deploy/k8s/infra/*-values.yaml, then <overlay-dir>/monitoring-values.yaml).
+#       then the observability charts (deploy/k8s/infra/*-values.yaml, then <overlay-dir>/{monitoring,grafana}-values.yaml).
 #   release.sh apply <ns> < app-scope.yaml
 #       Applies the render on stdin without the Redis StatefulSets once they exist (`redis-last`
 #       rolls them). All of it when one of them does not exist yet (first deploy).
@@ -41,6 +41,8 @@
 #       Rollback input of deploy.yml: deletes the overlay NetworkPolicies the render lacks.
 #   release.sh prune-promtail
 #       After the node agents: deletes the Promtail objects Alloy replaced (#4688).
+#   release.sh prune-prometheus-operator <ns>
+#       Before the overlay: deletes the Prometheus Operator, its Prometheus and Alertmanager (#4699).
 #   release.sh smoke-test <ns> | verify-market-data <ns> | verify-release <ns> | firing-critical <ns>
 #       Post-deploy gates: health of every service, market data back, the release window.
 #   release.sh migrate-down <ns> [N|all]
@@ -249,21 +251,24 @@ render() {
 	rm -f "$rendered"
 }
 
-# The observability charts, pinned (their CRDs: cluster-prereqs), and what they read
-# from the files compose mounts too: alert rules, Alertmanager config, Grafana provisioning.
+# The observability charts, pinned, and what they read from the files compose mounts too:
+# alert rules, Alertmanager config, Grafana provisioning.
 monitoring() {
-	local overlay="$1" ns="$2" infra="$ROOT/deploy/k8s/infra" charts="$ROOT/deploy/k8s/charts" extra=() sum
+	local overlay="$1" ns="$2" infra="$ROOT/deploy/k8s/infra" charts="$ROOT/deploy/k8s/charts" extra=() gextra=() sum
 	[ ! -f "$overlay/monitoring-values.yaml" ] || extra=(-f "$overlay/monitoring-values.yaml")
-	# Grafana reads its provisioning at startup only: a change rolls the pod.
-	sum=$(cat "$infra/config/datasources.yml" "$infra"/dashboards/* | sha256sum | cut -c1-16)
-	helm template monitoring "$charts/kube-prometheus-stack-94.7.1.tgz" -n "$ns" \
+	[ ! -f "$overlay/grafana-values.yaml" ] || gextra=(-f "$overlay/grafana-values.yaml")
+	# No config reloader (issue #850): a change of values or rules rolls the pod.
+	helm template monitoring "$charts/prometheus-31.3.1.tgz" -n "$ns" \
 		-f "$infra/monitoring-values.yaml" "${extra[@]}" --set "kube-state-metrics.namespaces=$ns" \
-		--set-string "grafana.podAnnotations.checksum/provisioning=$sum" || return 1
+		--set-string "server.podAnnotations.checksum/config=$(cat "$infra/monitoring-values.yaml" "${extra[@]:1}" "$infra/config/alerting.yml" | sha256sum | cut -c1-16)" \
+		--set-string "alertmanager.podAnnotations.checksum/alertmanager-config=$(sha256sum <"$infra/config/alertmanager.yml" | cut -c1-16)" || return 1
+	sum=$(cat "$infra/config/datasources.yml" "$infra"/dashboards/* | sha256sum | cut -c1-16)
+	helm template monitoring "$charts/grafana-14.9.0.tgz" -n "$ns" -f "$infra/grafana-values.yaml" "${gextra[@]}" \
+		--set-string "podAnnotations.checksum/provisioning=$sum" || return 1
 	helm template blackbox-exporter "$charts/prometheus-blackbox-exporter-12.1.1.tgz" -n "$ns" \
 		-f "$infra/blackbox-values.yaml" || return 1
-	printf -- '---\napiVersion: monitoring.coreos.com/v1\nkind: PrometheusRule\nmetadata:\n  name: trading-model\n  namespace: %s\nspec:\n' "$ns"
-	sed 's/^/  /' "$infra/config/alerting.yml"
-	printf -- '---\napiVersion: v1\nkind: Secret\nmetadata:\n  name: alertmanager-config\n  namespace: %s\nstringData:\n  alertmanager.yaml: |\n' "$ns"
+	kubectl create configmap prometheus-rules -n "$ns" --from-file=alerting.yml="$infra/config/alerting.yml" --dry-run=client -o yaml
+	printf -- '---\napiVersion: v1\nkind: Secret\nmetadata:\n  name: alertmanager-config\n  namespace: %s\nstringData:\n  alertmanager.yml: |\n' "$ns"
 	sed 's/^/    /' "$infra/config/alertmanager.yml"
 	echo ---
 	kubectl create configmap grafana-datasources -n "$ns" --from-file="$infra/config/datasources.yml" --dry-run=client -o yaml
@@ -333,6 +338,20 @@ prune_network_policies() {
 prune_promtail() {
 	kubectl -n trading-model-node delete --ignore-not-found daemonset/promtail serviceaccount/promtail configmap/promtail service/promtail &&
 		kubectl delete --ignore-not-found clusterrole/promtail clusterrolebinding/promtail
+}
+
+# The Prometheus Operator was removed (#4699): `kubectl apply` of the overlay never deletes what it
+# created. The CRs go first, so the operator deletes the StatefulSets it made; CRDs stay (N-1 needs them).
+prune_prometheus_operator() {
+	local ns="$1"
+	kubectl get crd prometheuses.monitoring.coreos.com >/dev/null 2>&1 &&
+		kubectl -n "$ns" delete --ignore-not-found --wait=true prometheus,alertmanager,prometheusrule --all
+	kubectl -n "$ns" delete --ignore-not-found deployment/monitoring-operator service/monitoring-operator \
+		serviceaccount/monitoring-operator rolebinding/prometheus-operator service/monitoring-alertmanager \
+		service/monitoring-prometheus secret/alertmanager-monitoring-generated &&
+		kubectl delete --ignore-not-found clusterrole/prometheus-operator &&
+		kubectl -n "$ns" delete --ignore-not-found pvc -l app.kubernetes.io/name=prometheus,operator.prometheus.io/name=monitoring &&
+		kubectl -n "$ns" delete --ignore-not-found pvc -l app.kubernetes.io/name=alertmanager,alertmanager=monitoring
 }
 
 # Revision of the Redis StatefulSet before the release ("redis <ControllerRevision>"): the
@@ -526,7 +545,7 @@ cmd_verify_market_data() {
 # Query `$1` (URL-encoded PromQL) on the in-cluster Prometheus; prints the JSON
 # answer. Fails when Prometheus does not answer: a missing signal is not a pass.
 prom_query() {
-  kubectl exec -n "$NAMESPACE" prometheus-monitoring-0 -c prometheus -- \
+  kubectl exec -n "$NAMESPACE" prometheus-server-0 -c prometheus-prometheus -- \
     wget -qO- "http://localhost:9090/api/v1/query?query=$1"
 }
 
@@ -672,6 +691,7 @@ pre-migrate-backup) [ $# -eq 3 ] || usage; pre_migrate_backup "$@" ;;
 schema-check) [ $# -eq 2 ] || usage; schema_check "$1" "$2" ;;
 prune-network-policies) [ $# -eq 1 ] || usage; prune_network_policies "$1" ;;
 prune-promtail) [ $# -eq 0 ] || usage; prune_promtail ;;
+prune-prometheus-operator) [ $# -eq 1 ] || usage; prune_prometheus_operator "$1" ;;
 smoke-test | verify-market-data | verify-release | firing-critical | migrate-down)
 	[ $# -ge 1 ] || usage
 	NAMESPACE="$1"

@@ -1,5 +1,7 @@
-# RBAC of the kube-prometheus-stack chart (monitoring-values.yaml), which creates none:
-# no right outside the namespace but the nodes Prometheus scrapes.
+# RBAC of the prometheus chart (monitoring-values.yaml), which creates none:
+# no right outside the namespace but the nodes Prometheus scrapes. No Prometheus
+# Operator: nothing in the namespace may create StatefulSets or read Secrets
+# (ADR-0011, issue #4699).
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -69,55 +71,6 @@ subjects:
   - kind: ServiceAccount
     name: prometheus
     namespace: default
----
-# Prometheus Operator: the objects it manages, bound in this namespace only (it runs
-# with --namespaces).
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: prometheus-operator
-  labels:
-    app.kubernetes.io/component: prometheus-operator
-rules:
-  - apiGroups: [monitoring.coreos.com]
-    resources: ["*"]
-    verbs: [get, list, watch, create, update, patch, delete]
-  - apiGroups: [apps]
-    resources: [statefulsets]
-    verbs: [get, list, watch, create, update, patch, delete]
-  - apiGroups: [""]
-    resources: [configmaps, secrets]
-    verbs: [get, list, watch, create, update, delete]
-  - apiGroups: [""]
-    resources: [pods]
-    verbs: [list, delete]
-  - apiGroups: [""]
-    resources: [services, services/finalizers, endpoints]
-    verbs: [get, create, update, delete]
-  - apiGroups: [discovery.k8s.io]
-    resources: [endpointslices]
-    verbs: [get, list, watch, create, update, delete]
-  - apiGroups: ["", events.k8s.io]
-    resources: [events]
-    verbs: [create, patch]
-  # Its own namespace (namespace lister without the list right).
-  - apiGroups: [""]
-    resources: [namespaces]
-    verbs: [get]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: prometheus-operator
-  labels:
-    app.kubernetes.io/component: prometheus-operator
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: prometheus-operator
-subjects:
-  - kind: ServiceAccount
-    name: monitoring-operator
 ---
 # Name of the Grafana datasource, shared with compose (config/datasources.yml).
 apiVersion: v1

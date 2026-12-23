@@ -15,7 +15,7 @@ Manifests: `deploy/k8s/` (Kustomize base, `overlays/<env>`, node agents in `over
   `verticalpodautoscalers.autoscaling.k8s.io` (VPA, recommendations only: `updateMode: "Off"`,
   the HPAs own scaling, on CPU), cert-manager
   (`ClusterIssuer` `letsencrypt-prod`) and an `IngressClass` named `nginx`
-- Prometheus Operator CRDs (Helm never upgrades CRDs) and the cert-manager CSI driver
+- Prometheus Operator CRDs (kept one release for the N-1 rollback, no longer used; Helm never upgrades CRDs) and the cert-manager CSI driver
   `csi.cert-manager.io` (SPIFFE volumes of every pod, ADR-0011; chart `cert-manager-csi-driver`,
   `deploy/k8s/csi-driver/values.yaml`): `deploy.yml` applies both, pinned, with `release.sh cluster-prereqs`
 - metrics-server (APIService `v1beta1.metrics.k8s.io` `Available`), which the CPU HPAs read; checked when the render has an HPA
@@ -150,8 +150,8 @@ Stores and users: [databases.md](../architecture/databases.md); topology:
 
 ### Observability Stack
 
-- Charts kube-prometheus-stack (Prometheus Operator, Prometheus, Alertmanager, Grafana,
-  kube-state-metrics) and prometheus-blackbox-exporter, archives in `deploy/k8s/charts/` (rendered offline by
+- Charts prometheus (Prometheus, Alertmanager, kube-state-metrics; no operator, ADR-0011), grafana and
+  prometheus-blackbox-exporter, archives in `deploy/k8s/charts/` (rendered offline by
   `release.sh`; update = `helm pull <chart> --version <v> --repo <url> -d deploy/k8s/charts`, delete the old `.tgz`, change its path in `release.sh`; same for the CRDs and CSI driver);
   Loki, Jaeger, the OTel collector, node-exporter and alloy stay plain manifests
 - **Prometheus** `kubelet` / `cadvisor` jobs: the staging overlays skip the kubelet

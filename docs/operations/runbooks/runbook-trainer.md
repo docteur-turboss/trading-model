@@ -21,12 +21,12 @@ with the symbol and the error); the previous models stay valid.
 kubectl -n $NS logs deploy/trader-trainer --tail=500 | grep -E "Training failed|Training complete"
 
 # 2. Sessions by result, and their duration
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
+kubectl -n $NS exec prometheus-server-0 -c prometheus-prometheus -- wget -qO- \
   'http://localhost:9090/api/v1/query?query=sum by (result) (increase(tt_training_sessions_total[1h]))'
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
+kubectl -n $NS exec prometheus-server-0 -c prometheus-prometheus -- wget -qO- \
   'http://localhost:9090/api/v1/query?query=histogram_quantile(0.95,sum by (le) (rate(tt_training_duration_seconds_bucket[1h])))'
 # Genome evaluation time (runs in a worker thread, not an event loop signal)
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
+kubectl -n $NS exec prometheus-server-0 -c prometheus-prometheus -- wget -qO- \
   'http://localhost:9090/api/v1/query?query=histogram_quantile(0.99,sum by (le) (rate(tt_genome_evaluation_seconds_bucket[1h])))'
 
 # 3. Memory and restarts

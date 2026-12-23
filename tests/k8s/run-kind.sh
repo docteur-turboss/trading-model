@@ -299,6 +299,7 @@ apply_release() {
 	# "Apply node agents": the node agents of this checkout (node-exporter is new in it, ADR-0056).
 	$K kustomize "$1/deploy/k8s/overlays/staging/node-agents" | $K apply -f - || return 1
 	[ "$1" = "$PREVIOUS" ] || release_script prune-promtail || return 1
+	[ "$1" = "$PREVIOUS" ] || release_script prune-prometheus-operator "$NS" || return 1
 	echo "$rendered" >"$WORK/app.yaml"
 	# As deploy.yml, whose rollback takes this verb from the workflow's own revision ($ROOT).
 	release_script apply "$NS" <"$WORK/app.yaml"
@@ -666,7 +667,7 @@ mysql_count() {
 
 # Prometheus API path `$1` read in its pod, wget options `${@:2}`.
 prom() {
-	$KN exec prometheus-monitoring-0 -c prometheus -- wget "${@:2}" -qO- "http://localhost:9090/api/v1/$1"
+	$KN exec prometheus-server-0 -c prometheus-prometheus -- wget "${@:2}" -qO- "http://localhost:9090/api/v1/$1"
 }
 
 # Instant PromQL query `$1`, wget options `${@:2}`.
