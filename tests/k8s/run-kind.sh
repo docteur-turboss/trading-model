@@ -931,6 +931,9 @@ verify_mysql_tls() {
 	! $run 'SELECT 1' -uroot --ssl-mode=DISABLED >/dev/null 2>&1 || fail "  plain connection accepted" || return
 	! $run 'SELECT 1' -uroot $tls >/dev/null 2>&1 || fail "  TLS connection without client certificate accepted" || return
 	log "  TLS session verified, plain and certificate-less connections refused"
+	# ADR-0027: no right on the whole database left from the image, grants on its own tables only.
+	[ "$(mysql_root "SELECT CONCAT((SELECT COUNT(*) FROM mysql.db WHERE User = 'scraper'), ' ', (SELECT COUNT(*) FROM mysql.tables_priv WHERE User = 'scraper'), ' ', (SELECT COUNT(*) FROM mysql.tables_priv WHERE User = 'scraper' AND Table_name LIKE 'audit%'))" | tr -d '\r')" = "0 7 0" ] ||
+		fail "  MySQL user scraper is not limited to its own tables" || return
 }
 
 # The post-rollout gate of deploy.yml: every service answers /health/ready.

@@ -88,7 +88,7 @@ services:
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-financial_scraper}
-      # Application user: all privileges on MYSQL_DATABASE only (created at first init)
+      # Application user (created at first init), limited to the scraper's tables by `audit-db-user`
       MYSQL_USER: ${MYSQL_USER:-scraper}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
     volumes:
@@ -131,7 +131,7 @@ services:
       mysql:
         condition: service_healthy
 
-  # Least-privilege MySQL user of audit-logger, once the audit tables exist.
+  # Least-privilege MySQL users of audit-logger and financial-scraper, once the tables exist.
   audit-db-user:
     logging: *default-logging
     image: mysql:8.4.13@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
@@ -141,6 +141,7 @@ services:
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
       AUDIT_PASSWORD: ${MYSQL_AUDIT_PASSWORD:?set MYSQL_AUDIT_PASSWORD in .env}
+      MYSQL_USER: ${MYSQL_USER:-scraper}
     volumes:
       - ./deploy/compose/audit-user.sh:/audit-user.sh:ro
       - ./scripts/audit-grants.sql:/audit-grants.sql:ro

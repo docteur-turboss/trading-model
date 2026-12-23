@@ -221,7 +221,7 @@ Passwords of the read-only users of the exporter sidecars (`docs/architecture/da
 | `EDGE_PORT`           | number | `8449`                  | Host port for edge-proxy (HTTP)    | DC       |
 | `EDGE_LIMIT_KEY_INC`  | path   | `./deploy/helm/trading-model/files/edge-proxy/edge-limit-key.inc` | Edge rate-limit key file; `edge-limit-key.off.inc` disables the limit for k6 load runs | DC |
 | `MYSQL_ROOT_PASSWORD` | string | (required)              | MySQL root password                | DC       |
-| `MYSQL_USER`          | string | `scraper`               | MySQL application user (rights on `MYSQL_DATABASE` only) | DC |
+| `MYSQL_USER`          | string | `scraper`               | MySQL application user (rights on the financial-scraper tables only) | DC |
 | `MYSQL_PASSWORD`      | string | (required)              | Password of `MYSQL_USER`           | DC       |
 | `MYSQL_AUDIT_PASSWORD` | string | (required)             | Password of the MySQL user `audit-logger` (SELECT/INSERT on the audit tables only) | DC |
 | `GRAFANA_PASSWORD`    | string | (required)              | Grafana admin password             | DC       |
