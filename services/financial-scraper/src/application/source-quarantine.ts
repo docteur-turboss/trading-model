@@ -1,6 +1,7 @@
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import { sleep } from "@trading-model/primitives/sleep";
 import { SIGNAL_SOURCE_QUARANTINED } from "../config/metrics";
+import type { QuarantineStore } from "../domain/ports/quarantine-store.port";
 
 const MAX_BACKOFF_MS = 24 * 3_600_000;
 
@@ -16,34 +17,6 @@ interface Entry {
 	/** Quarantines opened so far: the back-off doubles with each. */
 	opened: number;
 	until: number;
-}
-
-/** Where the open deadlines (epoch ms per source) outlive the process. */
-export interface QuarantineStore {
-	load(): Promise<Record<string, number>>;
-	save(until: Record<string, number>): Promise<void>;
-}
-
-/**
- * Store of the deadlines as JSON in one text value. A failed read throws; an
- * unreadable value is logged and read as empty, so the next `save` rewrites it.
- */
-export function jsonQuarantineStore(value: {
-	get(): Promise<string | undefined>;
-	set(value: string): Promise<void>;
-}): QuarantineStore {
-	return {
-		load: async () => {
-			const text = (await value.get()) ?? "{}";
-			try {
-				return JSON.parse(text);
-			} catch (error) {
-				getLogger().error("Source quarantine unreadable, ignored", { error });
-				return {};
-			}
-		},
-		save: (until) => value.set(JSON.stringify(until)),
-	};
 }
 
 /**

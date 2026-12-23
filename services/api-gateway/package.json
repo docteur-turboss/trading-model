@@ -19,7 +19,6 @@
     "test:detectOpenHandles": "jest --detectOpenHandles",
     "test:coverage": "jest --coverage",
     "stryker": "stryker run",
-    "dev": "ts-node src/application/index.ts",
     "build": "tsc"
   },
   "devDependencies": {

@@ -166,18 +166,35 @@ export function inferenceEngine(
 	return new FeedForwardEngine(config, layers);
 }
 
+/** Networks of `decideOnLastBar`: built once per loaded weights (a new model version is a new array), dropped with them. */
+const engines = new WeakMap<
+	Float32Array,
+	{ genome: PolicyGenome; engine: PolicyNetwork }
+>();
+
+function cachedEngine(genome: PolicyGenome, weights: Float32Array) {
+	const hit = engines.get(weights);
+	if (hit?.genome === genome) {
+		return hit.engine;
+	}
+	const engine = inferenceEngine(genome, weights);
+	engines.set(weights, { genome, engine });
+	return engine;
+}
+
 /** A greedy agent on the published weights; throws when they do not fit the network. */
 function greedyAgent(
 	genome: PolicyGenome,
 	weights: Float32Array,
-	simulator: SimulatorParams
+	simulator: SimulatorParams,
+	engine = inferenceEngine(genome, weights)
 ): TradingAgent {
 	return new TradingAgent(
 		{
 			...policyAgentConfig(genome.network, simulator),
 			stateManagerCfg: { epsilonStart: 0, epsilonMin: 0 },
 		},
-		inferenceEngine(genome, weights)
+		engine
 	);
 }
 
@@ -277,7 +294,12 @@ export function decideOnLastBar(input: {
 		addMarketGroups(steps, window, input.records);
 	}
 	const last = steps[steps.length - 1];
-	const agent = greedyAgent(input.genome, input.weights, input.simulator);
+	const agent = greedyAgent(
+		input.genome,
+		input.weights,
+		input.simulator,
+		cachedEngine(input.genome, input.weights)
+	);
 	const { bars } = playEpisode(
 		steps,
 		input.genome.rl.horizon,

@@ -377,7 +377,16 @@ cmd_migrate_down() {
   local count="${1:-1}"
 
   # No default: `latest` may lack the .down.sql of the migrations to roll back.
-  : "${MIGRATE_IMAGE:?set it to the db-migrate image (digest) of the release that applied the migrations}"
+  if [[ -z "${MIGRATE_IMAGE:-}" && -n "${MIGRATE_TAG:-}" ]]; then
+    # Same resolution and keyless signature check as the deploy.yml step "Resolve and verify image digests".
+    local reg="${IMAGE_REGISTRY:?set IMAGE_REGISTRY (ghcr.io/<owner>) to resolve MIGRATE_TAG}" digest
+    digest=$(docker buildx imagetools inspect "$reg/db-migrate:$MIGRATE_TAG" --format '{{.Manifest.Digest}}') || exit 1
+    cosign verify "$reg/db-migrate@$digest" \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+      --certificate-identity-regexp "^https://github\.com/${GITHUB_REPOSITORY:?set GITHUB_REPOSITORY (owner/repo)}/\.github/workflows/release\.yml@refs/tags/v" >/dev/null || exit 1
+    MIGRATE_IMAGE="$reg/db-migrate@$digest"
+  fi
+  : "${MIGRATE_IMAGE:?set MIGRATE_IMAGE (db-migrate digest) or MIGRATE_TAG (vX.Y.Z) of the release that applied the migrations}"
 
   if [[ "$count" != "all" && ! "$count" =~ ^[1-9][0-9]*$ ]]; then
     err "Invalid rollback count: $count (use a positive integer or 'all')"

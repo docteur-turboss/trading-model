@@ -1,4 +1,705 @@
 {
+	"FILE model-manifest.json": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"formatVersion": {
+				"type": "number",
+				"const": 1
+			},
+			"symbol": {
+				"type": "string"
+			},
+			"version": {
+				"type": "string"
+			},
+			"createdAt": {
+				"type": "string",
+				"format": "date-time",
+				"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+			},
+			"producedBy": {
+				"type": "object",
+				"properties": {
+					"instanceId": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"instanceId"
+				]
+			},
+			"weights": {
+				"type": "object",
+				"properties": {
+					"file": {
+						"type": "string",
+						"const": "weights.f32"
+					},
+					"dtype": {
+						"type": "string",
+						"const": "float32-le"
+					},
+					"length": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
+					},
+					"sha256": {
+						"type": "string",
+						"pattern": "^[0-9a-f]{64}$"
+					}
+				},
+				"required": [
+					"file",
+					"dtype",
+					"length",
+					"sha256"
+				]
+			},
+			"genome": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"gaControl": {
+						"type": "object",
+						"properties": {
+							"population": {
+								"type": "object",
+								"properties": {
+									"size": {
+										"type": "integer",
+										"minimum": -9007199254740991,
+										"maximum": 9007199254740991
+									},
+									"elitismFraction": {
+										"type": "number"
+									},
+									"survivorFraction": {
+										"type": "number"
+									}
+								},
+								"required": [
+									"size",
+									"elitismFraction",
+									"survivorFraction"
+								],
+								"additionalProperties": {}
+							},
+							"evaluation": {
+								"type": "object",
+								"properties": {
+									"episodesPerIndividual": {
+										"type": "integer",
+										"minimum": -9007199254740991,
+										"maximum": 9007199254740991
+									}
+								},
+								"required": [
+									"episodesPerIndividual"
+								],
+								"additionalProperties": {}
+							},
+							"selectionType": {
+								"type": "string"
+							},
+							"fitnessType": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"population",
+							"evaluation",
+							"selectionType",
+							"fitnessType"
+						],
+						"additionalProperties": {}
+					},
+					"network": {
+						"type": "object",
+						"properties": {
+							"inputDim": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							"outputDim": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							"hiddenLayers": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"neurons": {
+											"type": "integer",
+											"minimum": -9007199254740991,
+											"maximum": 9007199254740991
+										},
+										"activation": {
+											"type": "string",
+											"enum": [
+												"sigmoid",
+												"tanh",
+												"relu",
+												"leakyReLu",
+												"gelu",
+												"elu",
+												"mish",
+												"linear"
+											]
+										},
+										"connectionType": {
+											"type": "string",
+											"enum": [
+												"fully-connected",
+												"dense-skip",
+												"residual-connection"
+											]
+										},
+										"biasType": {
+											"type": "string",
+											"enum": [
+												"zeros",
+												"leCun",
+												"he",
+												"xavier",
+												"random"
+											]
+										}
+									},
+									"required": [
+										"neurons",
+										"activation"
+									],
+									"additionalProperties": {}
+								}
+							},
+							"normalization": {
+								"type": "string",
+								"enum": [
+									"min-max",
+									"z-score",
+									"decimal-scaling",
+									"border",
+									"robust-scaling",
+									"logarithmic-normalization",
+									"none"
+								]
+							},
+							"actionSet": {
+								"type": "string",
+								"enum": [
+									"sell_hold_buy",
+									"sized_50_100",
+									"sized_25_50_100"
+								]
+							},
+							"inputMask": {
+								"type": "array",
+								"items": {
+									"type": "boolean"
+								}
+							},
+							"encoders": {
+								"type": "object",
+								"propertyNames": {
+									"type": "string"
+								},
+								"additionalProperties": {
+									"type": "object",
+									"properties": {
+										"vectorSize": {
+											"type": "integer",
+											"minimum": -9007199254740991,
+											"maximum": 9007199254740991
+										},
+										"hiddenLayers": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"neurons": {
+														"type": "integer",
+														"minimum": -9007199254740991,
+														"maximum": 9007199254740991
+													},
+													"activation": {
+														"type": "string",
+														"enum": [
+															"sigmoid",
+															"tanh",
+															"relu",
+															"leakyReLu",
+															"gelu",
+															"elu",
+															"mish",
+															"linear"
+														]
+													}
+												},
+												"required": [
+													"neurons",
+													"activation"
+												],
+												"additionalProperties": {}
+											}
+										}
+									},
+									"required": [
+										"vectorSize",
+										"hiddenLayers"
+									],
+									"additionalProperties": {}
+								}
+							}
+						},
+						"required": [
+							"inputDim",
+							"outputDim",
+							"hiddenLayers",
+							"normalization"
+						],
+						"additionalProperties": {}
+					},
+					"analyst": {
+						"type": "object",
+						"properties": {
+							"classes": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							"horizon": {
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							"bounds": {
+								"type": "array",
+								"items": {
+									"type": "number"
+								}
+							},
+							"output": {
+								"type": "string",
+								"enum": [
+									"distribution",
+									"vector"
+								]
+							}
+						},
+						"required": [
+							"classes",
+							"horizon",
+							"bounds"
+						]
+					},
+					"rl": {
+						"type": "object",
+						"properties": {
+							"gamma": {
+								"type": "number"
+							},
+							"learningRate": {
+								"type": "number"
+							},
+							"discretePolicy": {
+								"type": "object",
+								"properties": {
+									"epsilonStart": {
+										"type": "number"
+									},
+									"epsilonMin": {
+										"type": "number"
+									},
+									"epsilonDecay": {
+										"type": "number"
+									}
+								},
+								"required": [
+									"epsilonStart",
+									"epsilonMin",
+									"epsilonDecay"
+								],
+								"additionalProperties": {}
+							},
+							"horizon": {
+								"type": "object",
+								"properties": {
+									"frameSkip": {
+										"type": "integer",
+										"minimum": -9007199254740991,
+										"maximum": 9007199254740991
+									},
+									"decision": {
+										"type": "object",
+										"properties": {
+											"mode": {
+												"type": "string",
+												"enum": [
+													"every_bar",
+													"on_event"
+												]
+											},
+											"priceMove": {
+												"type": "number"
+											},
+											"volumeMultiple": {
+												"type": "number"
+											},
+											"minGap": {
+												"type": "number"
+											},
+											"anchorBars": {
+												"type": "integer",
+												"exclusiveMinimum": 0,
+												"maximum": 9007199254740991
+											},
+											"bookImbalance": {
+												"type": "number"
+											},
+											"tradeMultiple": {
+												"type": "number"
+											},
+											"maFast": {
+												"type": "number"
+											},
+											"maSlow": {
+												"type": "number"
+											},
+											"topK": {
+												"type": "integer",
+												"exclusiveMinimum": 0,
+												"maximum": 9007199254740991
+											}
+										},
+										"required": [
+											"mode",
+											"priceMove",
+											"volumeMultiple",
+											"minGap"
+										],
+										"additionalProperties": {}
+									}
+								},
+								"required": [
+									"frameSkip"
+								],
+								"additionalProperties": {}
+							}
+						},
+						"required": [
+							"gamma",
+							"learningRate",
+							"discretePolicy",
+							"horizon"
+						],
+						"additionalProperties": {}
+					}
+				},
+				"required": [
+					"id",
+					"gaControl",
+					"network",
+					"rl"
+				],
+				"additionalProperties": {}
+			},
+			"features": {
+				"type": "object",
+				"properties": {
+					"dim": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
+					},
+					"fields": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					}
+				},
+				"required": [
+					"dim",
+					"fields"
+				]
+			},
+			"normalization": {
+				"type": "object",
+				"propertyNames": {
+					"type": "string"
+				},
+				"additionalProperties": {}
+			},
+			"riskLimits": {
+				"type": "object",
+				"properties": {
+					"maxExposureFraction": {
+						"type": "number",
+						"exclusiveMinimum": 0,
+						"maximum": 1
+					},
+					"maxConcentration": {
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1
+					},
+					"maxDrawdown": {
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1
+					},
+					"maxVar": {
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1
+					},
+					"maxLeverage": {
+						"type": "number",
+						"minimum": 1
+					},
+					"maxHedgeFraction": {
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1
+					}
+				},
+				"required": [
+					"maxExposureFraction"
+				]
+			},
+			"metrics": {
+				"type": "object",
+				"properties": {
+					"metricsVersion": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
+					},
+					"generation": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
+					},
+					"fitness": {
+						"type": "number"
+					},
+					"sharpe": {
+						"type": "number"
+					},
+					"avgPnl": {
+						"type": "number"
+					},
+					"maxDrawdown": {
+						"type": "number",
+						"minimum": 0
+					},
+					"evaluatedOn": {
+						"type": "string",
+						"enum": [
+							"validation",
+							"test"
+						]
+					}
+				},
+				"required": [
+					"generation",
+					"fitness",
+					"sharpe",
+					"avgPnl",
+					"maxDrawdown"
+				]
+			},
+			"admission": {
+				"type": "object",
+				"properties": {
+					"admissible": {
+						"type": "boolean"
+					},
+					"evaluatedOn": {
+						"type": "string",
+						"const": "test"
+					},
+					"criteria": {
+						"type": "object",
+						"properties": {
+							"sharpe": {
+								"type": "number"
+							},
+							"sortino": {
+								"type": "number"
+							},
+							"calmar": {
+								"type": "number"
+							},
+							"buyAndHoldSharpe": {
+								"type": "number"
+							}
+						},
+						"required": [
+							"sharpe",
+							"sortino",
+							"calmar",
+							"buyAndHoldSharpe"
+						]
+					},
+					"thresholds": {
+						"type": "object",
+						"properties": {
+							"minSharpe": {
+								"type": "number"
+							},
+							"minSortino": {
+								"type": "number"
+							},
+							"minCalmar": {
+								"type": "number"
+							},
+							"maxDrawdown": {
+								"type": "number"
+							}
+						},
+						"required": [
+							"minSharpe",
+							"minSortino",
+							"minCalmar"
+						]
+					}
+				},
+				"required": [
+					"admissible",
+					"evaluatedOn",
+					"criteria",
+					"thresholds"
+				]
+			},
+			"role": {
+				"type": "string",
+				"enum": [
+					"asset",
+					"analyst",
+					"sector",
+					"allocator",
+					"encoder"
+				]
+			},
+			"components": {
+				"type": "array",
+				"items": {
+					"type": "object",
+					"properties": {
+						"symbol": {
+							"type": "string"
+						},
+						"version": {
+							"type": "string"
+						},
+						"role": {
+							"type": "string"
+						},
+						"id": {
+							"type": "string"
+						},
+						"sha256": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"version"
+					],
+					"additionalProperties": {}
+				}
+			},
+			"pooling": {
+				"type": "string",
+				"enum": [
+					"mean",
+					"mean+max"
+				]
+			},
+			"replay": {
+				"type": "object",
+				"properties": {
+					"from": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
+					},
+					"testFrom": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
+					},
+					"to": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
+					},
+					"intervalMs": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
+					},
+					"evalEpsilon": {
+						"type": "number"
+					},
+					"simulator": {
+						"type": "object",
+						"properties": {
+							"initialCash": {
+								"type": "number"
+							},
+							"feeRate": {
+								"type": "number"
+							},
+							"executionCostRate": {
+								"type": "number"
+							},
+							"tradeFraction": {
+								"type": "number"
+							},
+							"observePosition": {
+								"type": "boolean"
+							}
+						},
+						"required": [
+							"initialCash",
+							"feeRate",
+							"executionCostRate",
+							"tradeFraction",
+							"observePosition"
+						]
+					}
+				},
+				"required": [
+					"from",
+					"testFrom",
+					"to",
+					"intervalMs",
+					"evalEpsilon",
+					"simulator"
+				]
+			}
+		},
+		"required": [
+			"formatVersion",
+			"symbol",
+			"version",
+			"createdAt",
+			"producedBy",
+			"weights",
+			"genome",
+			"features",
+			"normalization",
+			"metrics"
+		]
+	},
 	"GET /positions/:symbol": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

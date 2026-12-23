@@ -4,11 +4,11 @@ import {
 	PutObjectCommand,
 	type S3Client,
 } from "@aws-sdk/client-s3";
-import {
-	type ChainAnchor,
-	type ChainLossAcknowledgement,
-	type ChainPoint,
-	MS_PER_DAY,
+import { DAY_MS } from "@trading-model/primitives/time";
+import type {
+	ChainAnchor,
+	ChainLossAcknowledgement,
+	ChainPoint,
 } from "../../../domain/audit-chain";
 import type { AnchorStorePort } from "../../../domain/ports/audit-chain.port";
 
@@ -118,7 +118,7 @@ export class S3AnchorStore implements AnchorStorePort {
 				ContentType: "application/json",
 				ObjectLockMode: "COMPLIANCE",
 				ObjectLockRetainUntilDate: new Date(
-					this._now().getTime() + retentionDays * MS_PER_DAY
+					this._now().getTime() + retentionDays * DAY_MS
 				),
 				// Object Lock refuses a PUT without an integrity checksum.
 				ChecksumAlgorithm: "SHA256",

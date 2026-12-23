@@ -35,8 +35,8 @@ patches:
         path: /spec/template/spec/containers/0/startupProbe/failureThreshold
         value: 180
       # Disk wear on the HDD of Docker (owner, 2026-12-02): flush the redo log and
-      # the binlog about once a second instead of an fsync per commit. A crash of
-      # the node loses up to ~1 s of commits; backups and PITR are unchanged.
+      # the binlog about once a second instead of an fsync per commit. PITR may
+      # miss the last second of commits on a node crash.
       - op: add
         path: /spec/template/spec/containers/0/args/-
         value: "--innodb-flush-log-at-trx-commit=2"

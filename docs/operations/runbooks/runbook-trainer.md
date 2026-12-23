@@ -5,6 +5,7 @@ No fresh market data is `TrainerMarketDataStale`
 
 ```bash
 NS=trading-model-staging
+# PROMQ '<promql>': define it first (on-call.md#health-check-endpoints)
 ```
 
 ## TrainingCompletionRateLow
@@ -21,13 +22,10 @@ with the symbol and the error); the previous models stay valid.
 kubectl -n $NS logs deploy/trader-trainer --tail=500 | grep -E "Training failed|Training complete"
 
 # 2. Sessions by result, and their duration
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
-  'http://localhost:9090/api/v1/query?query=sum by (result) (increase(tt_training_sessions_total[1h]))'
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
-  'http://localhost:9090/api/v1/query?query=histogram_quantile(0.95,sum by (le) (rate(tt_training_duration_seconds_bucket[1h])))'
+PROMQ 'sum by (result) (increase(tt_training_sessions_total[1h]))'
+PROMQ 'histogram_quantile(0.95,sum by (le) (rate(tt_training_duration_seconds_bucket[1h])))'
 # Genome evaluation time (runs in a worker thread, not an event loop signal)
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
-  'http://localhost:9090/api/v1/query?query=histogram_quantile(0.99,sum by (le) (rate(tt_genome_evaluation_seconds_bucket[1h])))'
+PROMQ 'histogram_quantile(0.99,sum by (le) (rate(tt_genome_evaluation_seconds_bucket[1h])))'
 
 # 3. Memory and restarts
 kubectl -n $NS top pods -l app.kubernetes.io/component=trader-trainer
@@ -44,7 +42,7 @@ Common causes:
    candles after a restore; the error names the symbol. Check the source with
    [runbook-market-data-stale](runbook-market-data-stale.md).
 2. **Bad configuration after a change** of `TRAINER_*`
-   (`services.trader-trainer.config` of `deploy/helm/trading-model/values.yaml`):
+   (overrides in `services.trader-trainer.config` of `deploy/helm/trading-model/values-staging.yaml`):
    `TRAINER_FITNESS_TYPE`, `TRAINER_WALK_FORWARD_FOLDS` too high for
    `TRAINER_DATA_WINDOW`, population or generations out of range. Compare two
    chart revisions:
@@ -65,6 +63,7 @@ Common causes:
 - Memory: raise the memory limit or lower `TRAINER_POPULATION_SIZE` /
   `TRAINER_EPISODES_PER_INDIVIDUAL`.
 - Bad data: fix the source; the buffer refills from new candles.
+- `TrainerTimeBudgetExceeded` (a session cut by `TRAINER_TIME_BUDGET_MS`, counted as a success): check `tt_genome_evaluation_seconds` and the pod CPU; raise the budget or lower `TRAINER_POPULATION_SIZE`.
 
 ## ModelArtifactWriteFailing
 
@@ -109,9 +108,9 @@ the alert: the in-memory agent would be lost too.
 
 ## TrainerNoModelStored
 
-**Critical (pages).** The trainer runs but stores no model, whatever
-the cause (a healthy one stores one every 4 hours). It inhibits the `warning`
-alerts of the same job: look at them in Prometheus.
+**Warning.** The trainer runs but stores no model, whatever
+the cause (a healthy one stores one every 4 hours). It inhibits nothing: look
+at the other alerts of the same job in Prometheus.
 
 ### Diagnosis
 
@@ -197,7 +196,7 @@ The alert resolves once a session measures a score at or below 3.
 
 ## ModelPublishFailing
 
-A model was stored but its bus publication failed (`tt_model_publish_failures_total`, by `symbol`): decision-consumer and model-evaluator do not see it. Look for `Failed to publish model` in the trader-trainer logs (Redis down: [runbook-message-bus-outage](runbook-message-bus-outage.md)). The next stored model of the symbol is published again.
+A model was stored but its bus publication failed (`tt_model_publish_failures_total`, by `symbol`): decision-consumer and model-evaluator do not see it. Look for `Failed to publish model` in the trader-trainer logs (Redis down: [runbook-message-bus-outage](runbook-message-bus-outage.md)). The publication is retried at every training cycle until it succeeds.
 
 ## TrainerSignalReadErrors
 

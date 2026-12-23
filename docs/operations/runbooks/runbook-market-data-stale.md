@@ -5,6 +5,7 @@
 
 ```bash
 NS=trading-model-staging
+# PROMQ '<promql>': define it first (on-call.md#health-check-endpoints)
 ```
 
 ## Which alert tells what
@@ -29,10 +30,8 @@ kubectl -n $NS logs deploy/financial-scraper --tail=100 | grep -iE "symbol|sched
 kubectl -n $NS exec deploy/financial-scraper -c financial-scraper -- printenv SYMBOLS_TO_TRACK SCRAPE_INTERVAL
 
 # 3. Counters behind the alerts
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
-  'http://localhost:9090/api/v1/query?query=sum(increase(fs_candles_persisted_total[15m]))'
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
-  'http://localhost:9090/api/v1/query?query=sum by (result) (increase(fs_scrape_cycles_total[15m]))'
+PROMQ 'sum(increase(fs_candles_persisted_total[15m]))'
+PROMQ 'sum by (result) (increase(fs_scrape_cycles_total[15m]))'
 ```
 
 ## Common causes
@@ -79,8 +78,8 @@ logs).
 
 ```bash
 # Candles persisted, failed and successful scrapes by symbol over 15 minutes
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO-   'http://localhost:9090/api/v1/query?query=sum by (symbol) (increase(fs_candles_persisted_total[15m]))'
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO-   'http://localhost:9090/api/v1/query?query=sum by (symbol) (increase(fs_symbols_failed_total[15m]))'
+PROMQ 'sum by (symbol) (increase(fs_candles_persisted_total[15m]))'
+PROMQ 'sum by (symbol) (increase(fs_symbols_failed_total[15m]))'
 # The error, for the whole symbol or for its candles part only
 kubectl -n $NS logs deploy/financial-scraper --since=30m   | grep -E "Symbol scrape failed|Market data part (fetch|normalization) failed" | grep <SYMBOL>
 ```
@@ -120,7 +119,7 @@ missing. The alert stays on for 24 hours after the last failure.
 
 ```bash
 # Failures by source and result over the last day
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO-   'http://localhost:9090/api/v1/query?query=sum by (source, result) (increase(fs_signal_collections_total[1d]))'
+PROMQ 'sum by (source, result) (increase(fs_signal_collections_total[1d]))'
 # The error of each failed request
 kubectl -n $NS logs deploy/financial-scraper --since=24h | grep "Signal collection failed"
 ```
