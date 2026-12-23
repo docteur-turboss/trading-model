@@ -340,6 +340,53 @@ export class SignalCollector {
 		);
 	}
 
+	/**
+	 * Stored form of one feed item. The id hashes the source and the item key: a
+	 * replay stores nothing twice. A source that names persons keys on the
+	 * publication instant instead (guid and URL carry names; a title hash is
+	 * recomputable from the public text), so an undated item is dropped.
+	 */
+	private _toDocuments(
+		source: Source,
+		{
+			key,
+			text,
+			...record
+		}: ReturnType<DocumentAdapter["normalizeDocuments"]>[number]
+	) {
+		if (source.namesPersons && !record.publishedAt) {
+			return [];
+		}
+		const id = createHash("sha256")
+			.update(
+				JSON.stringify([
+					source.id,
+					source.namesPersons ? record.publishedAt : key,
+				])
+			)
+			.digest("hex");
+		return [
+			{
+				...record,
+				...(source.namesPersons && {
+					title: "",
+					url: new URL(record.url).origin,
+					contentHash: id,
+				}),
+				id,
+				sourceId: source.id,
+				enrichment: {
+					...enrich(
+						source.allLitigation ? `${text}\nlitigation` : text,
+						this._deps.assets.values()
+					),
+					...(!source.namesPersons && { titleHash: titleHash(record.title) }),
+					reliability: source.reliabilityScore,
+				},
+			},
+		];
+	}
+
 	private async _collectRequest(
 		source: Source,
 		request: SourceRequest,
@@ -369,28 +416,9 @@ export class SignalCollector {
 			let count: number;
 			const adapter = this._deps.adapters.get(source.adapter);
 			if (adapter && "normalizeDocuments" in adapter) {
-				// Document ids hash the source and the item key: a replay stores nothing twice.
 				const documents = adapter
 					.normalizeDocuments(payload)
-					.map(({ key, text, ...record }) => ({
-						...record,
-						...(source.namesPersons && {
-							title: "",
-							url: new URL(record.url).origin,
-						}),
-						id: createHash("sha256")
-							.update(JSON.stringify([source.id, key]))
-							.digest("hex"),
-						sourceId: source.id,
-						enrichment: {
-							...enrich(
-								source.allLitigation ? `${text}\nlitigation` : text,
-								this._deps.assets.values()
-							),
-							titleHash: titleHash(record.title),
-							reliability: source.reliabilityScore,
-						},
-					}));
+					.flatMap((item) => this._toDocuments(source, item));
 				result = "store_error";
 				await this._deps.documents.save(documents);
 				count = documents.length;

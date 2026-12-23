@@ -306,25 +306,38 @@ describe("SignalCollector", () => {
 		]);
 	});
 
-	it("stores no title and no URL path for a source that names persons", async () => {
-		const source = {
+	it("stores no title, URL path, title hash or key hash for a source that names persons", async () => {
+		const dated = { ...DOCUMENT, publishedAt: "2026-01-02T03:04:05.000Z" };
+		const id = createHash("sha256")
+			.update(JSON.stringify(["test-source", dated.publishedAt]))
+			.digest("hex");
+		const adapters = new Map<string, DocumentAdapter>([
+			[
+				"test-documents",
+				{
+					dimensions: ["social"],
+					normalizeDocuments: () => [dated, { ...dated, key: "g2" }, DOCUMENT],
+				},
+			],
+		]);
+
+		await collector({ adapters }).collect({
 			...ONE_REQUEST,
 			adapter: "test-documents",
 			namesPersons: true,
-		};
+		});
 
-		await collector().collect(source);
-
-		expect(saveDocuments).toHaveBeenCalledWith([
+		// Undated item dropped; same instant twice = same id, so a replay stores one document.
+		const stored = saveDocuments.mock.calls[0][0] as any[];
+		expect(stored.map((d) => d.id)).toEqual([id, id]);
+		expect(stored[0]).toEqual(
 			expect.objectContaining({
 				title: "",
 				url: "https://a.test",
-				contentHash: DOCUMENT.contentHash,
-				id: createHash("sha256")
-					.update(JSON.stringify(["test-source", DOCUMENT.key]))
-					.digest("hex"),
-			}),
-		]);
+				contentHash: id,
+			})
+		);
+		expect(stored[0].enrichment).not.toHaveProperty("titleHash");
 	});
 
 	it("does not count, log or quarantine a request cut in flight", async () => {
