@@ -19,7 +19,7 @@ RESTORE_TIMESTAMP="${RESTORE_TIMESTAMP:-latest}"
 DRY_RUN=false
 COMPONENTS="mysql,checkpoints,risk"
 K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model-staging}"
-# Helper pod writing the risk volume; default: resolve_helper_image (issue #323).
+# Helper pod writing the risk and checkpoints volumes; default: resolve_helper_image (issue #323).
 RESTORE_HELPER_IMAGE="${RESTORE_HELPER_IMAGE:-}"
 RESTORE_FAILURES=0
 ALLOW_MIXED_RUNS="${ALLOW_MIXED_RUNS:-false}"
@@ -372,7 +372,7 @@ if ! select_common_run ${COMMON[@]+"${COMMON[@]}"}; then
   exit 1
 fi
 
-if [[ ",${COMPONENTS}," == *,risk,* ]]; then resolve_helper_image; fi
+if [[ ",${COMPONENTS}," == *,risk,* || ",${COMPONENTS}," == *,checkpoints,* ]]; then resolve_helper_image; fi
 
 banner "Trading Model — Database Restore (K8s)" "Backup Dir: ${BACKUP_DIR}" \
   "Timestamp: ${RESTORE_TIMESTAMP}" ${RESTORE_UNTIL:+"Until: ${UNTIL_SQL} UTC (point-in-time, excluded)"} \
