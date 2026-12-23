@@ -298,6 +298,32 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		expect(store.value.positions).toEqual({ BTCUSDT: 1, ETHUSDT: 3 });
 	});
 
+	it("the paper broker writes overlapping saves in call order", async () => {
+		const written: string[] = [];
+		let calls = 0;
+		const store = {
+			load: async () => null,
+			save: async (ledger: unknown) => {
+				const text = JSON.stringify(ledger);
+				// the first save is slow: it would land last without the queue
+				await new Promise((r) => setTimeout(r, calls++ === 0 ? 30 : 0));
+				written.push(text);
+			},
+		};
+		const broker = new PaperBroker(store, CAPITAL, 0, 0, () => world.clock);
+		const buy = (clientOrderId: string) =>
+			broker.submit({
+				clientOrderId,
+				symbol: "ETHUSDT",
+				side: "buy",
+				quantity: 1,
+				referencePrice: 100,
+			});
+		await Promise.all([buy("a"), buy("b")]);
+		expect(written).toHaveLength(2);
+		expect(JSON.parse(written[1]).orders).toHaveProperty("b");
+	});
+
 	it("the balance check reserves the simulated slippage", () => {
 		const state = newState(CAPITAL, T0);
 		state.cash = 1_000; // 999 + 10 bps fee fits; the 5 bps of slippage does not
