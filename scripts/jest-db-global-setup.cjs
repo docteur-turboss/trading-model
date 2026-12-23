@@ -16,7 +16,7 @@ const STARTERS = {
 	},
 	async mysql() {
 		const container = await new MySqlContainer(composeImage("mysql")).start();
-		return { container, env: { TEST_MYSQL_URI: container.getConnectionUri() } };
+		return { container, env: { TEST_MYSQL_URI: container.getConnectionUri(), TEST_MYSQL_ROOT_URI: container.getConnectionUri(true) } };
 	},
 };
 

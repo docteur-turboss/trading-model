@@ -131,6 +131,25 @@ services:
       mysql:
         condition: service_healthy
 
+  # Least-privilege MySQL user of audit-logger, once the audit tables exist.
+  audit-db-user:
+    logging: *default-logging
+    image: mysql:8.4.13@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
+    container_name: trading-audit-db-user
+    restart: "no"
+    entrypoint: ["sh", "/audit-user.sh"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
+      AUDIT_PASSWORD: ${MYSQL_AUDIT_PASSWORD:?set MYSQL_AUDIT_PASSWORD in .env}
+    volumes:
+      - ./deploy/compose/audit-user.sh:/audit-user.sh:ro
+      - ./scripts/audit-grants.sql:/audit-grants.sql:ro
+    networks:
+      - data-net
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   # Paged read indexes (ADR-0088): built apart from `migrate`, nothing waits for it.
   index-build:
     logging: *default-logging
@@ -305,10 +324,8 @@ services:
       <<: *message-env
       SERVICE_NAME: audit-logger
       INSTANCE_ID: audit-logger-1
-      # shortcut: compose uses the scraper's MySQL user (all rights on the database); K8s
-      # binds a least-privilege `audit-logger` user to its certificate. Add one if compose ever matters.
-      DB_USER: ${MYSQL_USER:-scraper}
-      DB_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+      DB_USER: audit-logger
+      DB_PASSWORD: ${MYSQL_AUDIT_PASSWORD:?set MYSQL_AUDIT_PASSWORD in .env}
       DB_NAME: ${MYSQL_DATABASE:-financial_scraper}
       DB_HOST: mysql
       DB_PORT: '3306'
@@ -323,7 +340,7 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
-      migrate:
+      audit-db-user:
         condition: service_completed_successfully
 
   # ---------------------------------------------------------------------------
