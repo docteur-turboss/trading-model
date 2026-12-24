@@ -23,6 +23,17 @@ export const Intent = z.object({
 });
 export type Intent = z.infer<typeof Intent>;
 
+/** Answer of risk-execution `POST /intents` as the decision consumer reads it: a rejection is a result. */
+export const IntentResult = z.object({
+	status: z.string(),
+	clientOrderId: z.string(),
+	reason: z.string().optional(),
+	original: z
+		.object({ status: z.string(), reason: z.string().optional() })
+		.optional(),
+});
+export type IntentResult = z.infer<typeof IntentResult>;
+
 /** Float residue of a closed position: a position above `-POSITION_EPSILON` is flat, never a short. */
 export const POSITION_EPSILON = 1e-12;
 
