@@ -35,8 +35,9 @@
 #       Applies the Prometheus Operator CRDs and the cert-manager CSI driver, pinned (cluster admin).
 #   release.sh pre-migrate-backup <ns> <job> <environment>
 #       MySQL dump from the db-backup CronJob before the migrations, waited for.
-#   release.sh schema-check <ns> <migrations-dir>
-#       Rollback input of deploy.yml: fails when the live schema has migrations the checkout lacks.
+#   release.sh schema-check <ns> <migrations-dir> <release-migrations-dir>
+#       Rollback input of deploy.yml: fails when the live schema has migrations the checkout lacks and the
+#       release's file of one has a `-- contract:` line or is missing (ADR-0040: N-1 runs on an expanded schema).
 #   release.sh prune-network-policies <ns> < app-scope.yaml
 #       Rollback input of deploy.yml: deletes the overlay NetworkPolicies the render lacks.
 #   release.sh prune-promtail
@@ -313,10 +314,14 @@ pre_migrate_backup() {
 }
 
 schema_check() {
-	local ns="$1" dir="$2" applied unknown
+	local ns="$1" dir="$2" rdir="$3" applied unknown id
 	kubectl get statefulset mysql -n "$ns" >/dev/null 2>&1 || return 0
 	applied=$(kubectl exec mysql-0 -n "$ns" -c mysql -- sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "SELECT id FROM financial_scraper._migrations"') || return 1
 	unknown=$(comm -23 <(tr -d '\r' <<<"$applied" | sort) <(cd "$dir" && ls | sed -n 's/\.up\.sql$//p' | sort))
+	# A missing file is a refusal too: nothing proves the migration additive.
+	unknown=$(for id in $unknown; do
+		grep -qE '^\s*-- contract: \S' "$rdir/$id.up.sql" 2>/dev/null || [ ! -f "$rdir/$id.up.sql" ] && echo "$id"
+	done || true)
 	[ -z "$unknown" ] || {
 		echo "::error::rollback refused: the live schema is newer than this release, it does not know: $(tr '\n' ' ' <<<"$unknown")(migrations are never undone automatically)" >&2
 		return 1
@@ -681,7 +686,7 @@ index-build) [ $# -eq 2 ] || usage; index_build "$1" "$2" ;;
 apply-secrets) [ $# -eq 1 ] || usage; apply_secrets "$1" ;;
 cluster-prereqs) [ $# -eq 0 ] || usage; cluster_prereqs ;;
 pre-migrate-backup) [ $# -eq 3 ] || usage; pre_migrate_backup "$@" ;;
-schema-check) [ $# -eq 2 ] || usage; schema_check "$1" "$2" ;;
+schema-check) [ $# -eq 3 ] || usage; schema_check "$1" "$2" "$3" ;;
 prune-network-policies) [ $# -eq 1 ] || usage; prune_network_policies "$1" ;;
 prune-promtail) [ $# -eq 0 ] || usage; prune_promtail ;;
 smoke-test | verify-market-data | verify-release | firing-critical | migrate-down)
