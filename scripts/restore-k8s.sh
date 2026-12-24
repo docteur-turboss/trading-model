@@ -126,12 +126,20 @@ purge_expired_rows() {
     "GRANT SELECT, INSERT, UPDATE ON financial_scraper.audit_chain_state TO 'audit-logger'@'%';" |
     mysql_root_sh "$(mysql_primary_pod)" 'mysql --user=root' ||
     warn "audit-logger grants not applied (no audit-logger user?): run db-migrate-user again"
+  # The image of a new volume gave `scraper` ALL on the database (`_` escaped): back to its own tables.
+  local t
+  {
+    for t in market_candles market_tickers market_order_books market_trade_bars signals signal_documents source_quarantine; do
+      echo "GRANT SELECT, INSERT, UPDATE ON financial_scraper.${t} TO 'scraper'@'%';"
+    done
+    echo "REVOKE IF EXISTS ALL PRIVILEGES ON \`financial\\_scraper\`.* FROM 'scraper'@'%';"
+  } | mysql_root_sh "$(mysql_primary_pod)" 'mysql --user=root' ||
+    warn "scraper rights not limited to its tables: run db-migrate-user again"
   if ! $RUN_RETENTION; then
     warn "--no-retention: rows past their retention stay until the next db-retention run"
     return
   fi
   # `user-only` on an empty volume ran before these tables existed: the retention user has no grant yet.
-  local t
   for t in market_candles market_tickers market_order_books market_trade_bars signals signal_documents audit_events; do
     echo "GRANT SELECT, DELETE ON financial_scraper.${t} TO 'retention'@'%';"
   done | mysql_root_sh "$(mysql_primary_pod)" 'mysql --user=root' ||

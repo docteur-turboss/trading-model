@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-10
 **Related:** [ADR-0051](./0051-mysql-retention-cronjob.md) (market data retention), [ADR-0050](./0050-audit-chain-single-writer-lease.md) (one writer at a time on the chain head)
-**Verified by:** `services/audit-logger/tests/unit/domain/audit-chain.spec.ts`, `services/audit-logger/tests/unit/audit-chain/chain-audit.spec.ts`, `services/audit-logger/tests/unit/adapters/s3-anchor-store.spec.ts`, `services/audit-logger/tests/unit/config/chain-audit-container.spec.ts`, `services/audit-logger/tests/unit/config/audited-topics.spec.ts`, `services/audit-logger/tests/db/audit-chain.db.spec.ts`, `tests/alerts/run.sh`, `tests/k8s/run-kind.sh`
+**Verified by:** `services/audit-logger/tests/unit/domain/audit-chain.spec.ts`, `services/audit-logger/tests/unit/audit-chain/chain-audit.spec.ts`, `services/audit-logger/tests/unit/adapters/s3-anchor-store.spec.ts`, `services/audit-logger/tests/unit/config/chain-audit-container.spec.ts`, `services/audit-logger/tests/unit/config/audited-topics.spec.ts`, `services/audit-logger/tests/db/audit-chain.db.spec.ts`, `services/audit-logger/tests/db/audit-grants.db.spec.ts`, `tests/alerts/run.sh`, `tests/k8s/run-kind.sh`
 
 ## Context
 
@@ -22,6 +22,7 @@ audit-logger chains every audit event in MySQL (`audit_events`): `data_hash` is 
 4. **Losses are acknowledged, never erased.** After a restore from an older backup, the anchors written after the backup no longer match: the operator records the loss (`chain-cli.js acknowledge-loss`), an object in the same locked bucket. Anchors written before it, for the sequences it covers, stop applying; the acknowledgement stays in every report.
 5. **Auditors get an exported report, not a route.** `chain-cli.js report` (inside an audit-logger pod) prints a full verification, the anchors and the acknowledged losses as JSON; exit code 1 when the chain is broken. No route is added to `PUBLIC_ROUTES`.
 6. **Production requires anchors.** The production overlay sets `AUDIT_ANCHOR_REQUIRED=true`: audit-logger refuses to start without `AUDIT_ANCHOR_BUCKET`, and `deploy.yml` stops before any change when the GitHub environment has no anchor bucket. Elsewhere the chain is verified only and `AuditChainNotAnchored` says so.
+7. **The audit tables stay in the `financial_scraper` schema; the grants isolate them** (owner decision, 2026-12-23, issue #4932). audit-logger has no right on the scraper tables, and the user `scraper` has SELECT, INSERT, UPDATE on its own tables only: it had every right on the database, so it could rewrite the trail. Migrations and restores stay common to both.
 
 ## Alternatives Considered
 
@@ -35,6 +36,8 @@ audit-logger chains every audit event in MySQL (`audit_events`): `data_hash` is 
 | Anchor every event | Every audit write would depend on S3: an outage would block the audit trail |
 | Verification route through the gateway | Larger exposed surface and one more API key for an occasional need; the exported report covers it |
 | Database-side immutability alone (audit-logger has only SELECT and INSERT on `audit_events`) | Applied, but the database administrator and a restore can still rewrite; does not replace anchors |
+| A separate `audit` schema filled by copying the chain | During a rollout or after a rollback, release N-1 keeps writing to the old tables: the chain forks and no longer matches the locked anchors. `GET_LOCK` is server-wide, so migrations would still wait for each other (ADR-0040) |
+| A separate `audit` schema by `RENAME TABLE`, with views under the old names | No copy, but a short outage and special cases in grants, retention, backups and restores of older dumps, for an isolation the grants already give |
 
 ## Consequences
 
