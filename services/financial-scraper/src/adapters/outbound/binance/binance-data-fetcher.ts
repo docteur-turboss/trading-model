@@ -13,7 +13,6 @@ import {
 	CANDLES_REJECTED_TOTAL,
 	SNAPSHOT_PARTS_FAILED_TOTAL,
 } from "../../../config/metrics";
-import { MINUTE_MS } from "../../../domain/cron-period";
 import type {
 	MarketDataSnapshot,
 	SnapshotPart,
