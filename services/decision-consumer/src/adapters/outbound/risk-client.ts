@@ -1,5 +1,5 @@
 import { PositionRead } from "@trading-model/contracts/http-reads";
-import { Intent } from "@trading-model/contracts/order-intent";
+import { Intent, IntentResult } from "@trading-model/contracts/order-intent";
 import { DurationMs, ServiceId } from "@trading-model/primitives/primitives";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 import type { TlsPaths } from "@trading-model/runtime-http/config/tls-paths";
@@ -7,19 +7,10 @@ import {
 	HttpClient,
 	serviceUrl,
 } from "@trading-model/runtime-http/http-client";
-import { z } from "zod";
+import type { z } from "zod";
 
-const Result = z.object({
-	status: z.string(),
-	clientOrderId: z.string(),
-	reason: z.string().optional(),
-	original: z
-		.object({ status: z.string(), reason: z.string().optional() })
-		.optional(),
-});
 /** The consumer sizes on the quantities only. */
 const Position = PositionRead.omit({ symbol: true });
-export type IntentResult = z.infer<typeof Result>;
 
 /** Two attempts of 2 s plus one backoff: under 5 s, not the client default (10 s × 4) that stalls the models of a pass. */
 const POSITION_TIMEOUT_MS = DurationMs.of(2_000);
@@ -64,7 +55,7 @@ export class RiskClient {
 				retryCount: 0,
 				timeoutMs: DurationMs.of(5_000),
 			},
-			Result
+			IntentResult
 		);
 		if (!result) {
 			throw new Error(`Empty answer to intent ${intent.decisionId}`);
