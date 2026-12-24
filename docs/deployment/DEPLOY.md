@@ -39,6 +39,13 @@ Secrets of the GitHub **environment** `staging`, never repository secrets:
 |--------|---------|
 | `KUBECONFIG_STAGING` | base64 kubeconfig, admin of the cluster (`bash deploy/staging-local/bootstrap.sh kubeconfig`): the deploy also applies CRDs, ClusterRoles and the node agents |
 | `SOPS_AGE_KEY` | age private key of the environment's secrets file ([secrets.md](secrets.md)) |
+| `ALERTMANAGER_SLACK_WEBHOOK_URL` | Slack webhook of the Alertmanager receiver ([ALERTING.md](../operations/ALERTING.md)) |
+| `ALERTMANAGER_DEADMAN_URL` | Dead man's switch URL that receives `Watchdog` |
+| `ALERTMANAGER_PUSHOVER_USER_KEY` | Pushover user key (paging receiver) |
+| `ALERTMANAGER_PUSHOVER_TOKEN` | Pushover application token (paging receiver) |
+| `GATEWAY_CANARY_KEY` | API key of the api-gateway canary (stored as Secret `gateway-canary-key`); the deploy fails without it |
+
+The deploy fails before any change when an `ALERTMANAGER_*` secret is empty.
 
 ### Protect the environments
 
@@ -61,7 +68,7 @@ Environments that hold secrets are limited by hand (issue #847), then checked by
   scheduled run until someone approves it (ADR-0034). `backup-key-check.yml`
   checks it before the only job that reads the escrow key.
 
-Grafana is reachable only from `GRAFANA_ALLOWED_CIDRS` ([ENV.md](ENV.md)); behind a CDN or proxy, list the proxy address. Unset, the overlay's allow-list applies and none opens it to the Internet (base: private and loopback ranges; `staging`: a placeholder that lets nobody in).
+Grafana is reachable only from `GRAFANA_ALLOWED_CIDRS` ([ENV.md](ENV.md)); behind a CDN or proxy, list the proxy address. Unset, the overlay's allow-list applies and none opens it to the Internet (base: private and loopback ranges; `staging`: a placeholder that lets nobody in; overlay `staging-local`: `172.18.0.0/16`, the kind network).
 
 ### Prerequisites (off-site backup bucket)
 
@@ -89,11 +96,11 @@ the chart values: a change rolls the pods (`checksum/config` annotation). The He
 git SHA are Deployment annotations (`trading-model.dev/release-version`, `trading-model.dev/git-sha`).
 
 **Ingestion during a release.** financial-scraper and trader-trainer run one pod with
-strategy `Recreate`: the old pod stops before the new one starts, so their API and
+strategy `Recreate` (trader-trainer: StatefulSet): the old pod stops before the new one starts, so their API and
 collection pause about a minute (candles are backfilled, order books of the gap are lost);
 `release.sh app` pulls the images on every node first (DaemonSet `image-prepull`), so the
 pause holds no layer download (one pull at a time held them down 3 min, issue #4261).
-risk-execution is `Recreate` too (ADR-0064): its API and bus consumption pause.
+risk-execution is a StatefulSet like trader-trainer (ADR-0094, one pod, old one stops first): its API and bus consumption pause.
 `Verify market data resumed` waits up to
 10 min for `fs_candles_persisted_total` > 0 on the new pod, then only warns
 (`MARKET_DATA_RECOVERY_TIMEOUT` / `MARKET_DATA_RECOVERY_MODE=warn`).
@@ -108,7 +115,7 @@ Rollback on failure is automatic ([Rollback](#rollback)).
 
 ## Replicas and the HPA
 
-The chart sets no `spec.replicas` on a Deployment driven by an HPA (`api-gateway`, `edge-proxy`). `financial-scraper`, `trader-trainer` (ADR-0044) and `risk-execution` run one pod (`singleton`) with strategy `Recreate`.
+The chart sets no `spec.replicas` on a Deployment driven by an HPA (`api-gateway`, `edge-proxy`). `financial-scraper`, `trader-trainer` (ADR-0044) and `risk-execution` run one pod (`singleton`); the last two are StatefulSets (ADR-0094), `financial-scraper` is `Recreate`.
 
 ## Rollback
 
@@ -144,13 +151,15 @@ GitHub secret `GATEWAY_CANARY_KEY`, never printed) and no `severity="critical"` 
 
 Critical alerts already firing before the deploy are recorded (`release.sh
 firing-critical`, `VERIFY_BASELINE_FILE`) and only reported (same `alertname` +
-`job` = same alert). The market-data check is skipped and `MarketDataStale` ignored
-(`VERIFY_REQUIRE_FRESH_DATA=false`).
+`job` = same alert). By default the market-data check only warns and
+`MarketDataStale` is ignored (`MARKET_DATA_RECOVERY_MODE=warn`, `VERIFY_REQUIRE_FRESH_DATA=false`).
 
 | Variable (GitHub environment) | Default | Role |
 |---|---|---|
 | `VERIFY_WINDOW_SECONDS` | `600` | Observation window (`0` = one pass) |
 | `VERIFY_INTERVAL_SECONDS` | `60` | Pause between passes |
+| `MARKET_DATA_RECOVERY_MODE` | `warn` | Candles not back in time: `warn` or `fail` (`release.sh verify-market-data`) |
+| `VERIFY_REQUIRE_FRESH_DATA` | `false` | `true` makes stale market data (`MarketDataStale`) fail the gate |
 | `VERIFY_EXTERNAL_URL` | unset | Optional real ingress URL (`https://host`) also called with the key, once hosts are defined |
 
 Test: `bash tests/k8s/verify-release.test.sh`; `tests/k8s/run-kind.sh verify` runs the same command.

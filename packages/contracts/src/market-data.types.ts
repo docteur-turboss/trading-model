@@ -5,6 +5,7 @@ import type {
 	UnixTimestamp,
 	Volume,
 } from "@trading-model/primitives/primitives";
+import { DAY_MS, HOUR_MS, MINUTE_MS } from "@trading-model/primitives/time";
 
 /** The members of a string enum, without the `values` merged into it. */
 const stringValues = <TEnum>(members: object) =>
@@ -59,9 +60,9 @@ export namespace CandleInterval {
 
 	const UNIT_MS = {
 		s: 1000,
-		m: 60_000,
-		h: 3_600_000,
-		d: 86_400_000,
+		m: MINUTE_MS,
+		h: HOUR_MS,
+		d: DAY_MS,
 		w: 604_800_000,
 		M: 2_592_000_000,
 	};

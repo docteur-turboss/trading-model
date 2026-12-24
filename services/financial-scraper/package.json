@@ -1,6 +1,6 @@
 {
   "name": "financial-scraper",
-  "version": "3.13.0",
+  "version": "3.13.1",
   "description": "Fetches real-time prices of various financial assets",
   "homepage": "https://github.com/docteur-turboss/trading-model#readme",
   "bugs": {
@@ -25,8 +25,7 @@
     "test": "jest",
     "test:coverage": "jest --coverage",
     "test:db": "jest -c jest.db.config.js",
-    "build": "tsc",
-    "dev": "ts-node src/application/index.ts"
+    "build": "tsc"
   },
   "dependencies": {
     "@trading-model/primitives": "*",

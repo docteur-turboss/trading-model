@@ -7,13 +7,13 @@ import {
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { ServiceId, TradingSymbol } from "@trading-model/primitives/primitives";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
+import { DAY_MS } from "@trading-model/primitives/time";
 import type { TlsPaths } from "@trading-model/runtime-http/config/tls-paths";
 import {
 	HttpClient,
 	serviceUrl,
 } from "@trading-model/runtime-http/http-client";
 import type { z } from "zod";
-import { DAY_MS } from "../features/feature-builder";
 import {
 	type MarketRecords,
 	type RecordSummary,

@@ -36,7 +36,6 @@ Schema: `BusEnvSchema` in `@trading-model/messaging-client/create-bus-client`. F
 
 | Variable                          | Type   | Default                         | Required | Description                                      | Services       |
 | --------------------------------- | ------ | ------------------------------- | -------- | ------------------------------------------------ | -------------- |
-| `APP_VERSION`                     | string | `1.0.0`                 | no       | Service version reported in telemetry (`packages/runtime-http/src/telemetry.ts`). Does not set the gateway route: the public major comes from the route registry (ADR-0072) | All* |
 | `SERVICE_NAME`                    | string | _varies_                        | **yes** (GW: no, falls back to `unknown`)  | Service identity (`build_info` label)  | FS, TT, AL, GW, ME, RX, DCN |
 | `INSTANCE_ID`                     | string | _varies_                        | **yes**  | Unique instance identifier                       | FS, TT, AL, ME, RX, DCN |
 
@@ -164,7 +163,7 @@ ADR-0087. Paper only: no broker key, no kill switch, no mode choice (ADR-0064 §
 | `DB_HOST`     | string | `127.0.0.1`         | no       | MySQL host (compose sets `mysql`) | FS       |
 | `DB_PORT`     | number | `3306`              | no       | MySQL port                       | FS       |
 | `DB_SSL_CA`   | path   | —                   | no       | PEM CA of the MySQL server certificate: TLS with certificate and host name check (K8s: `ca.crt` of Secret `mysql-client-<user>`, ADR-0060) | FS, migrate |
-| `DB_ALLOW_PUBLIC_KEY_RETRIEVAL` | bool | `false` | no | `true` lets mysql2 fetch the server RSA key over plain TCP (compose stack without TLS only) | FS, migrate |
+| `DB_ALLOW_PUBLIC_KEY_RETRIEVAL` | bool | `false` | no | `true` lets mysql2 fetch the server RSA key over plain TCP (compose stack without TLS only) | FS, audit-logger, migrate, index-build |
 | `DB_SSL_CERT` / `DB_SSL_KEY` | path | — | no | PEM client certificate and key of the MySQL user, both or none (K8s: Secret `mysql-client-<user>`, issued by cert-manager; MySQL maps it to the user with `REQUIRE ISSUER / SUBJECT`) | FS, migrate |
 
 ## Message bus (library, ADR-0073)
@@ -173,7 +172,7 @@ Redis connection above, required ([ADR-0073](../adr/0073-message-bus-as-a-redis-
 
 ## Audit Logger — MySQL
 
-audit-logger reads the `DB_*` variables of [Financial Scraper — Database](#financial-scraper--database) (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSL_CA`, `DB_SSL_CERT`, `DB_SSL_KEY`). K8s: MySQL user `audit-logger`, password from Secret key `MYSQL_AUDIT_PASSWORD` of `trading-model-secrets`, client certificate `mysql-client-audit-logger`. Compose: the scraper user.
+audit-logger reads the `DB_*` variables of [Financial Scraper — Database](#financial-scraper--database) (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSL_CA`, `DB_SSL_CERT`, `DB_SSL_KEY`). K8s: MySQL user `audit-logger`, password from Secret key `MYSQL_AUDIT_PASSWORD` of `trading-model-secrets`, client certificate `mysql-client-audit-logger`. Compose: user `audit-logger` (password `MYSQL_AUDIT_PASSWORD`), created by the one-shot `audit-db-user`.
 
 ## MySQL retention job (ADR-0051)
 
@@ -224,6 +223,7 @@ Passwords of the read-only users of the exporter sidecars (`docs/architecture/da
 | `MYSQL_ROOT_PASSWORD` | string | (required)              | MySQL root password                | DC       |
 | `MYSQL_USER`          | string | `scraper`               | MySQL application user (rights on `MYSQL_DATABASE` only) | DC |
 | `MYSQL_PASSWORD`      | string | (required)              | Password of `MYSQL_USER`           | DC       |
+| `MYSQL_AUDIT_PASSWORD` | string | (required)             | Password of the MySQL user `audit-logger` (SELECT/INSERT on the audit tables only) | DC |
 | `GRAFANA_PASSWORD`    | string | (required)              | Grafana admin password             | DC       |
 | `GRAFANA_OIDC_ENABLED` | string | `false` (compose), unset (K8s) | `true` turns on Grafana OIDC login and hides the local login form (`GF_AUTH_DISABLE_LOGIN_FORM`, K8s); off otherwise (ADR-0063) | DC, K8s |
 | `GRAFANA_ALLOWED_CIDRS` | string | unset | GitHub environment variable (K8s): comma-separated CIDRs, set by `release.sh render` as `whitelist-source-range` of `grafana-ingress`; unset, the overlay's allow-list applies (base: private and loopback ranges; `staging`: placeholder that lets nobody in) (issue #1630) | K8s |
@@ -238,7 +238,6 @@ Passwords of the read-only users of the exporter sidecars (`docs/architecture/da
 | `MYSQL_DATABASE`      | string | `financial_scraper`     | MySQL database name                | DC       |
 | `IMAGE_REGISTRY`      | string | `ghcr.io/docteur-turboss` | Container registry prefix          | DC       |
 | `IMAGE_TAG`           | string | `latest`                | Image tag to pull                  | DC       |
-| `APP_VERSION`         | string | `IMAGE_TAG`             | Service version reported in telemetry: set from `IMAGE_TAG` | DC       |
 
 ## Deploy workflow (GitHub environment variables)
 

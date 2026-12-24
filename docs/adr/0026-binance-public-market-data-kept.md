@@ -22,8 +22,8 @@ The 13.09 audit (Décision 6) relayed a draft mentioning the closure of Binance 
 2. **A geo-block alerts by itself**: `BinanceRestrictedLocation` (critical) fires on the first 451 (`fs_binance_requests_total{status="451"}`), separately from the generic staleness alerts.
 3. **The scraper never retries 403 or 418** (`services/financial-scraper/src/config/http.ts`). 451 was already not retried. 5xx, 429, 408 and network errors are still retried with exponential backoff.
 4. **Ranked fallbacks**, applied in this order when the decision is re-examined:
-   1. `BINANCE_BASE_URL=https://data-api.binance.vision`: same API and payloads, configuration change only. The scraper NetworkPolicy already allows egress to any public address on 443. *Amended by [ADR-0077](./0077-rank-the-market-data-source-terms.md) (issue #2129): inadmissible for trading, its terms forbid live trading; the scraper refuses to start with it in production.*
-   2. A MiCA-licensed exchange public API (Kraken, then Bitstamp): a second adapter implementing `MarketDataSourcePort` (Decision 6). *Amended by [ADR-0077](./0077-rank-the-market-data-source-terms.md) (Proposed): Bitstamp first, then Kraken.*
+   1. `BINANCE_BASE_URL=https://data-api.binance.vision`: same API and payloads, configuration change only. The scraper NetworkPolicy already allows egress to any public address on 443. *Amended (issue #2129): inadmissible for trading, its terms forbid live trading (Decision 10); the scraper refuses to start with it in production.*
+   2. A MiCA-licensed exchange public API (Kraken, then Bitstamp): a second adapter implementing `MarketDataSourcePort` (Decision 6).
 5. **The decision is re-examined** on the first of:
    - `BinanceRestrictedLocation` firing, or 451s reported from any deployment region;
    - a decision on Binance's MiCA application in France (granted: re-check, nothing to do; refused: re-test the public API from every deployment region);
@@ -34,6 +34,9 @@ The 13.09 audit (Décision 6) relayed a draft mentioning the closure of Binance 
 7. **The per-source read routes stay** (`/trade`, `/ticker`, `/candles`, `/orderbook` `…/sources/:source`). They were migrated to schema-described routes (ADR-0021), not removed: their old controllers were. `source` is validated against `SourceType`. They are the read side a second source needs. *Amended by [ADR-0053](./0053-order-books-persisted-not-served.md): the `/orderbook` routes are removed; order books are persisted in MySQL, not served.*
 8. **No Binance credentials in the configuration**: `BINANCE_API_KEY` / `BINANCE_API_SECRET`, read by no code, are removed. A source that needs a key adds its own setting.
 9. **The trainer does not train on stale data.** A symbol whose newest buffered candle closed more than `TRAINER_MAX_DATA_AGE_MS` ago (default 15 minutes, the `MarketDataStale` window) is skipped. The trainer logs one warning when a symbol goes stale and one line when it is fresh again. A symbol whose buffer is still filling is not judged.
+10. **Licence rank of the Binance hosts** (order of [ADR-0075](./0075-non-commercial-signal-sources-admitted-and-tagged.md); moved from the deleted ADR-0077, issue #4782):
+    - `api.binance.com`: **rank 2**, on the owner's reading of the Binance France SAS terms of 2025-12-22 (issue #2141, 2026-11-26). Article 22 licenses personal or internal, non-commercial use. Commitment j(1) bans bots only for information not provided voluntarily; the public endpoints are provided voluntarily, so their automated collection is not banned. Commercial use is not established. No written confirmation is requested from Binance.
+    - `data-api.binance.vision`: **inadmissible for trading**. The Binance Vision Dataset Terms v1.0 (CC BY-NC-SA 4.0) exclude commercial use, and §4.2 forbids "live proprietary trading execution".
 
 ## Alternatives Considered
 

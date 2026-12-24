@@ -4,6 +4,7 @@ import {
 	SIGNAL_SCHEMA_VERSION,
 	Signal,
 } from "@trading-model/contracts/wire/signals";
+import { DAY_MS, HOUR_MS, MINUTE_MS } from "@trading-model/primitives/time";
 import {
 	SIGNAL_COLLECTIONS_TOTAL,
 	SIGNAL_LAST_SUCCESS,
@@ -11,7 +12,6 @@ import {
 } from "../config/metrics";
 import { fillAssetHoles } from "../config/signal-registry";
 import { dailyAggregates, titleHash } from "../domain/aggregates";
-import { DAY_MS, MINUTE_MS } from "../domain/cron-period";
 import { enrich } from "../domain/enrichment";
 import type { QuarantineStore } from "../domain/ports/quarantine-store.port";
 import type { SignalDocumentStorePort } from "../domain/ports/signal-document-store.port";
@@ -94,7 +94,6 @@ export interface SignalCollectorDeps {
 	successStore?: QuarantineStore;
 }
 
-const HOUR_MS = 3_600_000;
 const QUARANTINE_AFTER = 3;
 /** A received close this far from the stored one of the same session is a split (ADR-0093). */
 const RESTATEMENT_TOLERANCE = 0.05;
@@ -296,25 +295,32 @@ export class SignalCollector {
 				const documents = await stage("invalid_payload", () =>
 					adapter
 						.normalizeDocuments(payload)
-						.map(({ key, text, ...record }) => ({
-							...record,
-							...(source.namesPersons && {
-								title: "",
-								url: new URL(record.url).origin,
-							}),
-							id: createHash("sha256")
+						.map(({ key, text, ...record }) => {
+							const id = createHash("sha256")
 								.update(JSON.stringify([source.id, key]))
-								.digest("hex"),
-							sourceId: source.id,
-							enrichment: {
-								...enrich(
-									source.allLitigation ? `${text}\nlitigation` : text,
-									this._deps.assets.values()
-								),
-								titleHash: titleHash(record.title),
-								reliability: source.reliabilityScore,
-							},
-						}))
+								.digest("hex");
+							return {
+								...record,
+								// No title, path or title fingerprint (titleHash, contentHash) for a source naming persons; the id stays (replay idempotence, decision #4846).
+								...(source.namesPersons && {
+									title: "",
+									url: new URL(record.url).origin,
+									contentHash: id,
+								}),
+								id,
+								sourceId: source.id,
+								enrichment: {
+									...enrich(
+										source.allLitigation ? `${text}\nlitigation` : text,
+										this._deps.assets.values()
+									),
+									...(!source.namesPersons && {
+										titleHash: titleHash(record.title),
+									}),
+									reliability: source.reliabilityScore,
+								},
+							};
+						})
 				);
 				await stage("store_error", () => this._deps.documents.save(documents));
 				count = documents.length;

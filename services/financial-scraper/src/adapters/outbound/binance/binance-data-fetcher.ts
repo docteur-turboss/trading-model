@@ -6,6 +6,7 @@ import {
 	PositiveInt,
 	type TradingSymbol,
 } from "@trading-model/primitives/primitives";
+import { MINUTE_MS } from "@trading-model/primitives/time";
 import { logger } from "@trading-model/runtime-http/logger";
 import type { AxiosError } from "axios";
 import {

@@ -20,7 +20,7 @@ updates:
         update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories: ["/", "/.github/actions/*"]
     target-branch: "development"
     schedule:
       interval: "weekly"

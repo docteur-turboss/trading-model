@@ -2,12 +2,12 @@
 
 **Status:** Accepted
 **Date:** 2026-12
-**Related:** [ADR-0078](./0078-trainer-features-from-candles-only.md) (replaced), [ADR-0030](./0030-mt4-point-in-time-features-and-success-criteria.md) (point in time), [ADR-0039](./0039-configuration-feature-flags.md) (flags), [ADR-0076](./0076-multi-asset-trainer-shared-encoders-and-agent-hierarchy.md) (encoders, events), [ADR-0082](./0082-input-mask-gene.md) (input mask), [ADR-0053](./0053-order-books-persisted-not-served.md) (stored order books, amended)
+**Related:** ADR-0078 (deleted) (replaced), [ADR-0030](./0030-mt4-point-in-time-features-and-success-criteria.md) (point in time), [ADR-0039](./0039-configuration-feature-flags.md) (flags), [ADR-0076](./0076-multi-asset-trainer-shared-encoders-and-agent-hierarchy.md) (encoders, events), [ADR-0082](./0082-input-mask-gene.md) (input mask), [ADR-0053](./0053-order-books-persisted-not-served.md) (stored order books, amended), [ADR-0097](./0097-trainer-measurement-gate-until-2027-02-28.md) (admission thresholds and 2027-02-28 deadline, which apply to models trained on these inputs)
 **Verified by:** `packages/model-runtime/tests/unit/market-groups.spec.ts`, `services/trader-trainer/tests/unit/domain/point-in-time.spec.ts`, `packages/model-runtime/tests/unit/forward-and-codec.spec.ts`, `services/financial-scraper/tests/unit/adapters/inbound/http/api-routes.spec.ts`, `services/financial-scraper/tests/db/market-data.db.spec.ts`, `services/financial-scraper/tests/unit/adapters/outbound/binance/trades.spec.ts`, `bun run api:check`, manual review 2026-12-13 (each step issue adds its spec here)
 
 ## Context
 
-[ADR-0078](./0078-trainer-features-from-candles-only.md) limited the inputs to the 1 min candle window. The owner's target multi-asset architecture reads more than that (decision of 2026-12-13, issue #4179).
+ADR-0078 (deleted) limited the inputs to the 1 min candle window. The owner's target multi-asset architecture reads more than that (decision of 2026-12-13, issue #4179).
 
 ## Decision
 
