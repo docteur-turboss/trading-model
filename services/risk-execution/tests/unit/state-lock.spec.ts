@@ -41,6 +41,7 @@ describe("acquireStateLock", () => {
 
 	it.each([
 		["a dead process", `${hostname()}:2147483646:${parent}`, 0],
+		["a lock of the previous format", `${hostname()}:2147483646`, 0],
 		// a restarted container: the old PID now belongs to another live process; a pid namespace inode is the same after a restart, a start time is not
 		...(linux
 			? [

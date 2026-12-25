@@ -20,7 +20,7 @@ const LOCK_LEASE_MS = 30_000;
 /**
  * Takes the exclusive writer lock of the state directory: `.lock` (O_EXCL) holds `host:pid:starttime` (field 22 of `/proc/self/stat`, empty off Linux), and its mtime is refreshed as a lease.
  * Throws while another owner holds it: same host, a live PID with the same start time (off Linux: a live other PID); another host (pod), a lease younger than 30 s.
- * A lock of a dead process, of a PID reused by another process (container restart: same hostname, PIDs start over), an expired lease
+ * A lock of a dead process, of the previous format `host:pid` (Linux), of a PID reused by another process (container restart: same hostname, PIDs start over), an expired lease
  * or an unreadable content is taken over; so is our own owner.
  * shortcut: the takeover (rm then create) is not atomic, two starts racing on a stale lock can both win; ReadWriteOncePod is the other guard.
  */
@@ -66,7 +66,10 @@ async function isHeld(
 	}
 	if (match[1] === hostname()) {
 		const pid = Number(match[2]);
-		return start === "" ? isAlive(pid) : (await startTime(pid)) === match[3];
+		// a lock without start time (previous format) proves nothing on Linux: its live PID may be reused
+		return start === ""
+			? isAlive(pid)
+			: match[3] !== undefined && (await startTime(pid)) === match[3];
 	}
 	return Date.now() - (await stat(path)).mtimeMs < LOCK_LEASE_MS;
 }
