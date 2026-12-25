@@ -19,6 +19,9 @@ RESTORE_TIMESTAMP="${RESTORE_TIMESTAMP:-latest}"
 DRY_RUN=false
 COMPONENTS="mysql,checkpoints,risk"
 K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model-staging}"
+# Account every kubectl call acts as: an in-cluster restore pod writes Jobs, Pods and
+# CronJobs, which the admission policy only accepts from trading-model-deployer (ADR-0011).
+if [ -n "${K8S_AS:-}" ]; then kubectl() { command kubectl --as="$K8S_AS" "$@"; }; fi
 # Helper pod writing the risk and checkpoints volumes; default: resolve_helper_image (issue #323).
 RESTORE_HELPER_IMAGE="${RESTORE_HELPER_IMAGE:-}"
 RESTORE_FAILURES=0

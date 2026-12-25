@@ -1143,6 +1143,19 @@ verify_backup() {
 
 	$KN delete pod restore-runner backup-inspector --ignore-not-found
 	$KN apply -f "$ROOT/tests/k8s/restore-runner.yaml"
+	# restore-k8s.sh writes Jobs and Pods: only the deploy account may (admission policy), so it acts as it (K8S_AS).
+	$K apply -f - <<EOF
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: restore-runner-as-deployer}
+rules: [{apiGroups: [""], resources: [users], verbs: [impersonate], resourceNames: [trading-model-deployer]}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: restore-runner-as-deployer}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: restore-runner-as-deployer}
+subjects: [{kind: ServiceAccount, name: restore-runner, namespace: $NS}]
+EOF
 	$KN wait --for=condition=ready pod/restore-runner pod/backup-inspector --timeout=120s
 	# Paths stay inside `sh -c` strings: Git Bash (local runs on Windows)
 	# rewrites bare /paths arguments into Windows paths.
@@ -1254,7 +1267,7 @@ verify_backup() {
 	done
 
 	# An instant the archives do not reach yet: refused before touching data.
-	local refused restore="BACKUP_DIR=/restore BACKUP_AGE_IDENTITY=/tmp/identity K8S_NAMESPACE=$NS bash /scripts/restore-k8s.sh"
+	local refused restore="BACKUP_DIR=/restore BACKUP_AGE_IDENTITY=/tmp/identity K8S_NAMESPACE=$NS K8S_AS=trading-model-deployer bash /scripts/restore-k8s.sh"
 	if refused="$(with_identity "$restore --dry-run --components mysql --until $(date -u +%Y-%m-%dT%H:%M:%SZ) 2>&1")"; then
 		log "restore-k8s.sh --until accepted an instant after the last archive: $refused"
 		return 1
