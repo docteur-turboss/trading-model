@@ -49,7 +49,7 @@ Service images have no `curl`. Port 3000 only accepts mTLS clients: for its rout
 SVID_GET='const f=require("fs"),d="/var/run/secrets/spiffe.io/",[u,m,h,b]=process.argv.slice(1);const q=require("https").request(u,{method:m||"GET",headers:JSON.parse(h||"{}"),cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),ca:f.readFileSync(d+"ca.crt"),servername:u.includes("//localhost")?process.env.SERVICE_NAME:void 0},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1});q.on("error",e=>{console.error(e.message);process.exit(1)});q.end(b)'
 
 # Prometheus instant query (runbooks call it with the PromQL as argument)
-PROMQ() { kubectl -n "$NS" exec prometheus-monitoring-0 -c prometheus -- wget -qO- "http://localhost:9090/api/v1/query?query=$1"; }
+PROMQ() { kubectl -n "$NS" exec prometheus-server-0 -c prometheus-prometheus -- wget -qO- "http://localhost:9090/api/v1/query?query=$1"; }
 
 # Health, Kubernetes (<service> and <route> from the table; statefulset/<service> for trader-trainer and risk-execution)
 kubectl exec -n "$NS" deployment/<service> -c <service> -- \
@@ -70,7 +70,7 @@ curl -sf http://localhost:8449/ping   # Kubernetes (port-forward) or Compose (ho
 | Grafana      | `svc/grafana 3000:3000` then http://localhost:3000        | http://localhost:3001 (`GRAFANA_PORT`)       |
 | Jaeger       | `svc/jaeger 16686:16686` then http://localhost:16686      | http://localhost:16686 (`JAEGER_PORT`)       |
 | Prometheus   | `svc/prometheus 9090:9090` then http://localhost:9090     | http://localhost:9090 (`PROMETHEUS_PORT`)    |
-| Alertmanager | `svc/monitoring-alertmanager 9093:9093` then http://localhost:9093   | http://localhost:9093 (`ALERTMANAGER_PORT`)  |
+| Alertmanager | `svc/alertmanager 9093:9093` then http://localhost:9093   | http://localhost:9093 (`ALERTMANAGER_PORT`)  |
 
 ### Silence an alert (maintenance)
 
@@ -78,7 +78,7 @@ Silence in Alertmanager only, with `amtool` inside its pod or container.
 
 ```bash
 # Kubernetes
-AM="kubectl exec -n "$NS" statefulset/alertmanager-monitoring -c alertmanager --"
+AM="kubectl exec -n "$NS" statefulset/alertmanager -c alertmanager --"
 # Docker Compose
 AM="docker exec trading-alertmanager"
 
@@ -87,7 +87,7 @@ $AM amtool silence query --alertmanager.url=http://localhost:9093            # l
 $AM amtool silence expire <silence-id> --alertmanager.url=http://localhost:9093  # lift early
 ```
 
-Without `amtool`: `kubectl port-forward -n "$NS" svc/monitoring-alertmanager 9093:9093`
+Without `amtool`: `kubectl port-forward -n "$NS" svc/alertmanager 9093:9093`
 then `POST http://localhost:9093/api/v2/silences` (or the UI).
 
 Never silence `Watchdog`: the dead man's switch would read it as "alerting is down".

@@ -15,7 +15,7 @@ NS=trading-model-staging
 
 | What | Where |
 | --- | --- |
-| Rules | `deploy/k8s/infra/config/alerting.yml`, mounted by compose and the source of the K8s PrometheusRule `trading-model` |
+| Rules | `deploy/k8s/infra/config/alerting.yml`, mounted by compose and the source of the K8s ConfigMap `prometheus-rules` |
 | Routing | `deploy/k8s/infra/config/alertmanager.yml`, mounted by compose and the source of the K8s Secret `alertmanager-config` |
 | Credentials, K8s | Secret `alertmanager-credentials` (keys `SLACK_WEBHOOK_URL`, `PUSHOVER_USER_KEY`, `PUSHOVER_TOKEN`, `DEADMAN_URL`), written by `deploy.yml` from the GitHub environment secrets `ALERTMANAGER_SLACK_WEBHOOK_URL`, `ALERTMANAGER_PUSHOVER_USER_KEY`, `ALERTMANAGER_PUSHOVER_TOKEN`, `ALERTMANAGER_DEADMAN_URL` |
 | Credentials, compose | one file per key in `ALERTMANAGER_CREDENTIALS_DIR` (default `observability/alertmanager-credentials/`, git-ignored) |
@@ -73,5 +73,5 @@ Compose runs the same datasources as K8s, each one fed:
 
 Prometheus runs without `--web.enable-lifecycle` (issue #850): `POST /-/reload` and `/-/quit` answer 403/404 for any network client.
 
-- K8s: the Prometheus Operator reloads Prometheus and Alertmanager through their config-reloader sidecar once the applied PrometheusRule or Secret changes.
+- K8s: `release.sh render` puts a checksum of the rules and config on the Prometheus and Alertmanager pods: a change rolls them (no reloader sidecar, issue #850).
 - Compose: `docker kill --signal=HUP trading-prometheus` after editing `deploy/k8s/infra/config/alerting.yml` or `observability/prometheus.yml`.

@@ -49,5 +49,5 @@ and a `ca.crt` of the new CA:
 
 ```bash
 kubectl rollout restart deployment -n "$NS"
-kubectl rollout restart statefulset prometheus-monitoring trader-trainer risk-execution -n "$NS"
+kubectl rollout restart statefulset prometheus-server trader-trainer risk-execution -n "$NS"   # Prometheus holds an SVID too
 ```

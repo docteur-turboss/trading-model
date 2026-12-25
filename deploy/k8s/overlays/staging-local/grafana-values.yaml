@@ -1,0 +1,7 @@
+# grafana chart values of staging-local (deploy/k8s/infra/grafana-values.yaml first).
+# A laptop disk shared with other Docker stacks: Grafana's schema migrations outlast
+# the default probes, which then restart it for ever. Startup budget 30 min.
+startupProbe:
+  httpGet: {path: /api/health, port: 3000}
+  periodSeconds: 10
+  failureThreshold: 180

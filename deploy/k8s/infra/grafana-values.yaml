@@ -1,0 +1,52 @@
+# Values of the grafana chart, rendered by `release.sh render` (release `monitoring`), then
+# deploy/k8s/overlays/<env>/grafana-values.yaml.
+fullnameOverride: grafana
+serviceMonitor: {enabled: false}
+rbac: {create: false}
+serviceAccount: {automountServiceAccountToken: false}
+automountServiceAccountToken: false
+podLabels: {app.kubernetes.io/component: grafana}
+image:
+  registry: docker.io
+  repository: grafana/grafana
+  tag: 13.4.0
+  sha: 0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+service: {port: 3000}
+# Datasources and dashboards: ConfigMaps of release.sh render from the files compose mounts.
+sidecar:
+  datasources: {enabled: false}
+  dashboards: {enabled: false}
+extraConfigmapMounts:
+  - {name: datasources, configMap: grafana-datasources, mountPath: /etc/grafana/provisioning/datasources, readOnly: true}
+  - {name: dashboard-provider, configMap: grafana-dashboards, mountPath: /etc/grafana/provisioning/dashboards, readOnly: true}
+  - {name: dashboards, configMap: grafana-dashboards, mountPath: /etc/grafana/dashboards, readOnly: true}
+persistence: {enabled: true, size: 10Gi}
+initChownData: {enabled: false}
+deploymentStrategy: {type: Recreate}
+testFramework: {enabled: false}
+env: {GF_SECURITY_ADMIN_USER: admin}
+admin:
+  existingSecret: trading-model-secrets
+  passwordKey: GRAFANA_PASSWORD
+# Per-person access (ADR-0063): no anonymous access, no local sign-up, Viewer by default.
+# OIDC is on only when the optional Secret key GRAFANA_OIDC_ENABLED is "true"; the same key
+# hides the password form, and GRAFANA_BASIC_AUTH_ENABLED=false closes admin:password on the API.
+grafana.ini:
+  auth.anonymous: {enabled: false}
+  users: {allow_sign_up: false, auto_assign_org_role: Viewer}
+  auth.generic_oauth: {name: OIDC, scopes: openid email profile, use_pkce: true, allow_sign_up: true}
+  log: {filters: "context:info"}
+envValueFrom:
+  GF_AUTH_GENERIC_OAUTH_ENABLED: {secretKeyRef: {name: trading-model-secrets, key: GRAFANA_OIDC_ENABLED, optional: true}}
+  GF_AUTH_DISABLE_LOGIN_FORM: {secretKeyRef: {name: trading-model-secrets, key: GRAFANA_OIDC_ENABLED, optional: true}}
+  GF_AUTH_BASIC_ENABLED: {secretKeyRef: {name: trading-model-secrets, key: GRAFANA_BASIC_AUTH_ENABLED, optional: true}}
+  GF_AUTH_GENERIC_OAUTH_CLIENT_ID: {secretKeyRef: {name: trading-model-secrets, key: GRAFANA_OIDC_CLIENT_ID, optional: true}}
+  GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: {secretKeyRef: {name: trading-model-secrets, key: GRAFANA_OIDC_CLIENT_SECRET, optional: true}}
+  GF_AUTH_GENERIC_OAUTH_AUTH_URL: {secretKeyRef: {name: trading-model-secrets, key: GRAFANA_OIDC_AUTH_URL, optional: true}}
+  GF_AUTH_GENERIC_OAUTH_TOKEN_URL: {secretKeyRef: {name: trading-model-secrets, key: GRAFANA_OIDC_TOKEN_URL, optional: true}}
+  GF_AUTH_GENERIC_OAUTH_API_URL: {secretKeyRef: {name: trading-model-secrets, key: GRAFANA_OIDC_API_URL, optional: true}}
+  GF_AUTH_GENERIC_OAUTH_ALLOWED_DOMAINS: {secretKeyRef: {name: trading-model-secrets, key: GRAFANA_OIDC_ALLOWED_DOMAINS, optional: true}}
+  GF_SERVER_ROOT_URL: {secretKeyRef: {name: trading-model-secrets, key: GRAFANA_ROOT_URL, optional: true}}
+resources:
+  requests: {cpu: 100m, memory: 256Mi}
+  limits: {cpu: 500m, memory: 1Gi}
