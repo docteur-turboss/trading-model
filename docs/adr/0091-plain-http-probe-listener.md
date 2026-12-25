@@ -13,7 +13,7 @@ A kubelet probe presents no SVID, so probes ran `node` through `exec`: about 59 
 
 Option 1 of issue #2712, chosen by the owner on 2026-11-26:
 
-- `createServiceServer` (`@trading-model/http`) also starts a plain-HTTP listener on port 3001 (`HEALTH_PORT`) whose app (`createHealthApp`) mounts only `GET /ping` and `GET /health/ready`. Both return a status and per-check `ok`/`error`, no business data. Every other path answers 404.
+- `createServiceServer` (`@trading-model/runtime-http`) also starts a plain-HTTP listener on port 3001 (`HEALTH_PORT`) whose app (`createHealthApp`) mounts only `GET /ping` and `GET /health/ready`. Both return a status and per-check `ok`/`error`, no business data. Every other path answers 404.
 - The liveness, readiness and startup probes of the services in the Helm chart (`deploy/helm/trading-model`) are `httpGet` on 3001. No process starts per probe.
 - No NetworkPolicy opens 3001: the namespace default-deny keeps pods out, the kubelet probes from the node. An ingress rule must keep listing its ports.
 - Port 3000 is unchanged: TLSv1.3, client certificate required at the handshake.
