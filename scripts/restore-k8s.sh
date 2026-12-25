@@ -22,6 +22,23 @@ K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model-staging}"
 # Account every kubectl call acts as: an in-cluster restore pod writes Jobs, Pods and
 # CronJobs, which the admission policy only accepts from trading-model-deployer (ADR-0011).
 if [ -n "${K8S_AS:-}" ]; then kubectl() { command kubectl --as="$K8S_AS" "$@"; }; fi
+# In a pod without kubeconfig, --as makes kubectl drop the in-cluster config (client-go
+# DeferredLoadingClientConfig: an overridden config is no longer "default") and call
+# localhost:8080; an explicit kubeconfig of the pod's own ServiceAccount keeps the API server.
+SA_DIR=/var/run/secrets/kubernetes.io/serviceaccount
+if [ -n "${K8S_AS:-}" ] && [ -z "${KUBECONFIG:-}" ] && [ -n "${KUBERNETES_SERVICE_HOST:-}" ] && [ -r "$SA_DIR/token" ]; then
+  KUBECONFIG="$(mktemp)"
+  export KUBECONFIG
+  # shortcut: IPv4 service host only (no [] for IPv6), enough for kind and staging-local.
+  cat >"$KUBECONFIG" <<EOF
+apiVersion: v1
+kind: Config
+clusters: [{name: in-cluster, cluster: {server: "https://${KUBERNETES_SERVICE_HOST}:${KUBERNETES_SERVICE_PORT:-443}", certificate-authority: ${SA_DIR}/ca.crt}}]
+users: [{name: service-account, user: {tokenFile: ${SA_DIR}/token}}]
+contexts: [{name: in-cluster, context: {cluster: in-cluster, user: service-account}}]
+current-context: in-cluster
+EOF
+fi
 # Helper pod writing the risk and checkpoints volumes; default: resolve_helper_image (issue #323).
 RESTORE_HELPER_IMAGE="${RESTORE_HELPER_IMAGE:-}"
 RESTORE_FAILURES=0
