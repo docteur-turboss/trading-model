@@ -4,12 +4,7 @@ import {
 	hasEnoughTrainingData,
 } from "./market-data/window-splitter";
 import { DAILY_MAX_DATA_AGE_MS } from "./market-data-types";
-
-interface WindowingSettings {
-	validationSplit: number;
-	walkForwardFolds: number;
-	testSplit: number;
-}
+import type { WindowingSettings } from "./training-settings";
 
 /** Contiguous candle count and whether it covers every training window. */
 export function assessTrainingData(

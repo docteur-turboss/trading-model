@@ -43,7 +43,7 @@ import type {
 	TrainingResult,
 	TrainingSuccess,
 } from "../domain/training-types";
-import { ModelArtifactService } from "./model-artifact-service";
+import { type LastModel, ModelArtifactService } from "./model-artifact-service";
 import { SectorHierarchy } from "./sector-hierarchy";
 import type { TrainingRunner, TrainingSessionResult } from "./training-session";
 
@@ -72,10 +72,7 @@ export class Trainer {
 		TrainingSnapshot
 	>();
 	/** Normalization of the newest stored model of each symbol: drift baseline. */
-	private readonly _lastModels = new Map<
-		TradingSymbol,
-		{ createdAt: number; normalization: Record<string, unknown> }
-	>();
+	private readonly _lastModels = new Map<TradingSymbol, LastModel>();
 	/** Stored models whose publication failed or is unknown (rehydrated): retried every cycle (issue #1739). */
 	private readonly _unpublished = new Map<
 		TradingSymbol,

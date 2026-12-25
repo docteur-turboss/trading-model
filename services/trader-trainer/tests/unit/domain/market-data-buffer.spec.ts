@@ -4,7 +4,6 @@ import {
 	TradingSymbol,
 	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
-import { EvictionPolicy } from "../../../src/domain/eviction-policy";
 import { MarketDataBuffer } from "../../../src/domain/market-data-buffer";
 import {
 	feedCandles,
@@ -106,7 +105,6 @@ describe("MarketDataBuffer", () => {
 		it("should not evict a symbol within the LRU memory budget", () => {
 			const lru = new MarketDataBuffer({
 				maxMemoryBytes: 1049,
-				evictionPolicy: EvictionPolicy.Lru,
 			});
 			add(lru, at(1, 50000));
 			add(lru, at(1, 3000), ETH);
@@ -117,7 +115,6 @@ describe("MarketDataBuffer", () => {
 		it("should evict symbols under memory pressure until at least one remains", () => {
 			const lru = new MarketDataBuffer({
 				maxMemoryBytes: 10,
-				evictionPolicy: EvictionPolicy.Lru,
 			});
 			feedCandles(lru, "BTCUSDT", 3);
 			feedCandles(lru, "ETHUSDT", 3);

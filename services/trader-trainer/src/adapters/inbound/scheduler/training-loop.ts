@@ -21,6 +21,7 @@ import {
 	isDataFresh,
 	isTrainedOnNewestBar,
 } from "../../../domain/training-eligibility";
+import type { WindowingSettings } from "../../../domain/training-settings";
 import type { TrainingResult } from "../../../domain/training-types";
 
 /** Delay before a cycle that could not read the stored candles runs again (the scraper restarts with this pod). */
@@ -40,11 +41,7 @@ interface TrainingLoopDeps {
 	trainer: Trainer;
 	dataBuffer: MarketDataBuffer;
 	history: CandleHistoryPort;
-	windowing: {
-		validationSplit: number;
-		walkForwardFolds: number;
-		testSplit: number;
-	};
+	windowing: WindowingSettings;
 	/** Symbol to asset: only these symbols have their signal window read. */
 	signals?: {
 		history: SignalHistoryPort;
