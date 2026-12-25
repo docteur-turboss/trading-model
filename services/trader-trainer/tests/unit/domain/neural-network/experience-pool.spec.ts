@@ -1,8 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import {
-	type Experience,
-	ExperienceKind,
-} from "@trading-model/model-runtime/neural-network/type";
+import type { Experience } from "@trading-model/model-runtime/neural-network/type";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import {
 	createExperiencePool,
@@ -12,9 +9,7 @@ import {
 
 function makeExperience(value: number): Experience {
 	return {
-		kind: ExperienceKind.QLearning,
 		input: new Float32Array([value]),
-		output: new Float32Array([value]),
 		reward: value,
 		nextState: new Float32Array([value]),
 		done: false,
