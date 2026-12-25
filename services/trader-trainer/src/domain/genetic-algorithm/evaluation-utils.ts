@@ -65,8 +65,7 @@ export function computeAllResults(ctx: ComputeAllResultsContext): {
 		? FAILED_FITNESS
 		: computeAdjustedFitness(
 				computeFitness(currentGenome.gaControl.fitnessType, ctx),
-				complexity,
-				0.15
+				complexity
 			);
 
 	const scores = new EpisodeScores(ctx.episodePnl);

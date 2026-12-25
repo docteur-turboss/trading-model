@@ -7,13 +7,8 @@ import {
 } from "./market-data/window-splitter";
 import type { MarketDataBuffer } from "./market-data-buffer";
 import type { TradingSymbol } from "./market-data-types";
+import type { WindowingSettings } from "./training-settings";
 import type { TrainingFailure } from "./training-types";
-
-interface WindowingSettings {
-	validationSplit: number;
-	walkForwardFolds: number;
-	testSplit: number;
-}
 
 export function validateTrainingPrerequisites(
 	dataBuffer: MarketDataBuffer,
