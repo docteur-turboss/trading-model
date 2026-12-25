@@ -4,6 +4,7 @@ import {
 	open,
 	readdir,
 	readFile,
+	readlink,
 	rename,
 	rm,
 	stat,
@@ -18,15 +19,17 @@ const LOCK_REFRESH_MS = 10_000;
 const LOCK_LEASE_MS = 30_000;
 
 /**
- * Takes the exclusive writer lock of the state directory: `.lock` (O_EXCL) holds `host:pid`, and its mtime is refreshed as a lease.
- * Throws while another owner holds it: same host, a live other PID; another host (pod), a lease younger than 30 s.
- * A lock of a dead process, an expired lease or an unreadable content is taken over; so is our own `host:pid` (container restart).
+ * Takes the exclusive writer lock of the state directory: `.lock` (O_EXCL) holds `host:pid:pidns` (PID namespace inode, empty off Linux), and its mtime is refreshed as a lease.
+ * Throws while another owner holds it: same host and PID namespace, a live other PID; another host (pod), a lease younger than 30 s.
+ * A lock of a dead process, an expired lease or an unreadable content is taken over; so is a lock of this host from another PID namespace
+ * (previous container of the same pod or compose container: a restart keeps the hostname but not the PIDs) and our own owner.
  * shortcut: the takeover (rm then create) is not atomic, two starts racing on a stale lock can both win; ReadWriteOncePod is the other guard.
  */
 export async function acquireStateLock(dir: string): Promise<void> {
 	await mkdir(dir, { recursive: true });
 	const path = join(dir, ".lock");
-	const owner = `${hostname()}:${process.pid}`;
+	const ns = await pidNamespace();
+	const owner = `${hostname()}:${process.pid}:${ns}`;
 	for (let attempt = 0; ; attempt++) {
 		try {
 			await writeFile(path, owner, { flag: "wx" });
@@ -42,7 +45,7 @@ export async function acquireStateLock(dir: string): Promise<void> {
 			}
 		}
 		const held = await readFile(path, "utf8");
-		if (await isHeld(path, held, owner)) {
+		if (await isHeld(path, held, owner, ns)) {
 			throw new Error(`state directory ${dir} is locked by ${held}`);
 		}
 		await rm(path, { force: true });
@@ -52,19 +55,31 @@ export async function acquireStateLock(dir: string): Promise<void> {
 async function isHeld(
 	path: string,
 	held: string,
-	owner: string
+	owner: string,
+	ns: string
 ): Promise<boolean> {
 	if (held === owner) {
 		return false;
 	}
-	const match = /^(.+):([1-9]\d*)$/.exec(held);
+	const match = /^([^:]+):([1-9]\d*)(?::(\d*))?$/.exec(held);
 	if (!match) {
 		return false;
 	}
 	if (match[1] === hostname()) {
-		return isAlive(Number(match[2]));
+		return (match[3] ?? "") === ns && isAlive(Number(match[2]));
 	}
 	return Date.now() - (await stat(path)).mtimeMs < LOCK_LEASE_MS;
+}
+
+async function pidNamespace(): Promise<string> {
+	try {
+		return /\d+/.exec(await readlink("/proc/self/ns/pid"))?.[0] ?? "";
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+			return "";
+		}
+		throw error;
+	}
 }
 
 function isAlive(pid: number): boolean {

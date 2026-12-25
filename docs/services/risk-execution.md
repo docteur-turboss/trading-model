@@ -21,7 +21,7 @@ Bus events: `risk.order.transitioned`, `risk.kill-switch.engaged`, `risk.kill-sw
 
 ## State
 
-Durable files in `RISK_STATE_DIR` (`/data/risk-execution`): `state.json` (kill switch, orders) and `paper-ledger.json`. Compose volume `risk-execution-data`; ReadWriteOncePod PVC in K8s. A `.lock` file (`host:pid`, mtime refreshed every 10 s as a 30 s lease) refuses a second live process, also from another pod; a lock of a dead process, an expired lease or an unreadable content is taken over. An unreadable state engages the global kill switch. A state write not done after `submitTimeoutMs` (5 s) makes `status` report `ready: false`: no more writes or orders until that write settles.
+Durable files in `RISK_STATE_DIR` (`/data/risk-execution`): `state.json` (kill switch, orders) and `paper-ledger.json`. Compose volume `risk-execution-data`; ReadWriteOncePod PVC in K8s. A `.lock` file (`host:pid:pidns`, mtime refreshed every 10 s as a 30 s lease) refuses a second live process, also from another pod; a lock of a dead process, of this host from another PID namespace (container restart), an expired lease or an unreadable content is taken over. An unreadable state engages the global kill switch. A state write not done after `submitTimeoutMs` (5 s) makes `status` report `ready: false`: no more writes or orders until that write settles.
 
 ## Configuration
 
