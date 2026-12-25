@@ -16,7 +16,6 @@ import {
 import type { z } from "zod";
 import {
 	type MarketRecords,
-	type RecordSummary,
 	summarizeBook,
 	summarizeTradeBar,
 } from "../features/market-groups";
@@ -33,9 +32,6 @@ const BookPage = windowPage(
 	OrderBook.pick({ bids: true, asks: true }).extend({ timestamp: ms })
 );
 const TradeBarPage = windowPage(TradeBarRow.extend({ timestamp: ms }));
-
-/** Trades of one closed minute: `timestamp` its open time in ms, base asset quantities, `buyVolume` the taker buys. */
-export type TradeBar = z.infer<typeof TradeBarPage>["rows"][number];
 
 /**
  * Reads one-minute candles through financial-scraper's keyset-paged route
@@ -55,54 +51,34 @@ export class ScraperClient {
 		);
 	}
 
-	/** Stored order books taken in [from, to), oldest first, each summarised as its page is read (ADR-0099). */
-	orderBooks(
-		symbol: string,
-		from: number,
-		to: number,
-		signal?: AbortSignal
-	): Promise<RecordSummary[]> {
-		return this._window(
-			`/v2/order-books/symbols/${symbol}`,
-			BOOK_PAGE_LIMIT,
-			BookPage,
-			summarizeBook,
-			from,
-			to,
-			signal
-		);
-	}
-
-	/** What the `order-book` and `trades` groups read in [from, to) (ADR-0099). */
+	/** What the `order-book` and `trades` groups read in [from, to), each summarised as its page is read (ADR-0099). */
 	async marketRecords(
 		symbol: string,
 		from: number,
 		to: number,
 		signal?: AbortSignal
 	): Promise<MarketRecords> {
-		const [books, bars] = await Promise.all([
-			this.orderBooks(symbol, from, to, signal),
-			this.tradeBars(symbol, from, to, signal),
+		const [books, trades] = await Promise.all([
+			this._window(
+				`/v2/order-books/symbols/${symbol}`,
+				BOOK_PAGE_LIMIT,
+				BookPage,
+				summarizeBook,
+				from,
+				to,
+				signal
+			),
+			this._window(
+				`/v2/trade-bars/symbols/${symbol}`,
+				PAGE_LIMIT,
+				TradeBarPage,
+				summarizeTradeBar,
+				from,
+				to,
+				signal
+			),
 		]);
-		return { books, trades: bars.map(summarizeTradeBar) };
-	}
-
-	/** Per-minute trade aggregates opened in [from, to), oldest first; a minute without trade has no row (ADR-0099). */
-	tradeBars(
-		symbol: string,
-		from: number,
-		to: number,
-		signal?: AbortSignal
-	): Promise<TradeBar[]> {
-		return this._window(
-			`/v2/trade-bars/symbols/${symbol}`,
-			PAGE_LIMIT,
-			TradeBarPage,
-			(row) => row,
-			from,
-			to,
-			signal
-		);
+		return { books, trades };
 	}
 
 	/** Every row of a `[from, to)` route, page after page while `truncated`, mapped as its page is read. */

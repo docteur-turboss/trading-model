@@ -83,12 +83,17 @@ describe("ScraperClient", () => {
 		const book = (timestamp: number) => ({ timestamp, bids: [], asks: [] });
 		manifestGet
 			.mockResolvedValueOnce({ rows: [book(5)], truncated: true })
+			.mockResolvedValueOnce({ rows: [], truncated: false })
 			.mockResolvedValueOnce({ rows: [book(9)], truncated: false });
 
-		const books = await new ScraperClient(TLS).orderBooks("BTCUSDT", 0, 10);
+		const { books } = await new ScraperClient(TLS).marketRecords(
+			"BTCUSDT",
+			0,
+			10
+		);
 
 		expect(books.map((b) => b.timestamp)).toEqual([5, 9]);
-		expect(String(manifestGet.mock.calls[1][0])).toContain(
+		expect(String(manifestGet.mock.calls[2][0])).toContain(
 			"from=1970-01-01T00:00:00.006Z"
 		);
 	});
@@ -100,23 +105,27 @@ describe("ScraperClient", () => {
 			buyVolume: 1,
 			maxTradeQuantity: 2,
 		});
-		manifestGet
-			.mockResolvedValueOnce({ rows: [bar(0)], truncated: true })
-			.mockResolvedValueOnce({ rows: [bar(60_000)], truncated: false })
-			.mockResolvedValueOnce(null);
 		const client = new ScraperClient(TLS);
+		manifestGet.mockImplementation(async (url) =>
+			String(url).includes("order-books")
+				? { rows: [], truncated: false }
+				: String(url).includes("from=1970-01-01T00:00:00.000Z")
+					? { rows: [bar(0)], truncated: true }
+					: { rows: [bar(60_000)], truncated: false }
+		);
 
-		const bars = await client.tradeBars("BTCUSDT", 0, 120_000);
+		const { trades } = await client.marketRecords("BTCUSDT", 0, 120_000);
 
-		expect(bars.map((b) => b.timestamp)).toEqual([0, 60_000]);
-		expect(String(manifestGet.mock.calls[0][0])).toBe(
+		expect(trades.map((b) => b.timestamp)).toEqual([0, 60_000]);
+		expect(String(manifestGet.mock.calls[1][0])).toBe(
 			"https://financial-scraper:3000/v2/trade-bars/symbols/BTCUSDT?from=1970-01-01T00:00:00.000Z&to=1970-01-01T00:02:00.000Z&limit=5000"
 		);
-		expect(String(manifestGet.mock.calls[1][0])).toContain(
+		expect(String(manifestGet.mock.calls[2][0])).toContain(
 			"from=1970-01-01T00:00:00.001Z"
 		);
-		await expect(client.tradeBars("BTCUSDT", 0, 1)).rejects.toThrow(
-			"Empty page of /v2/trade-bars/symbols/BTCUSDT"
+		manifestGet.mockResolvedValue(null);
+		await expect(client.marketRecords("BTCUSDT", 0, 1)).rejects.toThrow(
+			"Empty page of /v2/"
 		);
 	});
 	it("throws on an empty page", async () => {
