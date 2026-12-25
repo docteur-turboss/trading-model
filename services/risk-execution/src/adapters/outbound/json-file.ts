@@ -4,7 +4,6 @@ import {
 	open,
 	readdir,
 	readFile,
-	readlink,
 	rename,
 	rm,
 	stat,
@@ -19,17 +18,17 @@ const LOCK_REFRESH_MS = 10_000;
 const LOCK_LEASE_MS = 30_000;
 
 /**
- * Takes the exclusive writer lock of the state directory: `.lock` (O_EXCL) holds `host:pid:pidns` (PID namespace inode, empty off Linux), and its mtime is refreshed as a lease.
- * Throws while another owner holds it: same host and PID namespace, a live other PID; another host (pod), a lease younger than 30 s.
- * A lock of a dead process, an expired lease or an unreadable content is taken over; so is a lock of this host from another PID namespace
- * (previous container of the same pod or compose container: a restart keeps the hostname but not the PIDs) and our own owner.
+ * Takes the exclusive writer lock of the state directory: `.lock` (O_EXCL) holds `host:pid:starttime` (field 22 of `/proc/self/stat`, empty off Linux), and its mtime is refreshed as a lease.
+ * Throws while another owner holds it: same host, a live PID with the same start time (off Linux: a live other PID); another host (pod), a lease younger than 30 s.
+ * A lock of a dead process, of a PID reused by another process (container restart: same hostname, PIDs start over), an expired lease
+ * or an unreadable content is taken over; so is our own owner.
  * shortcut: the takeover (rm then create) is not atomic, two starts racing on a stale lock can both win; ReadWriteOncePod is the other guard.
  */
 export async function acquireStateLock(dir: string): Promise<void> {
 	await mkdir(dir, { recursive: true });
 	const path = join(dir, ".lock");
-	const ns = await pidNamespace();
-	const owner = `${hostname()}:${process.pid}:${ns}`;
+	const start = (await startTime("self")) ?? "";
+	const owner = `${hostname()}:${process.pid}:${start}`;
 	for (let attempt = 0; ; attempt++) {
 		try {
 			await writeFile(path, owner, { flag: "wx" });
@@ -45,7 +44,7 @@ export async function acquireStateLock(dir: string): Promise<void> {
 			}
 		}
 		const held = await readFile(path, "utf8");
-		if (await isHeld(path, held, owner, ns)) {
+		if (await isHeld(path, held, owner, start)) {
 			throw new Error(`state directory ${dir} is locked by ${held}`);
 		}
 		await rm(path, { force: true });
@@ -56,7 +55,7 @@ async function isHeld(
 	path: string,
 	held: string,
 	owner: string,
-	ns: string
+	start: string
 ): Promise<boolean> {
 	if (held === owner) {
 		return false;
@@ -66,17 +65,21 @@ async function isHeld(
 		return false;
 	}
 	if (match[1] === hostname()) {
-		return (match[3] ?? "") === ns && isAlive(Number(match[2]));
+		const pid = Number(match[2]);
+		return start === "" ? isAlive(pid) : (await startTime(pid)) === match[3];
 	}
 	return Date.now() - (await stat(path)).mtimeMs < LOCK_LEASE_MS;
 }
 
-async function pidNamespace(): Promise<string> {
+/** Start time of a process in clock ticks since boot (field 22 of `/proc/<pid>/stat`); undefined when it does not exist or off Linux. */
+async function startTime(pid: number | "self"): Promise<string | undefined> {
 	try {
-		return /\d+/.exec(await readlink("/proc/self/ns/pid"))?.[0] ?? "";
+		const text = await readFile(`/proc/${pid}/stat`, "utf8");
+		// the command name (field 2) may hold spaces: count fields after its closing parenthesis
+		return text.slice(text.lastIndexOf(")") + 2).split(" ")[19];
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-			return "";
+			return undefined;
 		}
 		throw error;
 	}
