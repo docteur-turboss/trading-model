@@ -88,8 +88,15 @@ kubeconfig() {
 	command -v gh >/dev/null || { echo "gh CLI required" >&2; exit 1; }
 	# Into a variable first: a failed kind call must not store an empty secret.
 	# --internal: the API server address inside the `kind` Docker network (runner container).
-	local config
-	config="$(kind get kubeconfig --internal --name "${CONTEXT#kind-}")"
+	# The deploy acts as `trading-model-deployer` (impersonated by the admin certificate), the only
+	# account the admission policy lets write workloads (ADR-0011): policy and binding first.
+	local config file
+	kubectl --context "$CONTEXT" apply -f "$ROOT/deploy/k8s/admission/policy.yaml" >&2
+	file="$(mktemp)"
+	kind get kubeconfig --internal --name "${CONTEXT#kind-}" >"$file"
+	kubectl --kubeconfig "$file" config set "users.${CONTEXT}.as" trading-model-deployer >/dev/null
+	config="$(cat "$file")"
+	rm -f "$file"
 	base64 -w0 <<<"$config" | gh secret set KUBECONFIG_STAGING --env staging
 	echo "KUBECONFIG_STAGING stored"
 }

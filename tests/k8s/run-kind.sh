@@ -238,6 +238,9 @@ cluster() {
 	kubectl config use-context "kind-${CLUSTER}" >/dev/null
 	retry 3 kubectl apply -f "https://github.com/cert-manager/cert-manager/releases/download/${CERT_MANAGER}/cert-manager.yaml"
 	kubectl -n cert-manager rollout status deployment/cert-manager-webhook --timeout=300s
+	# The deploy acts as the account the admission policy trusts, as KUBECONFIG_STAGING (bootstrap.sh kubeconfig).
+	kubectl apply -f "$ROOT/deploy/k8s/admission/policy.yaml"
+	kubectl config set "users.kind-${CLUSTER}.as" trading-model-deployer >/dev/null
 }
 
 # release.sh (the release steps of deploy.yml) of checkout RELEASE_DIR (default this one) against the kind cluster.
@@ -714,7 +717,28 @@ verify() {
 	log "OK: the staging overlay works on Kubernetes"
 }
 
+# The admission policy (ADR-0011) refuses each case although RBAC allows it: an account with the
+# `admin` role of the namespace, and the deploy account for the pods that name another identity.
+verify_admission() {
+	local pod out
+	$KN create rolebinding attacker --clusterrole=admin --user=attacker --dry-run=client -o yaml | $K apply -f - >/dev/null
+	pod='{"apiVersion":"v1","kind":"Pod","metadata":{"name":"admission-test"},"spec":{"serviceAccountName":"default","securityContext":{"runAsNonRoot":true,"runAsUser":10001,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"c","image":"busybox","securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]%s}}'
+	local csi='"volumes":[{"name":"v","csi":{"driver":"csi.cert-manager.io","volumeAttributes":{"csi.cert-manager.io/uri-sans":"spiffe://trading-model.local/ns/${POD_NAMESPACE}/sa/api-gateway","csi.cert-manager.io/dns-names":"api-gateway"}}}]'
+	local ca='"volumes":[{"name":"v","secret":{"secretName":"spiffe-ca"}}]'
+	local cert='{"apiVersion":"cert-manager.io/v1","kind":"Certificate","metadata":{"name":"admission-test"},"spec":{"secretName":"admission-test","dnsNames":["api-gateway"],"issuerRef":{"name":"spiffe-ca","kind":"Issuer"}}}'
+	local case user manifest
+	for case in "attacker|$(printf "$pod" '')" "deployer|$(printf "$pod" ",$csi")" "deployer|$(printf "$pod" ",$ca")" "deployer|$cert"; do
+		user="${case%%|*}"
+		manifest="${case#*|}"
+		[ "$user" = attacker ] || user=trading-model-deployer
+		out="$($KN --as="$user" create --dry-run=server -f - <<<"$manifest" 2>&1)" && { fail "admission policy let through: $manifest"; return 1; }
+		grep -q "ValidatingAdmissionPolicy 'trading-model-spiffe'" <<<"$out" || fail "refused by something else than the admission policy: $out" || return 1
+	done
+	log "admission policy: workload by another account, foreign SVID, spiffe-ca and its Certificate refused"
+}
+
 verify_network() {
+	verify_admission
 	log "market data reaches MySQL (stub → scraper → MySQL)"
 	wait_for 300 '[ "$(mysql_count market_candles)" -gt 0 ]'
 	log "  candles=$(mysql_count market_candles)"
