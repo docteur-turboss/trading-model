@@ -57,7 +57,7 @@ export class FeedForwardEngine {
 		const { fanIn, fanOut, weights, bias } = layer;
 		const zValues = reuse ?? new Float32Array(fanOut);
 		for (let j = 0; j < fanOut; j++) {
-			let sum = this._config.useBias ? bias[j] : 0;
+			let sum = bias[j];
 			const rowOffset = j * fanIn;
 			for (let idx = 0; idx < fanIn; idx++) {
 				sum += weights[rowOffset + idx] * input[idx];

@@ -6,7 +6,6 @@ import {
 } from "@trading-model/model-runtime/env/wallet-config";
 import type { FeatureVector } from "@trading-model/model-runtime/feature-vector";
 import { encoderLayout } from "@trading-model/model-runtime/neural-network/encoder-layout";
-import { ExperienceKind } from "@trading-model/model-runtime/neural-network/type";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import {
 	policyAgentConfig,
@@ -195,9 +194,7 @@ export function makeTradingAgentBackend(
 		},
 		remember: (transition) =>
 			agent.remember({
-				kind: ExperienceKind.QLearning,
 				input: transition.state,
-				output: new Float32Array(0),
 				reward: Reward.of(transition.reward),
 				nextState: transition.nextState,
 				done: transition.done,

@@ -1,13 +1,9 @@
-import { agentError } from "@trading-model/model-runtime/errors";
 import type {
 	Experience,
 	NeuralNetworkConfig,
 	QLearningExperience,
 } from "@trading-model/model-runtime/neural-network/type";
-import {
-	ExperienceKind,
-	mergeConfig,
-} from "@trading-model/model-runtime/neural-network/type";
+import { mergeConfig } from "@trading-model/model-runtime/neural-network/type";
 import {
 	createExperiencePool,
 	type ExperiencePoolPort,
@@ -23,9 +19,6 @@ function _trainReplayed(
 	weight: number,
 	wearHead?: (symbol: string) => void
 ): number {
-	if (exp.kind !== ExperienceKind.QLearning) {
-		throw agentError("Only Q-learning transitions can be replayed.");
-	}
 	if (exp.symbol !== undefined) {
 		wearHead?.(exp.symbol);
 	}
