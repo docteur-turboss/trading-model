@@ -27,7 +27,7 @@ kubectl exec -n "$NS" deployment/audit-logger -c audit-logger -- \
 
 # 2. Requests of the driver: Approved and Ready, or the reason they are not
 kubectl get certificaterequests -n "$NS" --sort-by=.metadata.creationTimestamp | tail
-kubectl get issuer spiffe-ca certificate spiffe-ca -n "$NS"   # CA Issuer and its CA READY
+kubectl get issuer,certificate spiffe-ca -n "$NS"   # CA Issuer and its CA READY
 
 # 3. Mount errors of a pod that does not start
 kubectl describe pod -n "$NS" <pod> | grep -A5 -i 'MountVolume'
@@ -44,10 +44,10 @@ issued again at mount.
 ## Lost or Replaced CA
 
 The SPIFFE CA is not backed up. If the Secret `spiffe-ca` is lost, cert-manager
-creates a new CA; restart every Deployment and the Prometheus StatefulSet so that each pod holds a certificate
+creates a new CA; restart every Deployment and the StatefulSets holding an SVID so that each pod holds a certificate
 and a `ca.crt` of the new CA:
 
 ```bash
 kubectl rollout restart deployment -n "$NS"
-kubectl rollout restart statefulset prometheus-server -n "$NS"   # Prometheus holds an SVID too
+kubectl rollout restart statefulset prometheus-server trader-trainer risk-execution -n "$NS"   # Prometheus holds an SVID too
 ```

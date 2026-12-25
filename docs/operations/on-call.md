@@ -51,7 +51,7 @@ SVID_GET='const f=require("fs"),d="/var/run/secrets/spiffe.io/",[u,m,h,b]=proces
 # Prometheus instant query (runbooks call it with the PromQL as argument)
 PROMQ() { kubectl -n "$NS" exec prometheus-server-0 -c prometheus-prometheus -- wget -qO- "http://localhost:9090/api/v1/query?query=$1"; }
 
-# Health, Kubernetes (<service> and <route> from the table)
+# Health, Kubernetes (<service> and <route> from the table; statefulset/<service> for trader-trainer and risk-execution)
 kubectl exec -n "$NS" deployment/<service> -c <service> -- \
   wget -qO- http://localhost:3001/<route>
 

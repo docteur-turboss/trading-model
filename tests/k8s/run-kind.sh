@@ -1135,7 +1135,7 @@ verify_backup() {
 	[ "$listed" -ge 1 ] || fail "the backup run wrote no manifest: restore-k8s.sh would find nothing to restore" || return
 	log "  every file is age-encrypted, $offsite copied off-site, run manifest written"
 	risk_admin kill-switch/rearm '{"scope":"symbol","symbol":"BTCUSDT","reason":"after the backup"}' >/dev/null
-	$KN exec deploy/trader-trainer -c trader-trainer -- touch /data/checkpoints/after-backup.marker
+	$KN exec pod/trader-trainer-0 -c trader-trainer -- touch /data/checkpoints/after-backup.marker
 
 	log "point-in-time: writes after the daily dump (markers, audit events)"
 	local audit_dumped
@@ -1289,7 +1289,7 @@ verify_backup() {
 		log "MySQL: the row past its retention came back with the restore (post-restore purge missing)"
 		return 1
 	}
-	$KN exec deploy/trader-trainer -c trader-trainer -- test ! -e /data/checkpoints/after-backup.marker || fail "checkpoints: a file written after the backup survived the restore" || return
+	$KN exec pod/trader-trainer-0 -c trader-trainer -- test ! -e /data/checkpoints/after-backup.marker || fail "checkpoints: a file written after the backup survived the restore" || return
 	risk_admin status | grep -q '"BTCUSDT":"restore_drill"' || fail "risk-execution: the kill switch engaged before the backup is off after the restore" || return
 	# Up to the instant: every audit event written after the dump too, with
 	# the same hashes, and every dead letter.
