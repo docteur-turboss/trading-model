@@ -1,0 +1,105 @@
+# Admission policy of the application namespaces (ADR-0011, issue #4699): the SPIFFE
+# identity of a pod is a free value of its manifest, so nobody but the deploy may write one.
+# Cluster-scoped, applied by `release.sh cluster-prereqs` and by the staging bootstrap
+# (`deploy/staging-local/bootstrap.sh kubeconfig`), which also binds the deploy account.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: trading-model-spiffe
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments, replicasets, statefulsets, daemonsets]
+      - apiGroups: [batch]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [jobs, cronjobs]
+      - apiGroups: [cert-manager.io]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [certificates, certificaterequests]
+  variables:
+    - name: user
+      expression: request.userInfo.username
+    - name: workload
+      expression: object.kind in ['Pod', 'Deployment', 'ReplicaSet', 'StatefulSet', 'DaemonSet', 'Job', 'CronJob']
+    - name: spec
+      expression: >-
+        object.kind == 'Pod' ? object.spec :
+        object.kind == 'CronJob' ? object.spec.jobTemplate.spec.template.spec :
+        object.spec.template.spec
+    - name: sa
+      expression: "has(variables.spec.serviceAccountName) ? variables.spec.serviceAccountName : 'default'"
+    - name: containers
+      expression: "variables.spec.containers + (has(variables.spec.initContainers) ? variables.spec.initContainers : [])"
+  validations:
+    # 1. Only the deploy writes workloads; the kube-system controllers write what they generate.
+    - expression: >-
+        !variables.workload || variables.user == 'trading-model-deployer' ||
+        variables.user.startsWith('system:serviceaccount:kube-system:')
+      message: only the deploy account may create or change a workload
+    # 2. The SVID asked by a CSI volume is the one of the pod's own ServiceAccount.
+    - expression: >-
+        !variables.workload || !has(variables.spec.volumes) ||
+        variables.spec.volumes.all(v, !has(v.csi) || v.csi.driver != 'csi.cert-manager.io' ||
+        (has(v.csi.volumeAttributes) &&
+        'csi.cert-manager.io/dns-names' in v.csi.volumeAttributes &&
+        v.csi.volumeAttributes['csi.cert-manager.io/dns-names'] == variables.sa &&
+        'csi.cert-manager.io/uri-sans' in v.csi.volumeAttributes &&
+        v.csi.volumeAttributes['csi.cert-manager.io/uri-sans'] in [
+          'spiffe://trading-model.local/ns/${POD_NAMESPACE}/sa/' + variables.sa,
+          'spiffe://trading-model.local/ns/' + request.namespace + '/sa/' + variables.sa]))
+      message: the uri-sans and dns-names of a csi.cert-manager.io volume must name the serviceAccountName of the pod
+    # 3. Nothing mounts or reads the CA key, not even the deploy.
+    - expression: >-
+        !variables.workload || !(
+        (has(variables.spec.volumes) && variables.spec.volumes.exists(v,
+          (has(v.secret) && v.secret.secretName == 'spiffe-ca') ||
+          (has(v.projected) && has(v.projected.sources) &&
+            v.projected.sources.exists(s, has(s.secret) && s.secret.name == 'spiffe-ca')))) ||
+        variables.containers.exists(c,
+          (has(c.env) && c.env.exists(e, has(e.valueFrom) && has(e.valueFrom.secretKeyRef) &&
+            e.valueFrom.secretKeyRef.name == 'spiffe-ca')) ||
+          (has(c.envFrom) && c.envFrom.exists(e, has(e.secretRef) && e.secretRef.name == 'spiffe-ca'))))
+      message: no pod may reference the Secret spiffe-ca
+    # 4. Only the CSI driver and cert-manager ask the Issuer spiffe-ca for a certificate.
+    - expression: >-
+        !(object.kind in ['Certificate', 'CertificateRequest']) || object.spec.issuerRef.name != 'spiffe-ca' ||
+        variables.user in ['system:serviceaccount:cert-manager:cert-manager',
+          'system:serviceaccount:cert-manager:cert-manager-csi-driver']
+      message: only the CSI driver and cert-manager may request a certificate from the Issuer spiffe-ca
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: trading-model-spiffe
+spec:
+  policyName: trading-model-spiffe
+  validationActions: [Deny]
+  # The application namespaces (base/namespace.yaml); node-agents is privileged.
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        pod-security.kubernetes.io/enforce: restricted
+---
+# The account of the deploy (KUBECONFIG_STAGING impersonates it, CI too).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: trading-model-deployer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: trading-model-deployer
