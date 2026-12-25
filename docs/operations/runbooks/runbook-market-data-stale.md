@@ -27,7 +27,7 @@ kubectl -n $NS get deploy financial-scraper
 kubectl -n $NS logs deploy/financial-scraper --tail=100 | grep -iE "symbol|schedule|error"
 
 # 2. Symbols and schedule actually used
-kubectl -n $NS exec deploy/financial-scraper -c financial-scraper -- printenv SYMBOLS_TO_TRACK SCRAPE_INTERVAL
+kubectl -n $NS exec deploy/financial-scraper -c financial-scraper -- env | grep -E "^(SYMBOLS_TO_TRACK|SCRAPE_INTERVAL)="   # SCRAPE_INTERVAL absent = default, every minute
 
 # 3. Counters behind the alerts
 PROMQ 'sum(increase(fs_candles_persisted_total[15m]))'
