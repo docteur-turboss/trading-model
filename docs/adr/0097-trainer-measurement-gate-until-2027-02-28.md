@@ -12,7 +12,6 @@ After three measurement campaigns no model is admissible (0 of 30 on bench #2423
 
 ## Decision
 
-1. Until 2027-02-28 the trainer is measured: the walk-forward replayed at the current sha, a simple reference strategy in the same simulator, and the daily bars of the registry assets.
 2. `ADMISSION_THRESHOLDS.minCalmar` becomes 2.0, and a maximum drawdown of 5 % on the test segment is added.
    The reference is an equal-weight buy and hold (`holdReferencePnl`, `@trading-model/model-runtime`): each asset bought once for an equal share of the exposure cap, costs included, then held; it is the passive portfolio the owner's profile would fall back on. `mt4-walk-forward.ts` applies the admission Calmar and drawdown checks to it on the same test segments.
 3. At 2027-02-28, without a model admissible on at least 2 symbols × 3 seeds (ADR-0030 criteria), the trainer is frozen: maintenance only. If the reference strategy fails too, active trading is closed and the reference becomes the passive portfolio.
