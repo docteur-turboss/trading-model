@@ -240,7 +240,7 @@ cluster() {
 	kubectl -n cert-manager rollout status deployment/cert-manager-webhook --timeout=300s
 	# The deploy acts as the account the admission policy trusts, as KUBECONFIG_STAGING (bootstrap.sh kubeconfig).
 	kubectl apply -f "$ROOT/deploy/k8s/admission/policy.yaml"
-	kubectl config set "users.kind-${CLUSTER}.as" trading-model-deployer >/dev/null
+	kubectl config set "users.kind-${CLUSTER}.act-as" trading-model-deployer >/dev/null
 }
 
 # release.sh (the release steps of deploy.yml) of checkout RELEASE_DIR (default this one) against the kind cluster.

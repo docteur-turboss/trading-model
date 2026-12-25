@@ -94,7 +94,7 @@ kubeconfig() {
 	kubectl --context "$CONTEXT" apply -f "$ROOT/deploy/k8s/admission/policy.yaml" >&2
 	file="$(mktemp)"
 	kind get kubeconfig --internal --name "${CONTEXT#kind-}" >"$file"
-	kubectl --kubeconfig "$file" config set "users.${CONTEXT}.as" trading-model-deployer >/dev/null
+	kubectl --kubeconfig "$file" config set "users.${CONTEXT}.act-as" trading-model-deployer >/dev/null
 	config="$(cat "$file")"
 	rm -f "$file"
 	base64 -w0 <<<"$config" | gh secret set KUBECONFIG_STAGING --env staging
