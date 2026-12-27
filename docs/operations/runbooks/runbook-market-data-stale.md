@@ -132,8 +132,10 @@ By `result`:
   `signal-contact` ConfigMap holds it, then restart financial-scraper (it reads
   the e-mail at start).
 - **`rate_limited`** (HTTP 429): the source rate-limits us. Not a
-  `fetch_error`: this alert ignores it (`SignalSourceStale` catches a long
-  one). Lower `maxRequestsPerMinute` or move the schedule in
+  `fetch_error`: this alert ignores it, and the ticks skipped while the
+  429 quarantine lasts (`skipped_quarantine`); `SignalSourceStale` catches a
+  long one. GDELT (`gdelt-legal-news`) rate-limits per IP, shared with other
+  clients: one request per 6 h does not explain every 429. Lower `maxRequestsPerMinute` or move the schedule in
   `signal-registry.json`.
 - **`invalid_payload`**: the source changed its format. Compare the logged
   error with the adapter of `src/adapters/outbound/signal-sources/` and its
