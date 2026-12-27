@@ -127,7 +127,8 @@ kubectl -n $NS logs deploy/financial-scraper --since=24h | grep "Signal collecti
 By `result`:
 
 - **`fetch_error`**: the source is down, refuses the request or cannot be
-  reached. SEC EDGAR answers 403 without contact e-mail: check that the
+  reached, or answers 2xx with no content (202, empty body: the error gives
+  status, type and size; do not bypass a bot wall). SEC EDGAR answers 403 without contact e-mail: check that the
   GitHub environment secret `SIGNAL_CONTACT_EMAIL` is set and that the
   `signal-contact` ConfigMap holds it, then restart financial-scraper (it reads
   the e-mail at start).

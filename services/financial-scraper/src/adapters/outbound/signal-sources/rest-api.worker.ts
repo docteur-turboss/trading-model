@@ -102,7 +102,8 @@ function remember(
  * error, after 3 attempts of 30 s each (only a timeout is retried, at once: the
  * ECB API is slow when it publishes), or on a non-2xx status; no other retry
  * here, the collector spaces the next ticks of a failing source. A body that cannot be decoded
- * rejects with an `InvalidPayloadError`.
+ * rejects with an `InvalidPayloadError`. A 2xx other than 200, or an empty
+ * body, rejects with an `HttpStatusError` (status, type and size, never the body).
  *
  * Validators (`ETag`, `Last-Modified`) of a response are kept in memory per
  * expanded URL, without the body, once the collector calls `confirm(url)` after
@@ -178,6 +179,11 @@ export function createRestApiWorker(
 		);
 		// Read, then parse: a body cut by the network stays a transport error.
 		const text = await readBounded(response, url.host);
+		const seen = `HTTP ${response.status} from ${url.host}, ${response.headers.get("content-type") ?? "no content-type"}, ${Buffer.byteLength(text)} bytes`;
+		// A 202 or an empty 2xx (a bot wall, a queue) is a failed fetch, not a new format.
+		if (response.status !== 200 || !text.trim()) {
+			throw new HttpStatusError(`No content: ${seen}`, response.status);
+		}
 		try {
 			return format === "json"
 				? JSON.parse(text)
@@ -186,7 +192,7 @@ export function createRestApiWorker(
 					: text;
 		} catch (err) {
 			throw new InvalidPayloadError(
-				`Body from ${url.host} is not ${format}: ${normalizeError(err).message}`
+				`Body is not ${format}: ${normalizeError(err).message} (${seen})`
 			);
 		}
 	};
