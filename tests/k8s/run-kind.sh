@@ -780,14 +780,21 @@ verify_backup_group() {
 
 # Issue #599 (telemetry started after Express recorded nothing). Jaeger is read through a
 # port-forward, which the NetworkPolicies do not filter.
+jaeger_traces() {
+	curl -sf -G "http://localhost:18686/api/v3/traces" --data-urlencode "query.service_name=$1" --data-urlencode "query.search_depth=$2" \
+		--data-urlencode "query.start_time_min=$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)" --data-urlencode "query.start_time_max=$(date -u -d '1 hour' +%Y-%m-%dT%H:%M:%SZ)"
+}
+
 traces_span_services() {
 	# The edge drops the client traceparent: find the trace by the unique `trace=` query value
 	# of verify_traces; it tells a lost propagation (api-gateway spans only) from an absent trace.
-	curl -sf "http://localhost:18686/api/traces?service=api-gateway&limit=100&lookback=1h" |
+	# Jaeger >= 2.23 serves only the v3 API: NDJSON chunks of OTLP resourceSpans.
+	jaeger_traces api-gateway 100 |
 		node -e '
 			const marker = `trace=${process.argv[1]}`;
-			const trace = (JSON.parse(require("fs").readFileSync(0, "utf8")).data ?? []).find((t) => JSON.stringify(t).includes(marker));
-			const names = [...new Set(Object.values(trace?.processes ?? {}).map((p) => p.serviceName))];
+			const spans = require("fs").readFileSync(0, "utf8").split("\n").filter(Boolean).flatMap((l) => JSON.parse(l).result.resourceSpans.flatMap((r) => r.scopeSpans.flatMap((s) => s.spans.map((sp) => ({ ...sp, service: r.resource.attributes.find((a) => a.key === "service.name")?.value.stringValue })))));
+			const id = spans.find((sp) => JSON.stringify(sp).includes(marker))?.traceId;
+			const names = [...new Set(spans.filter((sp) => sp.traceId === id).map((sp) => sp.service))];
 			console.error(`trace=${process.argv[1]} widest=${names.join(",")}`);
 			process.exit(names.includes("api-gateway") && names.includes("trader-trainer") ? 0 : 1)' "$TRACE_ID"
 }
@@ -814,7 +821,7 @@ verify_traces() {
 	else
 		traces_span_services || true
 		log "  http codes: ${codes:-none}"
-		log "  trader-trainer traces in Jaeger: $(curl -s "http://localhost:18686/api/traces?service=trader-trainer&limit=50&lookback=1h" | node -e 'try{console.log((JSON.parse(require("fs").readFileSync(0,"utf8")).data??[]).length)}catch{console.log("unreadable")}')"
+		log "  trader-trainer traces in Jaeger: $(jaeger_traces trader-trainer 50 | node -e 'try{console.log(require("fs").readFileSync(0,"utf8").split("\n").filter(Boolean).length)}catch{console.log("unreadable")}')"
 		result=1
 	fi
 	# No RETURN trap: it would replace the one of verify (traps are global).
