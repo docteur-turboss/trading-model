@@ -780,21 +780,32 @@ verify_backup_group() {
 
 # Issue #599 (telemetry started after Express recorded nothing). Jaeger is read through a
 # port-forward, which the NetworkPolicies do not filter.
+# Jaeger >= 2.21 dropped the v1 search: api_v3 streams one OTLP-JSON object per line (404 when no trace matches).
 jaeger_traces() {
-	curl -sf -G "http://localhost:18686/api/v3/traces" --data-urlencode "query.service_name=$1" --data-urlencode "query.search_depth=$2" \
-		--data-urlencode "query.start_time_min=$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)" --data-urlencode "query.start_time_max=$(date -u -d '1 hour' +%Y-%m-%dT%H:%M:%SZ)"
+	local from until
+	from="$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)" until="$(date -u -d '5 minutes' +%Y-%m-%dT%H:%M:%SZ)"
+	curl -sf "http://localhost:18686/api/v3/traces?query.serviceName=$1&query.searchDepth=100&query.startTimeMin=$from&query.startTimeMax=$until"
 }
 
 traces_span_services() {
 	# The edge drops the client traceparent: find the trace by the unique `trace=` query value
 	# of verify_traces; it tells a lost propagation (api-gateway spans only) from an absent trace.
-	# Jaeger >= 2.23 serves only the v3 API: NDJSON chunks of OTLP resourceSpans.
-	jaeger_traces api-gateway 100 |
+	jaeger_traces api-gateway |
 		node -e '
 			const marker = `trace=${process.argv[1]}`;
-			const spans = require("fs").readFileSync(0, "utf8").split("\n").filter(Boolean).flatMap((l) => JSON.parse(l).result.resourceSpans.flatMap((r) => r.scopeSpans.flatMap((s) => s.spans.map((sp) => ({ ...sp, service: r.resource.attributes.find((a) => a.key === "service.name")?.value.stringValue })))));
-			const id = spans.find((sp) => JSON.stringify(sp).includes(marker))?.traceId;
-			const names = [...new Set(spans.filter((sp) => sp.traceId === id).map((sp) => sp.service))];
+			const traces = new Map();
+			for (const line of require("fs").readFileSync(0, "utf8").split("\n").filter(Boolean)) {
+				for (const rs of JSON.parse(line).result?.resourceSpans ?? []) {
+					const service = rs.resource?.attributes?.find((a) => a.key === "service.name")?.value?.stringValue;
+					for (const span of rs.scopeSpans?.flatMap((s) => s.spans) ?? []) {
+						const t = traces.get(span.traceId) ?? { names: new Set(), hit: false };
+						t.names.add(service);
+						t.hit ||= JSON.stringify(span).includes(marker);
+						traces.set(span.traceId, t);
+					}
+				}
+			}
+			const names = [...([...traces.values()].find((t) => t.hit)?.names ?? [])];
 			console.error(`trace=${process.argv[1]} widest=${names.join(",")}`);
 			process.exit(names.includes("api-gateway") && names.includes("trader-trainer") ? 0 : 1)' "$TRACE_ID"
 }
@@ -821,7 +832,7 @@ verify_traces() {
 	else
 		traces_span_services || true
 		log "  http codes: ${codes:-none}"
-		log "  trader-trainer traces in Jaeger: $(jaeger_traces trader-trainer 50 | node -e 'try{console.log(require("fs").readFileSync(0,"utf8").split("\n").filter(Boolean).length)}catch{console.log("unreadable")}')"
+		log "  trader-trainer traces in Jaeger: $(jaeger_traces trader-trainer | wc -l)"
 		result=1
 	fi
 	# No RETURN trap: it would replace the one of verify (traps are global).
