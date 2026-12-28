@@ -577,6 +577,26 @@ type SectorReplay = SegmentRatios & {
 	limitBreaches?: number;
 };
 
+/** The test steps of each asset by timestamp, pausing after each asset. */
+function* stepMaps(
+	assets: readonly { candles: CandleData[]; signals?: SignalSeries }[],
+	testFrom: number
+): Sliced<Map<number, CandleStep>[]> {
+	const maps: Map<number, CandleStep>[] = [];
+	for (const asset of assets) {
+		const cleaned = cleanCandles(asset.candles);
+		const steps = withSignalInputs(
+			candleSteps(cleaned, testFrom),
+			cleaned,
+			asset.signals
+		);
+		maps.push(new Map(steps.map((step) => [step.timestamp, step])));
+		// shortcut: one asset's candleSteps (~0.3 s at full CPU on 145k bars) runs unsliced, slice it if it nears the liveness.
+		yield;
+	}
+	return maps;
+}
+
 /** {@link replaySectors} paused every {@link SLICE_BARS} bars, to run it with `yielding`. */
 export function* replaySectorsSliced(input: {
 	sectors: readonly {
@@ -612,18 +632,7 @@ export function* replaySectorsSliced(input: {
 	);
 	checkNetworks(sectors, widths, allocator);
 	const assets = sectors.flatMap((sector) => sector.assets);
-	const stepsOf: Map<number, CandleStep>[] = [];
-	for (const asset of assets) {
-		const cleaned = cleanCandles(asset.candles);
-		const steps = withSignalInputs(
-			candleSteps(cleaned, input.testFrom),
-			cleaned,
-			asset.signals
-		);
-		stepsOf.push(new Map(steps.map((step) => [step.timestamp, step])));
-		// shortcut: one asset's candleSteps (~0.3 s at full CPU on 145k bars) runs unsliced, slice it if it nears the liveness.
-		yield;
-	}
+	const stepsOf = yield* stepMaps(assets, input.testFrom);
 	const timestamps = [...(stepsOf[0]?.keys() ?? [])]
 		.filter((ts) => stepsOf.every((steps) => steps.has(ts)))
 		.sort((left, right) => left - right);

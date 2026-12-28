@@ -77,7 +77,9 @@ describe("replayModel (ADR-0079 §3)", () => {
 
 	it("cedes the event loop every slice of bars and gives the same ratios as the synchronous replay", async () => {
 		const input = { ...replayInput(), testFrom };
-		expect(await yielding(replayModelSliced(input))).toEqual(replayModel(input));
+		expect(await yielding(replayModelSliced(input))).toEqual(
+			replayModel(input)
+		);
 		// One pause after the prelude, then one per slice of bars.
 		const pauses = [...replayModelSliced(input)].length;
 		expect(pauses).toBe(1 + Math.floor((candles.length - 80) / SLICE_BARS));
