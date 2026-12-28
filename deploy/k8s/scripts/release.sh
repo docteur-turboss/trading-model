@@ -32,7 +32,7 @@
 #   release.sh apply-secrets <ns> < secret.yaml
 #       Applies Secret trading-model-secrets, decrypted from the SOPS file of the overlay, before the migrations.
 #   release.sh cluster-prereqs
-#       Applies the Prometheus Operator CRDs and the cert-manager CSI driver, pinned (cluster admin).
+#       Applies the cert-manager CSI driver, pinned (cluster admin).
 #   release.sh pre-migrate-backup <ns> <job> <environment>
 #       MySQL dump from the db-backup CronJob before the migrations, waited for.
 #   release.sh schema-check <ns> <migrations-dir>

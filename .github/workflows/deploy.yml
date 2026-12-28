@@ -605,7 +605,7 @@ jobs:
             --from-literal=SIGNAL_CONTACT_EMAIL="$SIGNAL_CONTACT_EMAIL" \
             --dry-run=client -o yaml | kubectl apply -f -
 
-      # Prometheus Operator CRDs and the cert-manager CSI driver, at the versions of this release.
+      # cert-manager CSI driver, at the versions of this release.
       # A rollback keeps those of the release it leaves.
       - name: Install cluster prerequisites
         id: cluster_prereqs
