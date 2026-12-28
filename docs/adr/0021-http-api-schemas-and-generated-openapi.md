@@ -9,11 +9,10 @@
 
 The 13.09 audit recommends generating the OpenAPI from Zod to stop the drift between the documented API and the runtime. Part of that drift is already guarded: `scripts/api-contract.mjs` (`bun run api:check`) generates the gateway OpenAPI from the Express routes, so a documented **path** cannot point to a route that does not exist. Nothing guarded the **shapes**: on 2026-10-28 the spec had no request body, no query schema and no response schema, and most of the 27 routes of `PUBLIC_ROUTES` parsed input by hand or not at all.
 
-Three facts constrain where the schemas can live and how they are checked:
+Two facts constrain where the schemas can live and how they are checked:
 
 1. **Shared types cannot carry Zod.** `@trading-model/contracts` owns every shared type and is runtime-free by design (ADR-0016): `primitives` and `contracts` are the foundations, nothing heavier goes in. The shapes that cross a service boundary are therefore typed in `contracts` and validated, separately, by whoever receives them. The two already disagree: message-manager writes `DlqEntry.timestamp` as a `UnixTimestamp` (epoch milliseconds, a number), while dlq-service's `DlqEntrySchema` requires `z.string()`. A dead letter cannot be submitted to dlq-service as written. No check compares the two.
-2. **Hand-written DTOs already drifted once.** `@trading-model/validation/adapters/inbound/admin/*.dto.ts` are TypeScript interfaces written for the admin frontend. All 24 of its calls hit non-existent routes (ADR-0018). Interfaces next to the code they describe, with nothing that executes them, do not stay true.
-3. **Tests do not type-check.** Every Jest config sets ts-jest `diagnostics: false`. A compile-time assertion placed in a spec never fails. Only `src`, compiled by `tsc` (`bun run build`, CI typecheck job, pre-push), can host one.
+2. **Tests do not type-check.** Every Jest config sets ts-jest `diagnostics: false`. A compile-time assertion placed in a spec never fails. Only `src`, compiled by `tsc` (`bun run build`, CI typecheck job, pre-push), can host one.
 
 Zod 4.5.4 is installed in every workspace and exports JSON Schema natively (`z.toJSONSchema`, with `target: "openapi-3.0"`). Probed on 2026-10-28:
 
@@ -30,12 +29,12 @@ Zod 4.5.4 is installed in every workspace and exports JSON Schema natively (`z.t
 ### 1. Who owns which schema
 
 - **A route's schemas belong to the service that serves it.** Each service declares its HTTP routes, public and service-to-service alike, in one registry module in its inbound HTTP adapter: `src/adapters/inbound/http/api-routes.ts` (or `src/adapters/inbound/api-routes.ts` where the service has no `http/` folder). An entry gives the method, the path, and the Zod schemas of the path params, query, body and of each response status. Zod belongs in an inbound adapter (ADR-0015); domain and application code receive parsed values.
-- **A payload exchanged between workspaces** (today `DlqEntry`; next the message envelope checked by message-manager's `PUBLISH_SCHEMA`) keeps its type in `contracts` and gets **one** Zod schema in `@trading-model/validation`, under `src/wire/`, used by both the producer and the consumer. The schema file asserts at compile time (`validation/src/wire/contract-shape.ts`) that the schema **accepts** the contract (the contract's JSON shape, brands removed, is assignable to the schema's input) and **yields** it (the schema's output, brands applied by `.transform(X.of)`, is the contract type). A drift becomes a `tsc` error in `bun run build`. A contract test (`tests/contract`) runs the real producer against the real consumer's validation, so the runtime path is covered too.
+- **A payload exchanged between workspaces** (today `DlqEntry`; next the message envelope checked by message-manager's `PUBLISH_SCHEMA`) keeps its type in `contracts` and gets **one** Zod schema in `@trading-model/contracts`, under `src/wire/`, used by both the producer and the consumer. A contract test (`tests/contract`) runs the real producer against the real consumer's validation.
 - **The gateway does not know the schemas.** `PUBLIC_ROUTES` stays the allowlist of what the gateway proxies. The OpenAPI joins the allowlist with the services' registries.
 
 ### 2. One declaration per route
 
-The registry entry is what mounts the route: a helper in `@trading-model/http` (`mountRoute(router, entry, handler)`) registers the Express route from the entry's method and path, parses params, query and body with its schemas, answers 400 with the standard error body on failure, and gives the handler the parsed values. A route cannot exist without its entry, and an entry cannot describe a route that is not mounted. The existing `validateSchema` middleware is folded into it.
+The registry entry is what mounts the route: a helper in `@trading-model/runtime-http` (`mountRoute(router, entry, handler)`) registers the Express route from the entry's method and path, parses params, query and body with its schemas, answers 400 with the standard error body on failure, and gives the handler the parsed values. A route cannot exist without its entry, and an entry cannot describe a route that is not mounted.
 
 ### 3. Rules for API schemas
 
@@ -43,12 +42,12 @@ The registry entry is what mounts the route: a helper in `@trading-model/http` (
 - **Requests may transform, responses may not.** Request schemas are exported with `io: "input"`, so a `.transform` or a coercion is documented by its input. Response schemas are exported with `io: "output"` and must be plain descriptions; the generator fails on a transform.
 - **Path and query values are strings on the wire.** Use `z.coerce.number()` for numeric ones; it exports as `integer`.
 - **No Zod brands.** `.brand()` does not produce the `primitives` brands. A request or wire schema applies them with `.transform(X.of)` (which also enforces the primitive's invariants); a response schema stays plain.
-- **One error body.** All errors use `ErrorResponse = { error: string; details?: { field: string; message: string }[] }`, defined once in `@trading-model/http`. Services that answer otherwise (`{ message }`, the Zod error message as text) are aligned when their routes move to the registry.
+- **One error body.** All errors use `ErrorResponse = { error: string; details?: { field: string; message: string }[] }`, defined once in `@trading-model/runtime-http`. Services that answer otherwise (`{ message }`, the Zod error message as text) are aligned when their routes move to the registry.
 - **Where a contract and a schema disagree, the contract type is the reference** for cross-workspace payloads. A receiver that already accepted another form keeps accepting it (a union) until its producers are migrated, so a fix never breaks a running caller.
 
 ### 4. Generated OpenAPI
 
-`scripts/api-contract.mjs` keeps its AST checks and runs under bun, which imports the TypeScript registries directly (tooling only, not a runtime dependency between workspaces). For each route of `PUBLIC_ROUTES` it emits the parameters, request body and responses from the registry entry, as named `components/schemas`, OpenAPI 3.0.3 (`target: "openapi-3.0"`). `bun run api:check` builds the spec and fails when a public route has no registry entry; during the migration, routes still without one are listed in `scripts/api-contract-known-gaps.json`, which may only shrink. Service-to-service routes have entries too (checked), never in the gateway spec.
+`scripts/api-contract.mjs` keeps its AST checks and runs under bun, which imports the TypeScript registries directly (tooling only, not a runtime dependency between workspaces). For each route of `PUBLIC_ROUTES` it emits the parameters, request body and responses from the registry entry, as named `components/schemas`, OpenAPI 3.0.3 (`target: "openapi-3.0"`). `bun run api:check` builds the spec and fails when a public route has no registry entry. Service-to-service routes have entries too (checked), never in the gateway spec.
 
 ### 5. Responses are verified in tests, not in production
 
@@ -56,18 +55,13 @@ Parsing every response costs CPU on every request for a failure that only a code
 
 ### 6. Out of scope
 
-- AsyncAPI for the message topics: message payloads follow rule 1 (one schema in `validation/src/wire/`, compile-time match with `contracts`), without a published spec.
-- The admin DTOs of `validation`: the ones still imported (`audit.dto.ts`) are replaced by the registry schemas of audit-logger as its routes migrate; the others are removed.
+- AsyncAPI for the message topics: message payloads follow rule 1 (one schema in `contracts/src/wire/`), without a published spec.
 
-## Migration
-
-Done 2026-10-28 to 2026-10-29, one service at a time (step detail: `git show d6dd89526:docs/adr/0021-http-api-schemas-and-generated-openapi.md`). Typing the responses exposed bugs no test caught (BIGINT trade ids thrown by `JSON.stringify`, Sets sent as `{}`, 500 instead of 400 or 404), each fixed with a regression test on a real Express app. What stays:
+## Migration (what stays)
 
 - `api-contract.mjs` loads the registries from the workspace sources (`scripts/api-contract.tsconfig.json`, `--tsconfig-override`) and refuses to run unless `@trading-model/*` resolves to them: a stale or absent `dist/` once loaded silently. Registries must stay free of side effects.
 - It fails on an entry declared but not mounted. Health and metrics routes stay outside the registries.
 - The platform error handler answers `{ "error": ... }` and `"Internal server error"` for an error that is not an `AppError`, the message staying in the logs.
-- **Accepted 2026-10-29**: the `schemas` ratchet of `scripts/api-contract-known-gaps.json` is empty, `bun run api:check` keeps it so.
-- **2026-12-09**: the empty `scripts/api-contract-known-gaps.json` was removed (owner decision, #3662): `bun run api:check` now fails on any broken entry, with no list.
 - **2026-12-12**: the spec is no longer committed (owner decision, #3905, like the TypeDoc HTML of ADR-0037): `bun run api:write` writes it into the git-ignored `docs/services/openapi/`; the internal per-service specs and the oasdiff check of ADR-0061 are gone.
 
 ## Alternatives Considered

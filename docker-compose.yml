@@ -46,7 +46,7 @@ services:
   # ---------------------------------------------------------------------------
   redis:
     logging: *default-logging
-    image: redis:8.12.1@sha256:0bcd6f821eb9c2f05eb90b2442f3dde12785a76d006f57b1c524a2ced486ff96
+    image: redis:8.12.2@sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71
     container_name: trading-redis
     restart: unless-stopped
     mem_limit: 512m
@@ -80,7 +80,7 @@ services:
   # ---------------------------------------------------------------------------
   mysql:
     logging: *default-logging
-    image: mysql:8.4.13@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
+    image: mysql:8.4.13@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
     container_name: trading-mysql
     stop_grace_period: 2m
     restart: unless-stopped
@@ -134,7 +134,7 @@ services:
   # Least-privilege MySQL user of audit-logger, once the audit tables exist.
   audit-db-user:
     logging: *default-logging
-    image: mysql:8.4.13@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
+    image: mysql:8.4.13@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
     container_name: trading-audit-db-user
     restart: "no"
     entrypoint: ["sh", "/audit-user.sh"]
@@ -178,7 +178,7 @@ services:
   # ---------------------------------------------------------------------------
   certs:
     logging: *default-logging
-    image: mysql:8.4.13@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
+    image: mysql:8.4.13@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
     container_name: trading-certs
     restart: "no"
     network_mode: none
@@ -508,7 +508,7 @@ services:
   # creates it. Idempotent: runs at every `up`.
   mysql-exporter-user:
     logging: *default-logging
-    image: mysql:8.4.13@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
+    image: mysql:8.4.13@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
     container_name: trading-mysql-exporter-user
     restart: "no"
     environment:
@@ -601,7 +601,7 @@ services:
 
   grafana:
     logging: *default-logging
-    image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+    image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
     container_name: trading-grafana
     restart: unless-stopped
     mem_limit: 1g
@@ -671,7 +671,7 @@ services:
   # Traces: services export OTLP/HTTP straight to Jaeger (no collector in compose).
   jaeger:
     logging: *default-logging
-    image: jaegertracing/jaeger:2.17.0@sha256:6266573208d665ce5c17483bce0a75d0806480d92c84766d288d0aee885ce708
+    image: jaegertracing/jaeger:2.23.0@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e
     command: ['--config', '/etc/jaeger/config.yml']
     volumes:
       - ./deploy/compose/jaeger.yml:/etc/jaeger/config.yml:ro

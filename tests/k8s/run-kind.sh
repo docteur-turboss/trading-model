@@ -238,6 +238,9 @@ cluster() {
 	kubectl config use-context "kind-${CLUSTER}" >/dev/null
 	retry 3 kubectl apply -f "https://github.com/cert-manager/cert-manager/releases/download/${CERT_MANAGER}/cert-manager.yaml"
 	kubectl -n cert-manager rollout status deployment/cert-manager-webhook --timeout=300s
+	# The deploy acts as the account the admission policy trusts, as KUBECONFIG_STAGING (bootstrap.sh kubeconfig).
+	kubectl apply -f "$ROOT/deploy/k8s/admission/policy.yaml"
+	kubectl config set "users.kind-${CLUSTER}.act-as" trading-model-deployer >/dev/null
 }
 
 # release.sh (the release steps of deploy.yml) of checkout RELEASE_DIR (default this one) against the kind cluster.
@@ -300,6 +303,7 @@ apply_release() {
 	# "Apply node agents": the node agents of this checkout (node-exporter is new in it, ADR-0056).
 	$K kustomize "$1/deploy/k8s/overlays/staging/node-agents" | $K apply -f - || return 1
 	[ "$1" = "$PREVIOUS" ] || release_script prune-promtail || return 1
+	[ "$1" = "$PREVIOUS" ] || release_script prune-prometheus-operator "$NS" || return 1
 	echo "$rendered" >"$WORK/app.yaml"
 	# As deploy.yml, whose rollback takes this verb from the workflow's own revision ($ROOT).
 	release_script apply "$NS" <"$WORK/app.yaml"
@@ -670,7 +674,7 @@ mysql_count() {
 
 # Prometheus API path `$1` read in its pod, wget options `${@:2}`.
 prom() {
-	$KN exec prometheus-monitoring-0 -c prometheus -- wget "${@:2}" -qO- "http://localhost:9090/api/v1/$1"
+	$KN exec prometheus-server-0 -c prometheus-prometheus -- wget "${@:2}" -qO- "http://localhost:9090/api/v1/$1"
 }
 
 # Instant PromQL query `$1`, wget options `${@:2}`.
@@ -716,7 +720,28 @@ verify() {
 	log "OK: the staging overlay works on Kubernetes"
 }
 
+# The admission policy (ADR-0011) refuses each case although RBAC allows it: an account with the
+# `admin` role of the namespace, and the deploy account for the pods that name another identity.
+verify_admission() {
+	local pod out
+	$KN create rolebinding attacker --clusterrole=admin --user=attacker --dry-run=client -o yaml | $K apply -f - >/dev/null
+	pod='{"apiVersion":"v1","kind":"Pod","metadata":{"name":"admission-test"},"spec":{"serviceAccountName":"default","securityContext":{"runAsNonRoot":true,"runAsUser":10001,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"c","image":"busybox","securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]%s}}'
+	local csi='"volumes":[{"name":"v","csi":{"driver":"csi.cert-manager.io","volumeAttributes":{"csi.cert-manager.io/uri-sans":"spiffe://trading-model.local/ns/${POD_NAMESPACE}/sa/api-gateway","csi.cert-manager.io/dns-names":"api-gateway"}}}]'
+	local ca='"volumes":[{"name":"v","secret":{"secretName":"spiffe-ca"}}]'
+	local cert='{"apiVersion":"cert-manager.io/v1","kind":"Certificate","metadata":{"name":"admission-test"},"spec":{"secretName":"admission-test","dnsNames":["api-gateway"],"issuerRef":{"name":"spiffe-ca","kind":"Issuer"}}}'
+	local case user manifest
+	for case in "attacker|$(printf "$pod" '')" "deployer|$(printf "$pod" ",$csi")" "deployer|$(printf "$pod" ",$ca")" "deployer|$cert"; do
+		user="${case%%|*}"
+		manifest="${case#*|}"
+		[ "$user" = attacker ] || user=trading-model-deployer
+		out="$($KN --as="$user" create --dry-run=server -f - <<<"$manifest" 2>&1)" && { fail "admission policy let through: $manifest"; return 1; }
+		grep -q "ValidatingAdmissionPolicy 'trading-model-spiffe'" <<<"$out" || fail "refused by something else than the admission policy: $out" || return 1
+	done
+	log "admission policy: workload by another account, foreign SVID, spiffe-ca and its Certificate refused"
+}
+
 verify_network() {
+	verify_admission
 	log "market data reaches MySQL (stub → scraper → MySQL)"
 	wait_for 300 '[ "$(mysql_count market_candles)" -gt 0 ]'
 	log "  candles=$(mysql_count market_candles)"
@@ -782,14 +807,32 @@ verify_backup_group() {
 
 # Issue #599 (telemetry started after Express recorded nothing). Jaeger is read through a
 # port-forward, which the NetworkPolicies do not filter.
+# Jaeger >= 2.21 dropped the v1 search: api_v3 streams one OTLP-JSON object per line (404 when no trace matches).
+jaeger_traces() {
+	local from until
+	from="$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)" until="$(date -u -d '5 minutes' +%Y-%m-%dT%H:%M:%SZ)"
+	curl -sf "http://localhost:18686/api/v3/traces?query.serviceName=$1&query.searchDepth=100&query.startTimeMin=$from&query.startTimeMax=$until"
+}
+
 traces_span_services() {
 	# The edge drops the client traceparent: find the trace by the unique `trace=` query value
 	# of verify_traces; it tells a lost propagation (api-gateway spans only) from an absent trace.
-	curl -sf "http://localhost:18686/api/traces?service=api-gateway&limit=100&lookback=1h" |
+	jaeger_traces api-gateway |
 		node -e '
 			const marker = `trace=${process.argv[1]}`;
-			const trace = (JSON.parse(require("fs").readFileSync(0, "utf8")).data ?? []).find((t) => JSON.stringify(t).includes(marker));
-			const names = [...new Set(Object.values(trace?.processes ?? {}).map((p) => p.serviceName))];
+			const traces = new Map();
+			for (const line of require("fs").readFileSync(0, "utf8").split("\n").filter(Boolean)) {
+				for (const rs of JSON.parse(line).result?.resourceSpans ?? []) {
+					const service = rs.resource?.attributes?.find((a) => a.key === "service.name")?.value?.stringValue;
+					for (const span of rs.scopeSpans?.flatMap((s) => s.spans) ?? []) {
+						const t = traces.get(span.traceId) ?? { names: new Set(), hit: false };
+						t.names.add(service);
+						t.hit ||= JSON.stringify(span).includes(marker);
+						traces.set(span.traceId, t);
+					}
+				}
+			}
+			const names = [...([...traces.values()].find((t) => t.hit)?.names ?? [])];
 			console.error(`trace=${process.argv[1]} widest=${names.join(",")}`);
 			process.exit(names.includes("api-gateway") && names.includes("trader-trainer") ? 0 : 1)' "$TRACE_ID"
 }
@@ -816,7 +859,7 @@ verify_traces() {
 	else
 		traces_span_services || true
 		log "  http codes: ${codes:-none}"
-		log "  trader-trainer traces in Jaeger: $(curl -s "http://localhost:18686/api/traces?service=trader-trainer&limit=50&lookback=1h" | node -e 'try{console.log((JSON.parse(require("fs").readFileSync(0,"utf8")).data??[]).length)}catch{console.log("unreadable")}')"
+		log "  trader-trainer traces in Jaeger: $(jaeger_traces trader-trainer | wc -l)"
 		result=1
 	fi
 	# No RETURN trap: it would replace the one of verify (traps are global).
@@ -1121,6 +1164,19 @@ verify_backup() {
 
 	$KN delete pod restore-runner backup-inspector --ignore-not-found
 	$KN apply -f "$ROOT/tests/k8s/restore-runner.yaml"
+	# restore-k8s.sh writes Jobs and Pods: only the deploy account may (admission policy), so it acts as it (K8S_AS).
+	$K apply -f - <<EOF
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: restore-runner-as-deployer}
+rules: [{apiGroups: [""], resources: [users], verbs: [impersonate], resourceNames: [trading-model-deployer]}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: restore-runner-as-deployer}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: restore-runner-as-deployer}
+subjects: [{kind: ServiceAccount, name: restore-runner, namespace: $NS}]
+EOF
 	$KN wait --for=condition=ready pod/restore-runner pod/backup-inspector --timeout=120s
 	# Paths stay inside `sh -c` strings: Git Bash (local runs on Windows)
 	# rewrites bare /paths arguments into Windows paths.
@@ -1137,7 +1193,7 @@ verify_backup() {
 	[ "$listed" -ge 1 ] || fail "the backup run wrote no manifest: restore-k8s.sh would find nothing to restore" || return
 	log "  every file is age-encrypted, $offsite copied off-site, run manifest written"
 	risk_admin kill-switch/rearm '{"scope":"symbol","symbol":"BTCUSDT","reason":"after the backup"}' >/dev/null
-	$KN exec deploy/trader-trainer -c trader-trainer -- touch /data/checkpoints/after-backup.marker
+	$KN exec pod/trader-trainer-0 -c trader-trainer -- touch /data/checkpoints/after-backup.marker
 
 	log "point-in-time: writes after the daily dump (markers, audit events)"
 	local audit_dumped
@@ -1232,7 +1288,7 @@ verify_backup() {
 	done
 
 	# An instant the archives do not reach yet: refused before touching data.
-	local refused restore="BACKUP_DIR=/restore BACKUP_AGE_IDENTITY=/tmp/identity K8S_NAMESPACE=$NS bash /scripts/restore-k8s.sh"
+	local refused restore="BACKUP_DIR=/restore BACKUP_AGE_IDENTITY=/tmp/identity K8S_NAMESPACE=$NS K8S_AS=trading-model-deployer bash /scripts/restore-k8s.sh"
 	if refused="$(with_identity "$restore --dry-run --components mysql --until $(date -u +%Y-%m-%dT%H:%M:%SZ) 2>&1")"; then
 		log "restore-k8s.sh --until accepted an instant after the last archive: $refused"
 		return 1
@@ -1291,7 +1347,7 @@ verify_backup() {
 		log "MySQL: the row past its retention came back with the restore (post-restore purge missing)"
 		return 1
 	}
-	$KN exec deploy/trader-trainer -c trader-trainer -- test ! -e /data/checkpoints/after-backup.marker || fail "checkpoints: a file written after the backup survived the restore" || return
+	$KN exec pod/trader-trainer-0 -c trader-trainer -- test ! -e /data/checkpoints/after-backup.marker || fail "checkpoints: a file written after the backup survived the restore" || return
 	risk_admin status | grep -q '"BTCUSDT":"restore_drill"' || fail "risk-execution: the kill switch engaged before the backup is off after the restore" || return
 	# Up to the instant: every audit event written after the dump too, with
 	# the same hashes, and every dead letter.

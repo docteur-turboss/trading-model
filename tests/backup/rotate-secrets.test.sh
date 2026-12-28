@@ -111,7 +111,7 @@ run --component REDIS_AUDIT_LOGGER_PASSWORD
 run --component redis
 [ "$RC" = 1 ] && [ -z "$(calls)" ] && pass "redis without REDIS_USER refused" || failed "redis no user: rc=$RC"
 REDIS_USER=risk-execution run --component redis
-[ "$RC" = 0 ] && grep -q "REDIS_RISK_EXECUTION_PASSWORD: SECRETVALUE24" "$WORK/secrets.yaml" && [ "$(calls | sed -n 's|^kubectl rollout restart \([a-z/-]*\).*|\1|p' | paste -sd ' ' -)" = "statefulset/redis deployment/risk-execution" ] && pass "redis: key set, pod then service restarted" || failed "redis: rc=$RC restarts=$(calls | grep restart)"
+[ "$RC" = 0 ] && grep -q "REDIS_RISK_EXECUTION_PASSWORD: SECRETVALUE24" "$WORK/secrets.yaml" && [ "$(calls | sed -n 's|^kubectl rollout restart \([a-z/-]*\).*|\1|p' | paste -sd ' ' -)" = "statefulset/redis statefulset/risk-execution" ] && pass "redis: key set, pod then service restarted" || failed "redis: rc=$RC restarts=$(calls | grep restart)"
 REDIS_USER=exporter run --component redis
 [ "$RC" = 0 ] && [ "$(restarts)" = "" ] && calls | grep -q "restart statefulset/redis" && pass "redis exporter: pod only" || failed "redis exporter: rc=$RC"
 REDIS_USER=risk-execution DRY_RUN=true run --component redis

@@ -680,6 +680,15 @@ describe("quarantine of a failing source", () => {
 		expect(counts["test-source:fetch_error"]).toBeUndefined();
 	});
 
+	it("counts a 2xx with no content (HttpStatusError 202) as fetch_error and quarantines", async () => {
+		const c = collector();
+		fail(202);
+		await c.collect(ONE_REQUEST);
+		expect((await counted())["test-source:fetch_error"]).toBe(1);
+		await ticks(c, 2, ONE_REQUEST);
+		expect(await quarantined()).toBe(1);
+	});
+
 	it("counts a 404 as no fact, never a failure, when the source opts in, and stores the 200s", async () => {
 		const c = collector();
 		const optIn: Source = {

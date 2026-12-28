@@ -640,6 +640,12 @@ jobs:
         if: ${{ !inputs.rollback }}
         run: bash deploy/k8s/scripts/release.sh prune-promtail
 
+      # Before the overlay: the operator would fight the new Prometheus for the objects it made (#4699).
+      # A rollback keeps them: the N-1 overlay brings the operator back.
+      - name: Remove the Prometheus Operator
+        if: ${{ !inputs.rollback }}
+        run: bash deploy/k8s/scripts/release.sh prune-prometheus-operator "$NAMESPACE"
+
       # MySQL dump from the db-backup CronJob: the restore point of a destructive migration.
       - name: Check the live schema is known to the rollback target
         if: ${{ inputs.rollback }}

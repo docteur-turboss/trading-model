@@ -18,8 +18,8 @@ kubectl get pods -n "$NS" -l app.kubernetes.io/component=<service-name>
 kubectl describe pod -n "$NS" -l app.kubernetes.io/component=<service-name>
 
 # 3. Check logs
-kubectl logs -n "$NS" deployment/<service-name> --tail=50 --previous
-kubectl logs -n "$NS" deployment/<service-name> --tail=50
+kubectl logs -n "$NS" -l app.kubernetes.io/component=<service-name> --tail=50 --previous
+kubectl logs -n "$NS" -l app.kubernetes.io/component=<service-name> --tail=50
 ```
 
 ## Common Causes

@@ -24,7 +24,7 @@
 # `microdnf upgrade` pulls the OS security fixes published after the base
 # digest: the release Trivy gate refuses fixed HIGH CVEs (v3.1.0-rc.3 failed on
 # curl and util-linux).
-FROM golang:1.27.5-alpine@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d AS kubectl
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS kubectl
 ARG KUBECTL_VERSION=v1.38.0
 ARG X_NET_VERSION=v0.64.0
 WORKDIR /src
@@ -57,9 +57,9 @@ RUN module="v0.${KUBECTL_VERSION#v1.}" \
 		-X k8s.io/client-go/pkg/version.gitVersion=${KUBECTL_VERSION}" . \
 	&& go version -m /kubectl | grep -E 'k8s.io/kubectl|golang.org/x/net'
 
-FROM mysql:8.4.13@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac AS mysql
+FROM mysql:8.4.13@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea AS mysql
 
-FROM oraclelinux:10-slim@sha256:1fe717580f519c5df56a8ea2a0d45209af0a8196556046ff0a7da2994fc9fa1b
+FROM oraclelinux:10-slim@sha256:9ca04a2fd04aa6107a68b84a1d0d3e01bbb88452b576c9947deb98e546137608
 COPY --from=mysql /etc/pki/rpm-gpg/RPM-GPG-KEY-mysql /etc/pki/rpm-gpg/RPM-GPG-KEY-mysql
 RUN printf '%s\n' '[mysql-8.4-community]' 'name=MySQL 8.4 Community' \
 		'baseurl=https://repo.mysql.com/yum/mysql-8.4-community/el/10/$basearch/' \

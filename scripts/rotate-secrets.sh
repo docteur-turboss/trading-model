@@ -133,9 +133,11 @@ redis_rotate() {
   local key=${user^^}
   rotate_secret "REDIS_${key//-/_}_PASSWORD" 24 "" statefulset/redis
   # The exporter sidecar lives in the redis pod: no service to restart.
+  local workload=deployment/${user}
+  [[ "$user" =~ ^(trader-trainer|risk-execution)$ ]] && workload=statefulset/${user}
   [ "$DRY_RUN" = true ] || [ "$user" = exporter ] || {
-    kubectl rollout restart "deployment/${user}" -n "$NAMESPACE"
-    kubectl rollout status "deployment/${user}" -n "$NAMESPACE" --timeout=120s
+    kubectl rollout restart "$workload" -n "$NAMESPACE"
+    kubectl rollout status "$workload" -n "$NAMESPACE" --timeout=120s
   }
 }
 

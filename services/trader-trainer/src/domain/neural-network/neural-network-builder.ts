@@ -17,7 +17,7 @@ function _initArray(
 ): Float32Array {
 	const values = new Float32Array(length);
 	for (let i = 0; i < length; i++) {
-		values[i] = INITIALIZERS[type].initialize(dims, rng);
+		values[i] = INITIALIZERS[type](dims, rng);
 	}
 	return values;
 }
