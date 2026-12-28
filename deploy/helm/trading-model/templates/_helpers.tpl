@@ -29,7 +29,7 @@ csi.cert-manager.io/uri-sans: spiffe://trading-model.local/ns/${POD_NAMESPACE}/s
 csi.cert-manager.io/dns-names: {{ .identity }}
 csi.cert-manager.io/key-algorithm: ECDSA
 csi.cert-manager.io/duration: {{ .root.Values.spiffeDuration }}
-# Renewed with 20 min left: CertificateExpiry fires under 15.
+# Renewed with 20 min left: CertificateExpiry fires under 18.
 csi.cert-manager.io/renew-before: 20m
 csi.cert-manager.io/fs-group: {{ .group | quote }}
 {{- end }}
