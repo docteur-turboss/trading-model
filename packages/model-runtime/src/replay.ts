@@ -10,6 +10,7 @@ import {
 	barsSinceInput,
 	type HorizonGenome,
 	playEpisode,
+	playEpisodeSliced,
 } from "./agent/decision-events";
 import {
 	type PolicyNetwork,
@@ -51,6 +52,7 @@ import {
 	type SegmentRatios,
 	segmentRatios,
 } from "./replay-metrics";
+import { drain, type Sliced } from "./sliced";
 
 /** The `genome.analyst` genes the signal depends on; `output` absent: `distribution`. */
 export interface AnalystOutput {
@@ -227,7 +229,19 @@ const player = (agent: TradingAgent) => ({
  * the ADR-0069 admission, plus the fees and execution cost paid over the
  * replay. Throws when the weights do not fit the network.
  */
-export function replayModel(input: {
+export function replayModel(
+	input: Parameters<typeof replayModelSliced>[0]
+): ReplayRatios {
+	return drain(replayModelSliced(input));
+}
+
+type ReplayRatios = SegmentRatios & {
+	feesPaid: number;
+	executionCostPaid: number;
+};
+
+/** {@link replayModel} paused every {@link SLICE_BARS} bars, to run it with `yielding`. */
+export function* replayModelSliced(input: {
 	genome: PolicyGenome;
 	weights: Float32Array;
 	testFrom: number;
@@ -237,7 +251,7 @@ export function replayModel(input: {
 	records?: MarketRecords;
 	/** Set for a model with signal inputs (ADR-0081 §5). */
 	signals?: SignalSeries;
-}): SegmentRatios & { feesPaid: number; executionCostPaid: number } {
+}): Sliced<ReplayRatios> {
 	const { genome } = input;
 	const cleaned = cleanCandles(input.candles);
 	let test = withSignalInputs(
@@ -252,7 +266,7 @@ export function replayModel(input: {
 	}
 	const agent = greedyAgent(genome, input.weights, input.simulator);
 	const curve: number[] = [];
-	playEpisode(
+	yield* playEpisodeSliced(
 		test,
 		genome.rl.horizon,
 		player(agent),

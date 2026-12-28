@@ -13,7 +13,9 @@ import {
 	type PolicyGenome,
 	policyAgentConfig,
 	replayModel,
+	replayModelSliced,
 } from "../../src/replay";
+import { SLICE_BARS, yielding } from "../../src/sliced";
 import { mlp, SIMULATOR, T0, waveCandles } from "./fixtures";
 
 const candles = waveCandles(560);
@@ -72,6 +74,33 @@ describe("replayModel (ADR-0079 §3)", () => {
 			expect(replay()).toEqual(ratios);
 		}
 	);
+
+	it("cedes the event loop every slice of bars and gives the same ratios as the synchronous replay", async () => {
+		const input = { ...replayInput(), testFrom };
+		let turns = 0;
+		let running = true;
+		const probe = () => {
+			turns++;
+			if (running) {
+				setImmediate(probe);
+			}
+		};
+		probe();
+		const ratios = await yielding(replayModelSliced(input));
+		running = false;
+		expect(ratios).toEqual(replayModel(input));
+		expect(turns).toBeGreaterThanOrEqual(1);
+		const pauses = [...replayModelSliced(input)].length;
+		expect(pauses).toBe(Math.floor((candles.length - 80) / SLICE_BARS));
+	});
+
+	it("stops at the next pause when the signal aborts", async () => {
+		const abort = new AbortController();
+		abort.abort();
+		await expect(
+			yielding(replayModelSliced({ ...replayInput(), testFrom }), abort.signal)
+		).rejects.toThrow();
+	});
 
 	it("replays at the manifest exposure cap, default 0.1 when absent", () => {
 		const { network } = genome("every-bar").genome;

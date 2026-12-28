@@ -29,6 +29,7 @@ import {
 	type SegmentRatios,
 	segmentRatios,
 } from "./replay-metrics";
+import { drain, SLICE_BARS, type Sliced } from "./sliced";
 
 /** Outputs of a sector manager network, per asset: asset score, sector exposure. */
 const MANAGER_OUTPUT_DIM = 2;
@@ -561,7 +562,23 @@ function sectorSharesOf(
  * the bars every asset has, from `testFrom`, are played. Throws when a
  * network does not fit, or when assets share fewer than 2 bars.
  */
-export function replaySectors(input: {
+export function replaySectors(
+	input: Parameters<typeof replaySectorsSliced>[0]
+): SectorReplay {
+	return drain(replaySectorsSliced(input));
+}
+
+type SectorReplay = SegmentRatios & {
+	feesPaid: number;
+	executionCostPaid: number;
+	/** Largest fall of the equity, fraction of the initial cash (ADR-0069). */
+	maxDrawdown: number;
+	/** Present when limits have `maxDrawdown` or `maxVar`, see {@link riskMeter}. */
+	limitBreaches?: number;
+};
+
+/** {@link replaySectors} paused every {@link SLICE_BARS} bars, to run it with `yielding`. */
+export function* replaySectorsSliced(input: {
 	sectors: readonly {
 		assets: readonly {
 			symbol: string;
@@ -588,14 +605,7 @@ export function replaySectors(input: {
 		/** Valuation of the portfolio after the bar. */
 		equity: number;
 	}) => void;
-}): SegmentRatios & {
-	feesPaid: number;
-	executionCostPaid: number;
-	/** Largest fall of the equity, fraction of the initial cash (ADR-0069). */
-	maxDrawdown: number;
-	/** Present when limits have `maxDrawdown` or `maxVar`, see {@link riskMeter}. */
-	limitBreaches?: number;
-} {
+}): Sliced<SectorReplay> {
 	const { sectors, allocator, simulator } = input;
 	const widths = sectors.map((sector) =>
 		Math.max(...sector.assets.map((asset) => signalWidth(asset.analyst.genome)))
@@ -700,6 +710,9 @@ export function replaySectors(input: {
 			peak: meter.peak,
 			equity: valuation,
 		});
+		if (at % SLICE_BARS === SLICE_BARS - 1) {
+			yield;
+		}
 	}
 	const marks = timestamps.map((timestamp) => ({
 		timestamp,
