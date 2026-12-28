@@ -199,13 +199,19 @@ async function replay(
 	}
 	const { genome, features } = manifest;
 	// A read error propagates: the delivery fails and the bus retries it (ADR-0073).
-	const candles = await deps.scraper.candles(
-		manifest.symbol,
-		window.from,
-		window.to,
-		window.intervalMs,
-		signal
-	);
+	const [candles, signals] = await Promise.all([
+		deps.scraper.candles(
+			manifest.symbol,
+			window.from,
+			window.to,
+			window.intervalMs,
+			signal
+		),
+		loadSignals(deps, manifest, window),
+	]);
+	if (typeof signals === "string") {
+		return { replay: "failed", reason: signals };
+	}
 	const records = expectedInputDim(genome.rl.horizon, features?.fields)
 		.marketGroups
 		? await deps.scraper.marketRecords(
@@ -215,10 +221,6 @@ async function replay(
 				signal
 			)
 		: undefined;
-	const signals = await loadSignals(deps, manifest, window);
-	if (typeof signals === "string") {
-		return { replay: "failed", reason: signals };
-	}
 	// A late answer must not be replayed once the delivery was abandoned.
 	signal.throwIfAborted();
 	const merged = await withEncoderComponents(

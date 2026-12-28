@@ -375,7 +375,7 @@ describe("model artifacts (ADR-0022)", () => {
 		expect(artifact.normalization.candle.close.count).toBeGreaterThan(0);
 	});
 
-	it("stores where the signal inputs were read, for their replay (ADR-0081 §5)", async () => {
+	it("stores where the signal inputs were read, for their replay (ADR-0081)", async () => {
 		await useTrainedGenome();
 		dataBuffer = new MarketDataBuffer({
 			maxSize: 500,
