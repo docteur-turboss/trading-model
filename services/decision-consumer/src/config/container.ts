@@ -2,6 +2,7 @@ import { createServiceBusClient } from "@trading-model/messaging-client/create-b
 import { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
 import { ModelArtifactReader } from "@trading-model/model-runtime/model-artifact-reader";
 import { ModelManifest } from "@trading-model/model-runtime/model-manifest";
+import { ScraperSignalHistory } from "@trading-model/model-runtime/signals/scraper-signal-history";
 import { createRedisClient } from "@trading-model/persistence/redis-connection-manager";
 import { redisConnectionFromEnv } from "@trading-model/persistence/redis-env";
 import { DurationMs } from "@trading-model/primitives/primitives";
@@ -25,6 +26,7 @@ export async function createDecisionConsumerApp() {
 		promoted: parsePromoted(ENV.PROMOTED_MODELS),
 		trainer: new ModelArtifactReader(ModelManifest, ENV.TRAINER_MODEL_DIR),
 		scraper: new ScraperClient(tls),
+		signals: new ScraperSignalHistory(tls),
 		risk: new RiskClient(tls),
 		audit: new PromotionAudit(createServiceBusClient(ENV)),
 		windowBars: ENV.DECISION_WINDOW_BARS,

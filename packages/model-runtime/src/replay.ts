@@ -294,12 +294,14 @@ export function decideOnLastBar(input: {
 	candles: CandleData[];
 	/** Set for a model that reads the market groups (ADR-0099), with the records of the window. */
 	records?: MarketRecords;
+	/** Set for a model with signal inputs (ADR-0081 §5): read up to the close of the last bar. */
+	signals?: SignalSeries;
 }): LastBarDecision | undefined {
 	const window = cleanCandles(input.candles);
 	if (window.length < MIN_DECISION_BARS) {
 		return undefined;
 	}
-	const steps = candleSteps(window);
+	const steps = withSignalInputs(candleSteps(window), window, input.signals);
 	if (input.records) {
 		addMarketGroups(steps, window, input.records);
 	}
