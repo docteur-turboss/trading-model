@@ -280,11 +280,9 @@ monitoring() {
 	kubectl create configmap grafana-dashboards -n "$ns" --from-file="$infra/dashboards" --dry-run=client -o yaml
 }
 
-# Helm never upgrades CRDs: the Prometheus Operator ones at the operator version of the chart
-# (server-side: too big for apply). The CSI driver issues the SPIFFE certificates of the pods and the
-# admission policy binds them to the pod's ServiceAccount (ADR-0011).
+# The CSI driver issues the SPIFFE certificates of the pods and the admission policy binds them to
+# the pod's ServiceAccount (ADR-0011).
 cluster_prereqs() {
-	helm template prometheus-operator-crds "$ROOT/deploy/k8s/charts/prometheus-operator-crds-33.0.2.tgz" | kubectl apply --server-side --force-conflicts -f - || return 1
 	helm template cert-manager-csi-driver "$ROOT/deploy/k8s/charts/cert-manager-csi-driver-v0.16.1.tgz" \
 		-n cert-manager -f "$ROOT/deploy/k8s/csi-driver/values.yaml" | kubectl apply -f - || return 1
 	kubectl apply -f "$ROOT/deploy/k8s/admission/policy.yaml"
@@ -347,7 +345,7 @@ prune_promtail() {
 }
 
 # The Prometheus Operator was removed (#4699): `kubectl apply` of the overlay never deletes what it
-# created. The CRs go first, so the operator deletes the StatefulSets it made; CRDs stay (N-1 needs them).
+# created. The CRs go first, so the operator deletes the StatefulSets it made. The CRDs are no longer applied; an existing cluster keeps them.
 prune_prometheus_operator() {
 	local ns="$1"
 	kubectl get crd prometheuses.monitoring.coreos.com >/dev/null 2>&1 &&
