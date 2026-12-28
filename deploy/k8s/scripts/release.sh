@@ -15,9 +15,11 @@
 #   release.sh wait-infra <ns>
 #       Waits for MySQL and Redis and the client certificates the migration hooks mount.
 #   release.sh app <ns> <registry> <digests-file> <env>... [-- <helm args>]
-#       helm upgrade --install --atomic --wait of the chart with values.yaml, then values-<env>.yaml
+#       helm upgrade --install --wait of the chart with values.yaml, then values-<env>.yaml
 #       of each <env>, the release digests and the signal registry. The hooks run the migrations.
 #       Its images are pulled on every node first (DaemonSet image-prepull, deleted after).
+#   release.sh stop-statefulsets <ns>
+#       Deletes the trader-trainer and risk-execution StatefulSets before a return to a revision with Deployments.
 #   release.sh template <registry> <digests-file> <env>... [-- <helm args>]
 #       The same chart, rendered (cluster prerequisites check).
 #   release.sh mysql-users <ns> <registry> <digests-file> <env>... [-- <helm args>]
@@ -158,7 +160,15 @@ prepull() {
 	[ -n "$ok" ] || echo "::warning::release.sh: images not all pulled before the rollout: the Recreate pods wait for them"
 }
 
-# A failed upgrade (hook, rollout, timeout) is rolled back by --atomic to the previous revision.
+# Stops the StatefulSets of trader-trainer and risk-execution before a return to a revision that renders them as
+# Deployments: Helm creates the Deployment before it removes the StatefulSet, and both would write the same
+# ReadWriteOnce PVC during the graceful stop (issue #5025).
+stop_statefulsets() {
+	kubectl delete statefulset trader-trainer risk-execution -n "$1" --ignore-not-found --cascade=foreground --wait
+}
+
+# A failed upgrade (hook, rollout, timeout) goes back to the previous revision, after
+# stop_statefulsets; a first install is uninstalled.
 app() {
 	local ns="$1"
 	shift
@@ -166,7 +176,20 @@ app() {
 	# N-1 ran these two as Deployments on the same ReadWriteOnce PVC: Helm creates the StatefulSet before it
 	# removes the Deployment, so stop the Deployment first (ADR-0094).
 	kubectl delete deployment trader-trainer risk-execution -n "$ns" --ignore-not-found --cascade=foreground --wait || return 1
-	helm upgrade --install trading-model "$CHART" -n "$ns" --wait --atomic "${HELM_ARGS[@]}"
+	helm upgrade --install trading-model "$CHART" -n "$ns" --wait "${HELM_ARGS[@]}" && return 0
+	# Only a revision left failed or pending is rolled back: a failure before any revision (render error) leaves N-1 intact.
+	case "$(helm status trading-model -n "$ns" -o json 2>/dev/null | jq -r '.info.status // empty')" in
+	failed | pending-*)
+		if [ "$(helm history trading-model -n "$ns" -o json | jq length)" -lt 2 ]; then
+			helm uninstall trading-model -n "$ns" --wait
+		else
+			local rb=()
+			[[ " $* " == *" --no-hooks "* ]] && rb=(--no-hooks)
+			stop_statefulsets "$ns" && helm rollback trading-model -n "$ns" --wait --timeout "$((15 * FACTOR))m" "${rb[@]}"
+		fi
+		;;
+	esac
+	return 1
 }
 
 template() {
@@ -699,6 +722,7 @@ render) [ $# -ge 3 ] || usage; render "$@" ;;
 apply) [ $# -eq 1 ] || usage; apply_infra "$1" ;;
 wait-infra) [ $# -eq 1 ] || usage; wait_infra "$1" ;;
 app) [ $# -ge 4 ] || usage; app "$@" ;;
+stop-statefulsets) [ $# -eq 1 ] || usage; stop_statefulsets "$1" ;;
 template) [ $# -ge 3 ] || usage; template "$@" ;;
 mysql-users) [ $# -ge 4 ] || usage; mysql_users "$@" ;;
 redis-last) [ $# -eq 1 ] || usage; redis_last "$1" ;;

@@ -85,7 +85,7 @@ lifecycle rules and read them back
 3. Check secrets (SOPS file decrypts with SOPS_AGE_KEY, every key, no CHANGE_ME), ingress hosts and edgeProxy.podCidr (warnings)
 4. Apply the application secrets, install the cluster prerequisites (`release.sh cluster-prereqs`: Prometheus Operator CRDs, cert-manager CSI driver, admission policy of the SPIFFE identities) and check them, apply the node agents
 5. Apply overlay (deploy/k8s/overlays/<env>: namespace, ClusterRoles, databases, observability, SPIFFE CA Issuer, by digest; Redis held), wait for MySQL and Redis
-6. Deploy the services: `release.sh app`, helm upgrade --install --atomic of deploy/helm/trading-model
+6. Deploy the services: `release.sh app`, helm upgrade --install (rolled back on failure) of deploy/helm/trading-model
    (values.yaml + values-<env>.yaml [+ values-<K8S_OVERLAY>.yaml], digests); hooks run the migrations first
 7. Roll Redis, smoke test, `verify-market-data`, then `verify-release` (see "Release verification")
 ```
@@ -121,7 +121,7 @@ The chart sets no `spec.replicas` on a Deployment driven by an HPA (`api-gateway
 
 Rollback is automatic in the `Deploy` workflow:
 
-- a failed "Deploy the services" (hook, rollout, timeout) is undone by `--atomic`: the chart returns to its previous revision;
+- a failed "Deploy the services" (hook, rollout, timeout) is undone by `release.sh app`: it stops the trader-trainer and risk-execution StatefulSets (`stop-statefulsets`), then the chart returns to its previous revision (`helm rollback`; same stop before "Rollback on failure" and the full rollback);
 - a later failure (Redis, smoke test, verify) runs "Rollback on failure": `helm rollback` of the chart, and `release.sh rollback-redis`, which returns the Redis StatefulSets to the revisions recorded before the overlay. Their data is not restored;
 
 The chart rollback restores the images, configuration, NetworkPolicies, PDBs and HPAs of the services. It does not restore the overlay (databases, observability, SPIFFE CA Issuer, CronJobs), the node agents, the CSI driver or the schema: migrations already applied stay applied (ADR-0040). PVCs of the chart are never deleted (`helm.sh/resource-policy: keep`).
