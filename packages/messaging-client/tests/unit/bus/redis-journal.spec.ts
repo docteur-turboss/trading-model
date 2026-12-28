@@ -139,6 +139,24 @@ describe("RedisMessageJournal", () => {
 		});
 	});
 
+	it("should not reject an append whose length guard failed", async () => {
+		const { journal } = setup(async (name) => {
+			if (name === "XTRIM") {
+				throw new Error("timeout");
+			}
+			return name === "EXISTS" ? 1 : "OK";
+		});
+		const warn = jest.spyOn(logger, "warn").mockImplementation(() => logger);
+
+		await expect(
+			journal.append(createMockMessage("payload"), ["trader-trainer"])
+		).resolves.toBeUndefined();
+		expect(warn).toHaveBeenCalledWith(
+			"Journal length guard failed, trimmed at the next publish",
+			expect.anything()
+		);
+	});
+
 	it("should write on a connection of its own, apart from XACK", async () => {
 		const writer = {
 			call: jest.fn(async (_command: string, ..._args: any[]) => "9-0"),
