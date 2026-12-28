@@ -114,6 +114,7 @@ REDIS_USER=risk-execution run --component redis
 [ "$RC" = 0 ] && grep -q "REDIS_RISK_EXECUTION_PASSWORD: SECRETVALUE24" "$WORK/secrets.yaml" && [ "$(calls | sed -n 's|^kubectl rollout restart \([a-z/-]*\).*|\1|p' | paste -sd ' ' -)" = "statefulset/redis statefulset/risk-execution" ] && pass "redis: key set, pod then service restarted" || failed "redis: rc=$RC restarts=$(calls | grep restart)"
 REDIS_USER=exporter run --component redis
 [ "$RC" = 0 ] && [ "$(restarts)" = "" ] && calls | grep -q "restart statefulset/redis" && pass "redis exporter: pod only" || failed "redis exporter: rc=$RC"
+[ "$(calls | grep -c "^kubectl rollout restart")" = "$(calls | grep -c "^kubectl rollout restart .* --as=trading-model-deployer$")" ] && pass "every rollout restart acts as trading-model-deployer" || failed "restart without --as: $(calls | grep restart)"
 REDIS_USER=risk-execution DRY_RUN=true run --component redis
 [ "$RC" = 0 ] && [ -z "$(calls)" ] && pass "redis: DRY_RUN calls nothing" || failed "redis DRY_RUN: rc=$RC"
 

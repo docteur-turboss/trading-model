@@ -12,6 +12,8 @@
 # The new value goes into SECRETS_FILE (SOPS, commit it afterwards), then the Secret is applied.
 # Env: DRY_RUN=true (no file change, apply or restart), NAMESPACE, SECRETS_FILE, and the age key
 # of the environment for sops (SOPS_AGE_KEY or SOPS_AGE_KEY_FILE).
+# K8S_AS (default trading-model-deployer): account every `rollout restart` acts as, the only one the
+# admission policy lets write a workload; the caller needs the `impersonate` right on it.
 
 set -euo pipefail
 
@@ -22,6 +24,7 @@ SECRETS_FILE=${SECRETS_FILE:-deploy/k8s/overlays/staging-local/secrets.enc.yaml}
 # It keeps its scopes unless API_KEY_SCOPES is set; a new key defaults to `read`. The name must match api-keys.ts.
 API_KEY_NAME=${API_KEY_NAME:-op-01}
 API_KEY_SCOPES=${API_KEY_SCOPES:-}
+K8S_AS=${K8S_AS:-trading-model-deployer}
 
 log() { echo "[rotate-secrets] $(date -u +%Y-%m-%dT%H:%M:%SZ) $*"; }
 die() { echo "[rotate-secrets] ERROR: $*" >&2; exit 1; }
@@ -112,7 +115,7 @@ rotate_secret() {
   sops decrypt "$SECRETS_FILE" | kubectl apply -n "$NAMESPACE" -f -
 
   for deployment in "$@"; do
-    kubectl rollout restart "$deployment" -n "$NAMESPACE"
+    kubectl rollout restart "$deployment" -n "$NAMESPACE" --as="$K8S_AS"
   done
   for deployment in "$@"; do
     kubectl rollout status "$deployment" -n "$NAMESPACE" --timeout=120s
@@ -136,7 +139,7 @@ redis_rotate() {
   local workload=deployment/${user}
   [[ "$user" =~ ^(trader-trainer|risk-execution)$ ]] && workload=statefulset/${user}
   [ "$DRY_RUN" = true ] || [ "$user" = exporter ] || {
-    kubectl rollout restart "$workload" -n "$NAMESPACE"
+    kubectl rollout restart "$workload" -n "$NAMESPACE" --as="$K8S_AS"
     kubectl rollout status "$workload" -n "$NAMESPACE" --timeout=120s
   }
 }
