@@ -209,6 +209,54 @@ describe("decideOnLastBar (ADR-0087)", () => {
 		}
 	);
 
+	it("feeds the network the signal inputs of the replay on the same window (ADR-0081 §5)", () => {
+		const { network, weights } = mlp(
+			FEATURE_DIM + AGENT_STATE_DIM + 3,
+			3,
+			4,
+			(idx) => Math.sin(idx * 1.7)
+		);
+		const window = candles.slice(0, 100);
+		const key = "BTC:social:pageviews";
+		const signals = {
+			keys: [key],
+			norms: { [key]: { mean: 1, std: 2 } },
+			signals: [10, 40, 70].map((at, idx) => ({
+				assetId: "BTC",
+				sector: null,
+				area: null,
+				dimension: "social",
+				id: `s${idx}`,
+				observedAt: new Date(window[at].closeTimestamp).toISOString(),
+				confidenceScore: 0.8,
+				payload: { metric: "pageviews", value: idx + 5 },
+			})) as never,
+		};
+		const input = {
+			genome: { network, rl: { horizon: { frameSkip: 1 } } } as PolicyGenome,
+			weights,
+			simulator: SIMULATOR,
+			candles: window,
+		};
+		const step = jest.spyOn(TradingAgent.prototype, "step");
+		const inputsOf = (run: () => unknown) => {
+			step.mockClear();
+			run();
+			return step.mock.calls.map((call) => Array.from(call[0]));
+		};
+		const live = inputsOf(() => decideOnLastBar({ ...input, signals }));
+		const replayed = inputsOf(() =>
+			replayModel({ ...input, testFrom: window[0].timestamp, signals })
+		);
+		const without = inputsOf(() =>
+			decideOnLastBar({ ...input, signals: { ...signals, signals: [] } })
+		);
+		step.mockRestore();
+		expect(live.length).toBeGreaterThan(50);
+		expect(live).toEqual(replayed);
+		expect(live).not.toEqual(without);
+	});
+
 	it("has no decision when a gap leaves fewer than the minimum bars", () => {
 		const decideAfterGap = (kept: number) =>
 			decideOnLastBar({

@@ -121,6 +121,7 @@ const tickOf = (
 			manifest: async () => ({ ...MANIFEST, version }) as never,
 			weights: async () => ({ bytes: WEIGHTS }),
 		},
+		signals: { loadWindow: async () => [] },
 		scraper: {
 			candles: async () => [{} as never],
 			marketRecords: async () => ({ books: [], trades: [] }),
