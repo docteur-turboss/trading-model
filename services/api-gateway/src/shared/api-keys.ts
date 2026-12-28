@@ -16,7 +16,7 @@ export interface ApiKey {
 }
 
 const DAY_MS = 86_400_000;
-const NAME = /^(op|svc)-[a-z0-9-]{1,32}$/;
+const NAME = /^(op-[0-9]{2,4}|svc-[a-z0-9-]{1,32})$/;
 
 const isScope = (scope: string): scope is ApiScope =>
 	(API_SCOPES as readonly string[]).includes(scope);
@@ -53,7 +53,9 @@ export function parseApiKey(entry: string): ApiKey | { error: string } {
 		};
 	}
 	if (!NAME.test(name)) {
-		return { error: "key name must match (op|svc)-[a-z0-9-]{1,32}" };
+		return {
+			error: "key name must match op-[0-9]{2,4} or svc-[a-z0-9-]{1,32}",
+		};
 	}
 	if (scopes.length === 0 || !scopes.every(isScope)) {
 		return {

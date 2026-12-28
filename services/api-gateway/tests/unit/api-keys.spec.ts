@@ -4,23 +4,29 @@ import { PUBLIC_ROUTES } from "../../src/shared/public-routes";
 
 describe("parseApiKey", () => {
 	it("reads name, scopes and secret, the secret after the last colon", () => {
-		expect(parseApiKey("op-alice:read:s3cr3t")).toEqual({
-			name: "op-alice",
+		expect(parseApiKey("op-01:read:s3cr3t")).toEqual({
+			name: "op-01",
 			scopes: ["read"],
 			secret: "s3cr3t",
 		});
 	});
 
+	it("accepts a svc- service name", () => {
+		expect(parseApiKey("svc-edge-proxy:read:s3cr3t")).toMatchObject({
+			name: "svc-edge-proxy",
+		});
+	});
+
 	it("reads an optional UTC expiry before the secret, scopes may hold a colon", () => {
-		expect(parseApiKey("op-a:audit:read:2026-12-31:s3cr3t")).toEqual({
-			name: "op-a",
+		expect(parseApiKey("op-01:audit:read:2026-12-31:s3cr3t")).toEqual({
+			name: "op-01",
 			scopes: ["audit:read"],
 			secret: "s3cr3t",
 			expiresAt: Date.parse("2027-01-01T00:00:00Z"),
 		});
 	});
 
-	it.each([["op-a:read:2026-13-45:s3cr3t"], ["op-a:read:2026-1-1:s3cr3t"]])(
+	it.each([["op-01:read:2026-13-45:s3cr3t"], ["op-01:read:2026-1-1:s3cr3t"]])(
 		"refuses malformed expiry %j without quoting the secret",
 		(entry) => {
 			const result = parseApiKey(entry) as { error: string };
@@ -36,6 +42,8 @@ describe("parseApiKey", () => {
 		["jean dupont:read:s", "key name"],
 		["owner:risk:rearm:s", "key name"],
 		["ops:read:s", "key name"],
+		["op-jean-dupont:read:s", "key name"],
+		["op-1:read:s", "key name"],
 		[`${"a".repeat(65)}:read:s`, "key name"],
 		["op-01:admin:s", "scopes"],
 		["op-01:s", "scopes"],
