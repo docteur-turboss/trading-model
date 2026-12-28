@@ -135,8 +135,8 @@ By `result`:
 - **`rate_limited`** (HTTP 429): the source rate-limits us. Not a
   `fetch_error`: this alert ignores it, and the ticks skipped while the
   429 quarantine lasts (`skipped_quarantine`); `SignalSourceStale` catches a
-  long one. GDELT (`gdelt-legal-news`) rate-limits per IP, shared with other
-  clients: one request per 6 h does not explain every 429. Lower `maxRequestsPerMinute` or move the schedule in
+  long one. A source may rate-limit per IP, shared with other
+  clients: one request per 6 h may not explain every 429. Lower `maxRequestsPerMinute` or move the schedule in
   `signal-registry.json`.
 - **`invalid_payload`**: the source changed its format, or a feed answered 200
   with no markup or a cut XML (the error gives status, type and size when no
