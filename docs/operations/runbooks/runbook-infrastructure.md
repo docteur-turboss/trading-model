@@ -23,7 +23,7 @@ kubectl -n $NS logs redis-0 -c redis-exporter --tail=20      # "WRONGPASS" = use
 The users come from the keys `MYSQL_EXPORTER_PASSWORD` and
 `REDIS_EXPORTER_PASSWORD` ([ENV.md](../../deployment/ENV.md#database-exporters-adr-0056)):
 MySQL user created by Job `db-migrate-user` (runs at every deploy), Redis user
-by `redis.sh` when the pod starts (`kubectl -n $NS rollout restart
+by `redis.sh` when the pod starts (`kubectl --as=trading-model-deployer -n $NS rollout restart
 statefulset/redis` after adding the key).
 
 ### Kubelet TLS (issue #851)
@@ -47,7 +47,7 @@ kubectl -n $NS logs <pod> -c <container> --previous --tail=100
 ```
 
 - Exit after a configuration error (missing env var, Secret key, ConfigMap):
-  fix the overlay or the Secret, then `kubectl -n $NS rollout restart`.
+  fix the overlay or the Secret, then `kubectl --as=trading-model-deployer -n $NS rollout restart`.
 - Dependency down at startup (MySQL, Redis): fix it first,
   the pod recovers by itself.
 - Bad release: roll back

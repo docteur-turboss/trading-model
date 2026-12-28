@@ -48,6 +48,6 @@ creates a new CA; restart every Deployment and the StatefulSets holding an SVID 
 and a `ca.crt` of the new CA:
 
 ```bash
-kubectl rollout restart deployment -n "$NS"
-kubectl rollout restart statefulset prometheus-server trader-trainer risk-execution -n "$NS"   # Prometheus holds an SVID too
+kubectl --as=trading-model-deployer rollout restart deployment -n "$NS"
+kubectl --as=trading-model-deployer rollout restart statefulset prometheus-server trader-trainer risk-execution -n "$NS"   # Prometheus holds an SVID too
 ```

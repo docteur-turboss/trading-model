@@ -50,9 +50,9 @@ before.
 
 ```bash
 # Manual run
-kubectl create job --from=cronjob/db-backup-volumes db-backup-volumes-manual
+kubectl --as=trading-model-deployer create job --from=cronjob/db-backup-volumes db-backup-volumes-manual
 kubectl wait --for=condition=complete job/db-backup-volumes-manual --timeout=15m
-kubectl create job --from=cronjob/db-backup db-backup-manual
+kubectl --as=trading-model-deployer create job --from=cronjob/db-backup db-backup-manual
 ```
 
 The job fails (and its alerts fire) without an age recipient
@@ -75,7 +75,7 @@ checkpoints and the risk-execution state (a run of their own, with its manifest)
   copy is caught up by the next one.
 
 ```bash
-kubectl create job --from=cronjob/db-backup-incremental db-backup-incremental-manual
+kubectl --as=trading-model-deployer create job --from=cronjob/db-backup-incremental db-backup-incremental-manual
 ```
 
 ### Components Backed Up
@@ -293,8 +293,8 @@ ADR-0051. Rows of `market_candles`, `market_tickers`, `market_order_books`, `mar
 
 - **Before the first deploy of an environment (manual):** `MYSQL_RETENTION_PASSWORD` in its SOPS file ([secrets.md](secrets.md)). Without it the `retention` user is not created and `db-retention` fails (`RetentionFailed` / `RetentionStale`).
 - Change the period: edit `RETENTION_DAYS` in the CronJob and deploy. Lowering it deletes the surplus at the next run: check the backups first (the GFS dumps keep 5 years, [Retention](#retention)).
-- Run now: `kubectl -n "$NS" create job retention-manual --from=cronjob/db-retention`, then `kubectl -n "$NS" logs job/retention-manual`.
-- Suspend: `kubectl -n "$NS" patch cronjob db-retention -p '{"spec":{"suspend":true}}'` (`RetentionStale` fires after 36 h).
+- Run now: `kubectl --as=trading-model-deployer -n "$NS" create job retention-manual --from=cronjob/db-retention`, then `kubectl -n "$NS" logs job/retention-manual`.
+- Suspend: `kubectl --as=trading-model-deployer -n "$NS" patch cronjob db-retention -p '{"spec":{"suspend":true}}'` (`RetentionStale` fires after 36 h).
 
 **Metrics** (`/backups/metrics/retention.prom`, served by `backup-metrics-exporter`): `retention_last_run_rows_deleted{table}`, `retention_last_success_timestamp` (kept on failure), `retention_last_status` (1 ok, 0 a table failed), `retention_last_run_duration_seconds`.
 
@@ -372,14 +372,14 @@ restore is explained, acknowledge the loss
 
 ### Kubernetes
 
-`restore-k8s.sh` needs namespace admin rights. Components restore in any order.
+`restore-k8s.sh` needs namespace admin rights and, because the admission policy refuses any workload write from another account, the right to `impersonate` the user `trading-model-deployer` (`K8S_AS`). Components restore in any order.
 
 From a workstation, with the backup files copied locally:
 
 ```bash
-BACKUP_DIR=./backups K8S_NAMESPACE="$NS" BACKUP_AGE_IDENTITY=~/backup-key.txt \
+BACKUP_DIR=./backups K8S_NAMESPACE="$NS" K8S_AS=trading-model-deployer BACKUP_AGE_IDENTITY=~/backup-key.txt \
   bash scripts/restore-k8s.sh                      # mysql,checkpoints,risk
-bash scripts/restore-k8s.sh --timestamp 2026-10-01_020000 --components mysql
+K8S_AS=trading-model-deployer bash scripts/restore-k8s.sh --timestamp 2026-10-01_020000 --components mysql
 ```
 
 A run taken before `risk` was backed up (issue #1933) has no such component:
@@ -480,9 +480,9 @@ are refused until a daily dump taken after it exists. Take one now instead of
 waiting for 02:00, then run the incremental job so the alert clears:
 
 ```bash
-kubectl create job --from=cronjob/db-backup-volumes db-backup-volumes-after-gap   # wait for it first
-kubectl create job --from=cronjob/db-backup db-backup-after-gap
-kubectl create job --from=cronjob/db-backup-incremental db-backup-incremental-after-gap
+kubectl --as=trading-model-deployer create job --from=cronjob/db-backup-volumes db-backup-volumes-after-gap   # wait for it first
+kubectl --as=trading-model-deployer create job --from=cronjob/db-backup db-backup-after-gap
+kubectl --as=trading-model-deployer create job --from=cronjob/db-backup-incremental db-backup-incremental-after-gap
 ```
 
 The instants inside the break cannot be restored. If a restore later has to go

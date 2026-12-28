@@ -63,6 +63,10 @@ kubectl port-forward -n "$NS" svc/edge-proxy 8449:8080 &   # Kubernetes
 curl -sf http://localhost:8449/ping   # Kubernetes (port-forward) or Compose (host port EDGE_PORT)
 ```
 
+### Writing a workload
+
+The admission policy `trading-model-spiffe` refuses any workload write (`rollout restart`, `patch`, `create job`, `set env`) not made as `trading-model-deployer`, `system:masters` included. Runbook commands carry `--as=trading-model-deployer`; the caller needs the `impersonate` right on it.
+
 ### Key dashboards
 
 | Tool         | Kubernetes (`kubectl port-forward -n "$NS" ...`) | Docker Compose (host port)       |

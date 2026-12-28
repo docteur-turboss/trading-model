@@ -150,9 +150,9 @@ deploy.
 ```bash
 NS=trading-model-staging
 sts=mysql   # or: loki (one at a time)
-kubectl -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}'
+kubectl --as=trading-model-deployer -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}'
 kubectl -n "$NS" rollout status "sts/$sts" --timeout=1800s
-kubectl -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":1}}}}'
+kubectl --as=trading-model-deployer -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":1}}}}'
 ```
 
 Check the pod, not the StatefulSet status (a partition hides an old template):
