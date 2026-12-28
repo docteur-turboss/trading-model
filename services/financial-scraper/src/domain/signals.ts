@@ -23,8 +23,8 @@ export const Subject = z.union([
 ]);
 export type Subject = z.infer<typeof Subject>;
 
-/** `{date-N}` in a request URL: the UTC date N days before the collection, YYYYMMDD; `{year}`: its UTC year. */
-export const DATE_PLACEHOLDER = /\{(?:date-(\d{1,3})|year)\}/g;
+/** `{date-N}` in a request URL: the UTC date N days before the collection, YYYYMMDD (`{date-N:iso}`: YYYY-MM-DD); `{year}`: its UTC year. */
+export const DATE_PLACEHOLDER = /\{(?:date-(\d{1,3})(:iso)?|year)\}/g;
 
 export const SourceRequest = z.strictObject({
 	subject: Subject,

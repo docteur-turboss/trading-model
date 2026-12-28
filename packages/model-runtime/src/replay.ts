@@ -29,6 +29,10 @@ import {
 } from "./features/feature-builder";
 import { addMarketGroups, type MarketRecords } from "./features/market-groups";
 import {
+	type SignalSeries,
+	withSignalInputs,
+} from "./features/signal-features";
+import {
 	encoderInference,
 	encoderLayout,
 	zeroLayers,
@@ -231,10 +235,16 @@ export function replayModel(input: {
 	candles: CandleData[];
 	/** Set for a model that reads the market groups (ADR-0099), with the records of the window. */
 	records?: MarketRecords;
+	/** Set for a model with signal inputs (ADR-0081 §5). */
+	signals?: SignalSeries;
 }): SegmentRatios & { feesPaid: number; executionCostPaid: number } {
 	const { genome } = input;
 	const cleaned = cleanCandles(input.candles);
-	let test = candleSteps(cleaned, input.records ? undefined : input.testFrom);
+	let test = withSignalInputs(
+		candleSteps(cleaned, input.records ? undefined : input.testFrom),
+		cleaned,
+		input.signals
+	);
 	if (input.records) {
 		// The groups read the steps of the whole window (step i is candle i + 1): cut after.
 		addMarketGroups(test, cleaned, input.records);
@@ -284,12 +294,14 @@ export function decideOnLastBar(input: {
 	candles: CandleData[];
 	/** Set for a model that reads the market groups (ADR-0099), with the records of the window. */
 	records?: MarketRecords;
+	/** Set for a model with signal inputs (ADR-0081 §5): read up to the close of the last bar. */
+	signals?: SignalSeries;
 }): LastBarDecision | undefined {
 	const window = cleanCandles(input.candles);
 	if (window.length < MIN_DECISION_BARS) {
 		return undefined;
 	}
-	const steps = candleSteps(window);
+	const steps = withSignalInputs(candleSteps(window), window, input.signals);
 	if (input.records) {
 		addMarketGroups(steps, window, input.records);
 	}

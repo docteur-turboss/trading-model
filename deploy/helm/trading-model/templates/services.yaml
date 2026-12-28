@@ -40,7 +40,7 @@ data: {{- include "tm.config" (dict "root" $root "name" $name) | nindent 2 }}
 {{- end }}
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: {{ ternary "StatefulSet" "Deployment" (default false $s.stateful) }}
 metadata:
   name: {{ $name }}
   labels: {{- include "tm.labels" $name | nindent 4 }}
@@ -58,6 +58,11 @@ spec:
   {{- with $s.revisionHistoryLimit }}
   revisionHistoryLimit: {{ . }}
   {{- end }}
+  {{- if $s.stateful }}
+  # Stable pod name <service>-0 (ADR-0094): the backup Role limits pods/exec to it. A StatefulSet
+  # update stops the old pod first; Deployment -> StatefulSet is handled by `release.sh app`.
+  serviceName: {{ $name }}
+  {{- else }}
   {{- with $root.Values.progressDeadlineSeconds }}
   progressDeadlineSeconds: {{ . }}
   {{- end }}
@@ -67,6 +72,7 @@ spec:
     # Drops the surge settings of a RollingUpdate Deployment this one replaces or adopts.
     rollingUpdate: null
     {{- end }}
+  {{- end }}
   selector:
     matchLabels:
       app.kubernetes.io/component: {{ $name }}
@@ -223,7 +229,7 @@ metadata:
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
-    kind: Deployment
+    kind: {{ ternary "StatefulSet" "Deployment" (default false $s.stateful) }}
     name: {{ $name }}
   {{- toYaml $s.hpa | nindent 2 }}
 {{- end }}
@@ -238,7 +244,7 @@ metadata:
 spec:
   targetRef:
     apiVersion: apps/v1
-    kind: Deployment
+    kind: {{ ternary "StatefulSet" "Deployment" (default false $s.stateful) }}
     name: {{ $name }}
   updatePolicy:
     updateMode: "Off"

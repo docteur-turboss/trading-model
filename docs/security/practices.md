@@ -12,7 +12,7 @@ mTLS identities are issued by **cert-manager** through its CSI driver (K8s) or b
 the `certs` job (compose), as files in `/var/run/secrets/spiffe.io` (`tls.crt`,
 `tls.key`, `ca.crt`), consumed via `TLS_*_PATH`. No manual certificate generation
 is required. On K8s the SVID comes from the pod spec, which only the deploy
-identities write. `@trading-model/runtime-http/mtls-auth.ts` reads the caller from
+identity writes (the staging kubeconfig). `@trading-model/runtime-http/mtls-auth.ts` reads the caller from
 the verified URI SAN; a request without a valid SVID is rejected at the TLS
 handshake, in all environments.
 

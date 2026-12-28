@@ -2,6 +2,7 @@ import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
 import { isEventDriven } from "@trading-model/model-runtime/agent/decision-events";
+import { DAY_MS } from "@trading-model/primitives/time";
 import {
 	MODEL_ADMISSION_TOTAL,
 	MODEL_ARTIFACTS_TOTAL,
@@ -14,7 +15,7 @@ import type { WindowSet } from "../domain/genetic-algorithm/generation-types";
 import { SIMULATOR_PARAMS } from "../domain/genetic-algorithm/rl-backend";
 import { summaryFromManifest } from "../domain/genome-summary-builder";
 import type { MarketDataBuffer } from "../domain/market-data-buffer";
-import { DAY_MS, type TradingSymbol } from "../domain/market-data-types";
+import type { TradingSymbol } from "../domain/market-data-types";
 import { assessAdmission } from "../domain/model-admission";
 import type {
 	ModelComponent,
@@ -170,17 +171,24 @@ export class ModelArtifactService {
 				? assessAdmission(result.bestFitnessMeta, last?.test ?? [], attempt)
 				: undefined;
 			const layout = this._layout(isEventDriven(result.bestGenome.rl.horizon));
+			const source =
+				this._dataBuffer.signalKeys.length > 0
+					? this._dataBuffer.signalSource(result.symbol)
+					: undefined;
 			const stored = await models.save({
 				symbol,
 				instanceId: this._deps.instanceId,
 				bestGenome: result.bestGenome,
 				weights: new Float32Array(weights),
-				features: role
-					? {
-							dim: layout.dim - AGENT_STATE_DIM,
-							fields: layout.fields.slice(0, -AGENT_STATE_DIM),
-						}
-					: layout,
+				features: {
+					...(role
+						? {
+								dim: layout.dim - AGENT_STATE_DIM,
+								fields: layout.fields.slice(0, -AGENT_STATE_DIM),
+							}
+						: layout),
+					...(source && { signals: source }),
+				},
 				normalization,
 				summary,
 				admission,

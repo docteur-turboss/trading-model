@@ -12,7 +12,7 @@ Issue #1307 asks for text signals: press RSS feeds, SEC litigation releases, cou
 State on 2026-11-16:
 
 - **A consumer exists, its value is not measured.** The trainer reads numeric signals behind `FEATURE_SIGNAL_INPUTS` (ADR-0081, `SUBJECT:dimension:metric`, value + age + confidence per metric). The with/without measurement is issue #1464, still open. The owner decided to wait for it before implementing text signals; this ADR only fixes the design and lists the tool options.
-- **No enrichment component exists**, and nothing in the cluster has a GPU.
+- **Enrichment is keyword rules** (`services/financial-scraper/src/domain/enrichment.ts`, decision 7); nothing in the cluster has a GPU.
 - **The collector can already fetch text.** A `rest_api` request accepts `format: "text"` (raw body). An RSS or Atom feed is a GET returning XML: it needs an adapter, not a new protocol worker. The repository has no XML parser.
 - **A legal source is in service** (Federal Register document counts, #1289): the `legal` payload (`jurisdiction`) is confirmed for numbers.
 
@@ -31,7 +31,7 @@ Text raises questions numbers do not:
 4. **Point in time.** A document's time is `first_seen_at`. A derived signal is stamped with the enrichment time of the newest document it counts, never earlier. A new tool version does not rewrite past signals: it writes its own metric from its first day of service. A backfill of old documents with a new tool is refused, since its values were not available at the time.
 5. **Entity linking by the registry.** A document is attached to an asset or a sector by aliases declared in the registry (name, ticker, issuer). A document that matches no subject is counted for no one. No statistical entity linking in the first step.
 6. **Deduplication.** The same event seen by several sources counts once: same normalized title hash within 48 h. Near-duplicates (rewritten titles) are out of scope of the first step.
-7. **Enrichment tool: option B**, decided by the owner at the review of this ADR (2026-11-20), from the options below. Volume assumed for the costs: 500 documents a day (about ten feeds); short texts (title + description, about 1,500 input tokens with instructions).
+7. **Enrichment tool: option A**, decided by the owner on #2964 (2026-12-09), from the options below. Volume assumed for the costs: 500 documents a day (about ten feeds); short texts (title + description, about 1,500 input tokens with instructions).
 
    | Option | Run cost | Look-ahead bias | Data leaves the cluster | Licence | Quality on headlines | Operations |
    | --- | --- | --- | --- | --- | --- | --- |
@@ -40,7 +40,7 @@ Text raises questions numbers do not:
    | **C. Local LLM** (7-8 B parameters, quantized, llama.cpp-type server) | Estimate seconds to tens of seconds per text on CPU: 1-3 h CPU a day; 5-8 GB memory | High: pre-training data after much of the history | No | Varies (some Apache 2.0, some community licences) | Good, flexible (entities, event types, structured output) | New service, image and manifests; no GPU in the cluster |
    | **D. External LLM API** (example: Claude Haiku 5.5, $0.10 / $0.50 per million input / output tokens, batches -50 %) | About $0.11 a day, $3.4 a month ($1.7 in batch); grows linearly with volume | High: knowledge cutoff after the history | Yes: the provider processes the texts (a processor for personal data, DPA needed) | Provider terms of use | Best, flexible | First outbound secret and egress rule of the collector; the provider retires models, so the tool version changes under us |
 
-   Chosen for the first step: **A, keyword rules only** (owner decision on #2964, 2026-12-09, replaces B): no model, no native dependency, no separate image. The rules (`services/financial-scraper/src/domain/enrichment.ts`, own keyword list, no third-party lexicon) run at collection; tool and version are stored with the document. `news_sentiment_mean` waits for a later issue, which chooses its tool.
+   Chosen for the first step: **A, keyword rules only**: no model, no native dependency, no separate image. The rules (`services/financial-scraper/src/domain/enrichment.ts`, own keyword list, no third-party lexicon) run at collection; tool and version are stored with the document. `news_sentiment_mean` waits for a later issue, which chooses its tool.
 8. **Sequence.** Implementation issues (migration and table, `rss` adapter and first source, enrichment step, entity aliases in the registry) are opened once #1464 reports (tool chosen: A). If #1464 shows numeric signals do not help the model, text signals wait for a consumer that uses them (the agent hierarchy of ADR-0076).
 
 ## Alternatives Considered

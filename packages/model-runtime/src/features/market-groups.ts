@@ -1,15 +1,14 @@
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { UnixTimestamp, Volume } from "@trading-model/primitives/primitives";
+import { DAY_MS, MINUTE_MS } from "@trading-model/primitives/time";
 import { FEATURE_LAYOUT } from "../feature-vector-codec";
 import {
 	buildFeatures,
 	type CandleStep,
 	createCandleNorms,
-	DAY_MS,
 	updateCandleNorms,
 } from "./feature-builder";
 
-const MINUTE_MS = 60_000;
 const CANDLE_MINUTES = [5, 15, 60] as const;
 /** The candle fields and sliding closes of a bar: the layout without its bias. */
 const CANDLE_WIDTH = FEATURE_LAYOUT.dim - 1;

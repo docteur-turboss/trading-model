@@ -45,7 +45,7 @@ export const createExpressInstrumentation = () =>
 
 /**
  * Starts tracing for a service from its environment (`OTEL_EXPORTER_OTLP_ENDPOINT`,
- * `APP_VERSION`, `INSTANCE_ID`); without an endpoint it does nothing.
+ * `BUILD_VERSION`, `INSTANCE_ID`); without an endpoint it does nothing.
  *
  * Must run before `express` and `https` are loaded: the instrumentations patch
  * modules when they are required, so an SDK started later records no span.
@@ -67,7 +67,7 @@ export function startTelemetry(serviceName: ServiceInstanceName): void {
 			// Jaeger keeps service.name as the process name, not a tag: `job` is what Grafana reads (trace -> logs link).
 			job: serviceName,
 			[SemanticResourceAttributes.SERVICE_VERSION]:
-				process.env.APP_VERSION ?? "1.0.0",
+				process.env.BUILD_VERSION ?? "dev",
 			[SemanticResourceAttributes.SERVICE_INSTANCE_ID]: InstanceId.of(
 				process.env.INSTANCE_ID ?? serviceName
 			),

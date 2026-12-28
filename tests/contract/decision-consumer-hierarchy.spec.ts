@@ -267,6 +267,7 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 					bytes: find(symbol, version)?.bytes as Buffer,
 				}),
 			},
+			signals: { loadWindow: async () => [] },
 			scraper: {
 				marketRecords: async () => ({ books: [], trades: [] }),
 				candles: async (_s, from, to) =>

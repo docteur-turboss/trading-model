@@ -11,6 +11,8 @@
 *.cjs text eol=lf
 *.ts text eol=lf
 *.conf text eol=lf
+# CRLF would stop bun from applying the patch
+*.patch text eol=lf
 *.sql text eol=lf
 Dockerfile* text eol=lf
 *.Dockerfile text eol=lf

@@ -6,37 +6,15 @@ export interface LayerDims {
 	fanOut: number;
 }
 
-interface WeightInitializer {
-	initialize(dims: LayerDims, rng?: () => number): number;
-}
-
-const Zeros: WeightInitializer = { initialize: () => 0 };
-const Random: WeightInitializer = {
-	initialize: (_dims, rng = Math.random) => rng() * 2 - 1,
-};
-const He: WeightInitializer = {
-	initialize: (dims: LayerDims, rng = Math.random) => {
-		const scale = Math.sqrt(2 / dims.fanIn);
-		return sampleGaussian(rng, scale);
-	},
-};
-const Xavier: WeightInitializer = {
-	initialize: (dims: LayerDims, rng = Math.random) => {
-		const limit = Math.sqrt(6 / (dims.fanIn + dims.fanOut));
-		return (rng() * 2 - 1) * limit;
-	},
-};
-const LeCun: WeightInitializer = {
-	initialize: (dims: LayerDims, rng = Math.random) => {
-		const scale = Math.sqrt(1 / dims.fanIn);
-		return sampleGaussian(rng, scale);
-	},
-};
+type WeightInitializer = (dims: LayerDims, rng?: () => number) => number;
 
 export const INITIALIZERS: Record<InitialisationType, WeightInitializer> = {
-	[InitialisationType.Zeros]: Zeros,
-	[InitialisationType.He]: He,
-	[InitialisationType.Xavier]: Xavier,
-	[InitialisationType.LeCun]: LeCun,
-	[InitialisationType.Random]: Random,
+	[InitialisationType.Zeros]: () => 0,
+	[InitialisationType.He]: (dims, rng = Math.random) =>
+		sampleGaussian(rng, Math.sqrt(2 / dims.fanIn)),
+	[InitialisationType.Xavier]: (dims, rng = Math.random) =>
+		(rng() * 2 - 1) * Math.sqrt(6 / (dims.fanIn + dims.fanOut)),
+	[InitialisationType.LeCun]: (dims, rng = Math.random) =>
+		sampleGaussian(rng, Math.sqrt(1 / dims.fanIn)),
+	[InitialisationType.Random]: (_dims, rng = Math.random) => rng() * 2 - 1,
 };

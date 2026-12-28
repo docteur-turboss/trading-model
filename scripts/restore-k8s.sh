@@ -19,6 +19,26 @@ RESTORE_TIMESTAMP="${RESTORE_TIMESTAMP:-latest}"
 DRY_RUN=false
 COMPONENTS="mysql,checkpoints,risk"
 K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model-staging}"
+# Account every kubectl call acts as: an in-cluster restore pod writes Jobs, Pods and
+# CronJobs, which the admission policy only accepts from trading-model-deployer (ADR-0011).
+if [ -n "${K8S_AS:-}" ]; then kubectl() { command kubectl --as="$K8S_AS" "$@"; }; fi
+# In a pod without kubeconfig, --as makes kubectl drop the in-cluster config (client-go
+# DeferredLoadingClientConfig: an overridden config is no longer "default") and call
+# localhost:8080; an explicit kubeconfig of the pod's own ServiceAccount keeps the API server.
+SA_DIR=/var/run/secrets/kubernetes.io/serviceaccount
+if [ -n "${K8S_AS:-}" ] && [ -z "${KUBECONFIG:-}" ] && [ -n "${KUBERNETES_SERVICE_HOST:-}" ] && [ -r "$SA_DIR/token" ]; then
+  KUBECONFIG="$(mktemp)"
+  export KUBECONFIG
+  # shortcut: IPv4 service host only (no [] for IPv6), enough for kind and staging-local.
+  cat >"$KUBECONFIG" <<EOF
+apiVersion: v1
+kind: Config
+clusters: [{name: in-cluster, cluster: {server: "https://${KUBERNETES_SERVICE_HOST}:${KUBERNETES_SERVICE_PORT:-443}", certificate-authority: ${SA_DIR}/ca.crt}}]
+users: [{name: service-account, user: {tokenFile: ${SA_DIR}/token}}]
+contexts: [{name: in-cluster, context: {cluster: in-cluster, user: service-account}}]
+current-context: in-cluster
+EOF
+fi
 # Helper pod writing the risk and checkpoints volumes; default: resolve_helper_image (issue #323).
 RESTORE_HELPER_IMAGE="${RESTORE_HELPER_IMAGE:-}"
 RESTORE_FAILURES=0
@@ -126,12 +146,20 @@ purge_expired_rows() {
     "GRANT SELECT, INSERT, UPDATE ON financial_scraper.audit_chain_state TO 'audit-logger'@'%';" |
     mysql_root_sh "$(mysql_primary_pod)" 'mysql --user=root' ||
     warn "audit-logger grants not applied (no audit-logger user?): run db-migrate-user again"
+  # The image of a new volume gave `scraper` ALL on the database (`_` escaped): back to its own tables.
+  local t
+  {
+    for t in market_candles market_tickers market_order_books market_trade_bars signals signal_documents source_quarantine; do
+      echo "GRANT SELECT, INSERT, UPDATE ON financial_scraper.${t} TO 'scraper'@'%';"
+    done
+    echo "REVOKE IF EXISTS ALL PRIVILEGES ON \`financial\\_scraper\`.* FROM 'scraper'@'%';"
+  } | mysql_root_sh "$(mysql_primary_pod)" 'mysql --user=root' ||
+    warn "scraper rights not limited to its tables: run db-migrate-user again"
   if ! $RUN_RETENTION; then
     warn "--no-retention: rows past their retention stay until the next db-retention run"
     return
   fi
   # `user-only` on an empty volume ran before these tables existed: the retention user has no grant yet.
-  local t
   for t in market_candles market_tickers market_order_books market_trade_bars signals signal_documents audit_events; do
     echo "GRANT SELECT, DELETE ON financial_scraper.${t} TO 'retention'@'%';"
   done | mysql_root_sh "$(mysql_primary_pod)" 'mysql --user=root' ||
@@ -239,13 +267,13 @@ restore_checkpoints() {
 }
 
 # restore_into_volume <component> <volume> <file> <script>
-# Writes backup <file> into volume <volume> of deployment <component>: stops
+# Writes backup <file> into volume <volume> of statefulset <component>: stops
 # it, runs <script> (stdin: the plaintext backup) in a helper pod mounting the
-# volume at /data as the deployment's user, then starts it again. Returns 0
+# volume at /data as the StatefulSet's user, then starts it again. Returns 0
 # once written, 1 after `fail`, 2 in dry-run.
 restore_into_volume() {
   local component="$1" volume="$2" file="$3" script="$4"
-  local deploy="deployment/${component}" pod="${component}-restore"
+  local deploy="statefulset/${component}" pod="${component}-restore"
   local claim uid gid
   claim=$(kube get "$deploy" \
     -o jsonpath="{.spec.template.spec.volumes[?(@.name==\"${volume}\")].persistentVolumeClaim.claimName}" 2>/dev/null || true)

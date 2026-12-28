@@ -618,10 +618,12 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-market-data-stale.md'
 
       # ADR-0036: the signal sources publish daily (SEC, Wikimedia), on working
-      # days (ECB) or hourly (NWS): one day covers every schedule. The failure
+      # days (ECB) or hourly (NWS): one day covers every schedule. A quarantine
+      # (skipped_quarantine) repeats a counted failure: a 429 one is left to
+      # SignalSourceStale, a 403 one was counted as fetch_error. The failure
       # series are born at 0 when the collector starts (zeroCollectionFailures).
       - alert: SignalCollectionFailing
-        expr: sum by (source) (increase(fs_signal_collections_total{result!~"success|not_modified|not_found|rate_limited"}[1d])) > 0
+        expr: sum by (source) (increase(fs_signal_collections_total{result!~"success|not_modified|not_found|rate_limited|skipped_quarantine"}[1d])) > 0
         for: 0m
         labels:
           severity: warning
@@ -652,9 +654,9 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-market-data-stale.md'
 
       # A failed replay is a delivered message: only this counter shows it. The excluded
-      # outcomes are expected (ADR-0076 §7, ADR-0081 §5).
+      # outcomes are expected (ADR-0076 §7).
       - alert: ModelReplayFailing
-        expr: sum by (job) (increase(model_evaluations_total{outcome!~"done|analyst-alone|encoder-alone|signals-unsupported"}[12h])) > 2
+        expr: sum by (job) (increase(model_evaluations_total{outcome!~"done|analyst-alone|encoder-alone"}[12h])) > 2
         labels:
           severity: warning
         annotations:

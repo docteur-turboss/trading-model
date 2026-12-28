@@ -8,7 +8,7 @@
 #
 #   release.sh render <overlay-dir> <registry> <digests-file> [<tag>]
 #       Prints the overlay with every first-party image pinned by digest ("<image> <sha256:...>" per line),
-#       then the observability charts (deploy/k8s/infra/*-values.yaml, then <overlay-dir>/monitoring-values.yaml).
+#       then the observability charts (deploy/k8s/infra/*-values.yaml, then <overlay-dir>/{monitoring,grafana}-values.yaml).
 #   release.sh apply <ns> < app-scope.yaml
 #       Applies the render on stdin without the Redis StatefulSets once they exist (`redis-last`
 #       rolls them). All of it when one of them does not exist yet (first deploy).
@@ -35,12 +35,15 @@
 #       Applies the Prometheus Operator CRDs and the cert-manager CSI driver, pinned (cluster admin).
 #   release.sh pre-migrate-backup <ns> <job> <environment>
 #       MySQL dump from the db-backup CronJob before the migrations, waited for.
-#   release.sh schema-check <ns> <migrations-dir>
-#       Rollback input of deploy.yml: fails when the live schema has migrations the checkout lacks.
+#   release.sh schema-check <ns> <migrations-dir> <release-migrations-dir>
+#       Rollback input of deploy.yml: fails when the live schema has migrations the checkout lacks and the
+#       release's file of one has a `-- contract:` line or is missing (ADR-0040: N-1 runs on an expanded schema).
 #   release.sh prune-network-policies <ns> < app-scope.yaml
 #       Rollback input of deploy.yml: deletes the overlay NetworkPolicies the render lacks.
 #   release.sh prune-promtail
 #       After the node agents: deletes the Promtail objects Alloy replaced (#4688).
+#   release.sh prune-prometheus-operator <ns>
+#       Before the overlay: deletes the Prometheus Operator, its Prometheus and Alertmanager (#4699).
 #   release.sh smoke-test <ns> | verify-market-data <ns> | verify-release <ns> | firing-critical <ns>
 #       Post-deploy gates: health of every service, market data back, the release window.
 #   release.sh migrate-down <ns> [N|all]
@@ -160,6 +163,9 @@ app() {
 	local ns="$1"
 	shift
 	helm_args "$@" && prepull "$ns" || return 1
+	# N-1 ran these two as Deployments on the same ReadWriteOnce PVC: Helm creates the StatefulSet before it
+	# removes the Deployment, so stop the Deployment first (ADR-0094).
+	kubectl delete deployment trader-trainer risk-execution -n "$ns" --ignore-not-found --cascade=foreground --wait || return 1
 	helm upgrade --install trading-model "$CHART" -n "$ns" --wait --atomic "${HELM_ARGS[@]}"
 }
 
@@ -249,21 +255,25 @@ render() {
 	rm -f "$rendered"
 }
 
-# The observability charts, pinned (their CRDs: cluster-prereqs), and what they read
-# from the files compose mounts too: alert rules, Alertmanager config, Grafana provisioning.
+# The observability charts, pinned, and what they read from the files compose mounts too:
+# alert rules, Alertmanager config, Grafana provisioning.
 monitoring() {
-	local overlay="$1" ns="$2" infra="$ROOT/deploy/k8s/infra" charts="$ROOT/deploy/k8s/charts" extra=() sum
+	local overlay="$1" ns="$2" infra="$ROOT/deploy/k8s/infra" charts="$ROOT/deploy/k8s/charts" extra=() gextra=() sum
 	[ ! -f "$overlay/monitoring-values.yaml" ] || extra=(-f "$overlay/monitoring-values.yaml")
-	# Grafana reads its provisioning at startup only: a change rolls the pod.
-	sum=$(cat "$infra/config/datasources.yml" "$infra"/dashboards/* | sha256sum | cut -c1-16)
-	helm template monitoring "$charts/kube-prometheus-stack-94.7.1.tgz" -n "$ns" \
+	[ ! -f "$overlay/grafana-values.yaml" ] || gextra=(-f "$overlay/grafana-values.yaml")
+	# No config reloader (issue #850): a change of values or rules rolls the pod.
+	helm template monitoring "$charts/prometheus-31.3.1.tgz" -n "$ns" \
 		-f "$infra/monitoring-values.yaml" "${extra[@]}" --set "kube-state-metrics.namespaces=$ns" \
-		--set-string "grafana.podAnnotations.checksum/provisioning=$sum" || return 1
+		--set-string "server.podAnnotations.checksum/config=$(cat "$infra/monitoring-values.yaml" "${extra[@]:1}" "$infra/config/alerting.yml" | sha256sum | cut -c1-16)" \
+		--set-string "alertmanager.podAnnotations.checksum/alertmanager-config=$(sha256sum <"$infra/config/alertmanager.yml" | cut -c1-16)" || return 1
+	sum=$(cat "$infra/config/datasources.yml" "$infra"/dashboards/* | sha256sum | cut -c1-16)
+	helm template monitoring "$charts/grafana-14.9.0.tgz" -n "$ns" -f "$infra/grafana-values.yaml" "${gextra[@]}" \
+		--set-string "podAnnotations.checksum/provisioning=$sum" || return 1
 	helm template blackbox-exporter "$charts/prometheus-blackbox-exporter-12.1.1.tgz" -n "$ns" \
 		-f "$infra/blackbox-values.yaml" || return 1
-	printf -- '---\napiVersion: monitoring.coreos.com/v1\nkind: PrometheusRule\nmetadata:\n  name: trading-model\n  namespace: %s\nspec:\n' "$ns"
-	sed 's/^/  /' "$infra/config/alerting.yml"
-	printf -- '---\napiVersion: v1\nkind: Secret\nmetadata:\n  name: alertmanager-config\n  namespace: %s\nstringData:\n  alertmanager.yaml: |\n' "$ns"
+	echo ---
+	kubectl create configmap prometheus-rules -n "$ns" --from-file=alerting.yml="$infra/config/alerting.yml" --dry-run=client -o yaml
+	printf -- '---\napiVersion: v1\nkind: Secret\nmetadata:\n  name: alertmanager-config\n  namespace: %s\nstringData:\n  alertmanager.yml: |\n' "$ns"
 	sed 's/^/    /' "$infra/config/alertmanager.yml"
 	echo ---
 	kubectl create configmap grafana-datasources -n "$ns" --from-file="$infra/config/datasources.yml" --dry-run=client -o yaml
@@ -272,11 +282,13 @@ monitoring() {
 }
 
 # Helm never upgrades CRDs: the Prometheus Operator ones at the operator version of the chart
-# (server-side: too big for apply). The CSI driver issues the SPIFFE certificates of the pods (ADR-0011).
+# (server-side: too big for apply). The CSI driver issues the SPIFFE certificates of the pods and the
+# admission policy binds them to the pod's ServiceAccount (ADR-0011).
 cluster_prereqs() {
 	helm template prometheus-operator-crds "$ROOT/deploy/k8s/charts/prometheus-operator-crds-33.0.2.tgz" | kubectl apply --server-side --force-conflicts -f - || return 1
 	helm template cert-manager-csi-driver "$ROOT/deploy/k8s/charts/cert-manager-csi-driver-v0.16.1.tgz" \
-		-n cert-manager -f "$ROOT/deploy/k8s/csi-driver/values.yaml" | kubectl apply -f -
+		-n cert-manager -f "$ROOT/deploy/k8s/csi-driver/values.yaml" | kubectl apply -f - || return 1
+	kubectl apply -f "$ROOT/deploy/k8s/admission/policy.yaml"
 }
 
 # A destructive migration cannot be undone by migrate-down or the rollback: this dump is the restore point.
@@ -310,10 +322,14 @@ pre_migrate_backup() {
 }
 
 schema_check() {
-	local ns="$1" dir="$2" applied unknown
+	local ns="$1" dir="$2" rdir="$3" applied unknown id
 	kubectl get statefulset mysql -n "$ns" >/dev/null 2>&1 || return 0
 	applied=$(kubectl exec mysql-0 -n "$ns" -c mysql -- sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "SELECT id FROM financial_scraper._migrations"') || return 1
 	unknown=$(comm -23 <(tr -d '\r' <<<"$applied" | sort) <(cd "$dir" && ls | sed -n 's/\.up\.sql$//p' | sort))
+	# A missing file is a refusal too: nothing proves the migration additive.
+	unknown=$(for id in $unknown; do
+		grep -qE '^\s*-- contract: \S' "$rdir/$id.up.sql" 2>/dev/null || [ ! -f "$rdir/$id.up.sql" ] && echo "$id"
+	done || true)
 	[ -z "$unknown" ] || {
 		echo "::error::rollback refused: the live schema is newer than this release, it does not know: $(tr '\n' ' ' <<<"$unknown")(migrations are never undone automatically)" >&2
 		return 1
@@ -333,6 +349,20 @@ prune_network_policies() {
 prune_promtail() {
 	kubectl -n trading-model-node delete --ignore-not-found daemonset/promtail serviceaccount/promtail configmap/promtail service/promtail &&
 		kubectl delete --ignore-not-found clusterrole/promtail clusterrolebinding/promtail
+}
+
+# The Prometheus Operator was removed (#4699): `kubectl apply` of the overlay never deletes what it
+# created. The CRs go first, so the operator deletes the StatefulSets it made; CRDs stay (N-1 needs them).
+prune_prometheus_operator() {
+	local ns="$1"
+	kubectl get crd prometheuses.monitoring.coreos.com >/dev/null 2>&1 &&
+		kubectl -n "$ns" delete --ignore-not-found --wait=true prometheus,alertmanager,prometheusrule --all
+	kubectl -n "$ns" delete --ignore-not-found deployment/monitoring-operator service/monitoring-operator \
+		serviceaccount/monitoring-operator rolebinding/prometheus-operator service/monitoring-alertmanager \
+		service/monitoring-prometheus secret/alertmanager-monitoring-generated &&
+		kubectl delete --ignore-not-found clusterrole/prometheus-operator &&
+		kubectl -n "$ns" delete --ignore-not-found pvc -l app.kubernetes.io/name=prometheus,operator.prometheus.io/name=monitoring &&
+		kubectl -n "$ns" delete --ignore-not-found pvc -l app.kubernetes.io/name=alertmanager,alertmanager=monitoring
 }
 
 # Revision of the Redis StatefulSet before the release ("redis <ControllerRevision>"): the
@@ -377,7 +407,16 @@ cmd_migrate_down() {
   local count="${1:-1}"
 
   # No default: `latest` may lack the .down.sql of the migrations to roll back.
-  : "${MIGRATE_IMAGE:?set it to the db-migrate image (digest) of the release that applied the migrations}"
+  if [[ -z "${MIGRATE_IMAGE:-}" && -n "${MIGRATE_TAG:-}" ]]; then
+    # Same resolution and keyless signature check as the deploy.yml step "Resolve and verify image digests".
+    local reg="${IMAGE_REGISTRY:?set IMAGE_REGISTRY (ghcr.io/<owner>) to resolve MIGRATE_TAG}" digest
+    digest=$(docker buildx imagetools inspect "$reg/db-migrate:$MIGRATE_TAG" --format '{{.Manifest.Digest}}') || exit 1
+    cosign verify "$reg/db-migrate@$digest" \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+      --certificate-identity-regexp "^https://github\.com/${GITHUB_REPOSITORY:?set GITHUB_REPOSITORY (owner/repo)}/\.github/workflows/release\.yml@refs/tags/v" >/dev/null || exit 1
+    MIGRATE_IMAGE="$reg/db-migrate@$digest"
+  fi
+  : "${MIGRATE_IMAGE:?set MIGRATE_IMAGE (db-migrate digest) or MIGRATE_TAG (vX.Y.Z) of the release that applied the migrations}"
 
   if [[ "$count" != "all" && ! "$count" =~ ^[1-9][0-9]*$ ]]; then
     err "Invalid rollback count: $count (use a positive integer or 'all')"
@@ -526,7 +565,7 @@ cmd_verify_market_data() {
 # Query `$1` (URL-encoded PromQL) on the in-cluster Prometheus; prints the JSON
 # answer. Fails when Prometheus does not answer: a missing signal is not a pass.
 prom_query() {
-  kubectl exec -n "$NAMESPACE" prometheus-monitoring-0 -c prometheus -- \
+  kubectl exec -n "$NAMESPACE" prometheus-server-0 -c prometheus-prometheus -- \
     wget -qO- "http://localhost:9090/api/v1/query?query=$1"
 }
 
@@ -553,7 +592,7 @@ critical_alerts() {
 # Reason of the global kill switch of risk-execution (GET /admin/status with its
 # own SVID, from its pod); empty when off or unreachable.
 risk_global_reason() {
-  svid_get deployment/risk-execution risk-execution https://localhost:3000/admin/status \
+  svid_get pod/risk-execution-0 risk-execution https://localhost:3000/admin/status \
     | jq -r '.killSwitch.global // empty' || true
 }
 
@@ -669,9 +708,10 @@ index-build) [ $# -eq 2 ] || usage; index_build "$1" "$2" ;;
 apply-secrets) [ $# -eq 1 ] || usage; apply_secrets "$1" ;;
 cluster-prereqs) [ $# -eq 0 ] || usage; cluster_prereqs ;;
 pre-migrate-backup) [ $# -eq 3 ] || usage; pre_migrate_backup "$@" ;;
-schema-check) [ $# -eq 2 ] || usage; schema_check "$1" "$2" ;;
+schema-check) [ $# -eq 3 ] || usage; schema_check "$1" "$2" "$3" ;;
 prune-network-policies) [ $# -eq 1 ] || usage; prune_network_policies "$1" ;;
 prune-promtail) [ $# -eq 0 ] || usage; prune_promtail ;;
+prune-prometheus-operator) [ $# -eq 1 ] || usage; prune_prometheus_operator "$1" ;;
 smoke-test | verify-market-data | verify-release | firing-critical | migrate-down)
 	[ $# -ge 1 ] || usage
 	NAMESPACE="$1"

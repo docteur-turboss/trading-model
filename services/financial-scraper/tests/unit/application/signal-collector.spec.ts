@@ -12,14 +12,16 @@ jest.mock("@trading-model/contracts/logger-registry", () => ({
 }));
 
 import {
-	recordSourceTerms,
-	restoreFreshness,
 	SignalCollector,
 	type SignalCollectorDeps,
+} from "../../../src/application/signal-collector";
+import {
+	recordSourceTerms,
+	restoreFreshness,
 	scheduledSources,
 	signalUserAgent,
 	zeroCollectionFailures,
-} from "../../../src/application/signal-collector";
+} from "../../../src/application/signal-sources-setup";
 import {
 	SIGNAL_COLLECTIONS_TOTAL,
 	SIGNAL_LAST_SUCCESS,
@@ -306,25 +308,30 @@ describe("SignalCollector", () => {
 		]);
 	});
 
-	it("stores no title and no URL path for a source that names persons", async () => {
+	it("stores no title, URL path or title fingerprint for a source that names persons, keeping a replay idempotent", async () => {
 		const source = {
 			...ONE_REQUEST,
 			adapter: "test-documents",
 			namesPersons: true,
 		};
+		const id = createHash("sha256")
+			.update(JSON.stringify(["test-source", DOCUMENT.key]))
+			.digest("hex");
 
 		await collector().collect(source);
+		await collector().collect(source);
 
-		expect(saveDocuments).toHaveBeenCalledWith([
+		const [first, second] = saveDocuments.mock.calls.map((c: any[]) => c[0][0]);
+		expect(first).toEqual(
 			expect.objectContaining({
 				title: "",
 				url: "https://a.test",
-				contentHash: DOCUMENT.contentHash,
-				id: createHash("sha256")
-					.update(JSON.stringify(["test-source", DOCUMENT.key]))
-					.digest("hex"),
-			}),
-		]);
+				contentHash: id,
+				id,
+			})
+		);
+		expect(first.enrichment).not.toHaveProperty("titleHash");
+		expect(second.id).toBe(first.id);
 	});
 
 	it("does not count, log or quarantine a request cut in flight", async () => {
@@ -453,7 +460,7 @@ describe("SignalCollector", () => {
 
 	it("puts the dates of the collection in place of the {date-N} placeholders", async () => {
 		const url =
-			"https://a.test/pageviews/daily/{date-8}/{date-1}?today={date-0}&y={year}";
+			"https://a.test/pageviews/daily/{date-8}/{date-1}?today={date-0}&day={date-1:iso}&y={year}";
 
 		await collector().collect({
 			...SOURCE,
@@ -463,7 +470,7 @@ describe("SignalCollector", () => {
 		expect(worker).toHaveBeenCalledWith(
 			{
 				...SOURCE.requests[0],
-				url: "https://a.test/pageviews/daily/20261027/20261103?today=20261104&y=2026",
+				url: "https://a.test/pageviews/daily/20261027/20261103?today=20261104&day=2026-11-03&y=2026",
 			},
 			"none",
 			expect.anything(),
@@ -671,6 +678,15 @@ describe("quarantine of a failing source", () => {
 		const counts = await counted();
 		expect(counts["test-source:rate_limited"]).toBe(1);
 		expect(counts["test-source:fetch_error"]).toBeUndefined();
+	});
+
+	it("counts a 2xx with no content (HttpStatusError 202) as fetch_error and quarantines", async () => {
+		const c = collector();
+		fail(202);
+		await c.collect(ONE_REQUEST);
+		expect((await counted())["test-source:fetch_error"]).toBe(1);
+		await ticks(c, 2, ONE_REQUEST);
+		expect(await quarantined()).toBe(1);
 	});
 
 	it("counts a 404 as no fact, never a failure, when the source opts in, and stores the 200s", async () => {

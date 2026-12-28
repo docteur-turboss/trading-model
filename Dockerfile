@@ -5,9 +5,10 @@
 # =============================================================================
 
 # ── Stage 1: Install production dependencies ────────────────────────────────
-FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS deps
+FROM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS deps
 WORKDIR /app
 COPY package.json bun.lock ./
+COPY patches/ patches/
 COPY packages/ packages/
 COPY services/ services/
 # --ignore-scripts: the root "prepare" script runs husky, a dev dependency absent here.
@@ -16,10 +17,11 @@ COPY services/ services/
 RUN bun install --frozen-lockfile --production --ignore-scripts --linker hoisted
 
 # ── Stage 2: Build shared packages + service ────────────────────────────────
-FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS build
+FROM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS build
 ARG SERVICE
 WORKDIR /app
 COPY package.json bun.lock tsconfig.base.json ./
+COPY patches/ patches/
 COPY packages/ packages/
 COPY services/ services/
 RUN bun install --frozen-lockfile --ignore-scripts --linker hoisted
@@ -31,7 +33,7 @@ RUN bun run build
 # Node runtime: Bun exposes neither the peer certificate on HTTPS request
 # sockets nor server.setSecureContext, which SPIFFE mTLS (ADR-0011) relies on
 # for caller identity and SVID rotation.
-FROM node:26.15.0-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3 AS runtime
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runtime
 ARG SERVICE
 WORKDIR /app
 # npm/npx are unused at runtime; their bundled deps (undici, brace-expansion) trip the release scan (ADR-0038).

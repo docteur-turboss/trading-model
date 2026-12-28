@@ -17,6 +17,25 @@ describe("parseApiKey", () => {
 		});
 	});
 
+	it("reads an optional UTC expiry before the secret, scopes may hold a colon", () => {
+		expect(parseApiKey("op-01:audit:read:2026-12-31:s3cr3t")).toEqual({
+			name: "op-01",
+			scopes: ["audit:read"],
+			secret: "s3cr3t",
+			expiresAt: Date.parse("2027-01-01T00:00:00Z"),
+		});
+	});
+
+	it.each([["op-01:read:2026-13-45:s3cr3t"], ["op-01:read:2026-1-1:s3cr3t"]])(
+		"refuses malformed expiry %j without quoting the secret",
+		(entry) => {
+			const result = parseApiKey(entry) as { error: string };
+
+			expect(result.error).toContain("expiry");
+			expect(result.error).not.toContain("s3cr3t");
+		}
+	);
+
 	it.each([
 		["bad name!:read:s", "key name"],
 		["first.last:read:s", "key name"],

@@ -1,9 +1,6 @@
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 
-export {
-	DAILY_MAX_DATA_AGE_MS,
-	DAY_MS,
-} from "@trading-model/model-runtime/features/feature-builder";
+export { DAILY_MAX_DATA_AGE_MS } from "@trading-model/model-runtime/features/feature-builder";
 export type { TradingSymbol } from "@trading-model/primitives/primitives";
 
 import type { CandleNormalizers } from "@trading-model/model-runtime/features/feature-builder";

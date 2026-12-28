@@ -20,7 +20,6 @@ jest.mock("../../../src/config/env", () => ({
 		TLS_CERT_PATH: "/etc/tls/cert.pem",
 		TLS_CA_PATH: "/etc/tls/ca.pem",
 		LOG_LEVEL: "debug",
-		APP_VERSION: "1.0.0",
 		SERVICE_NAME: "financial-scraper",
 		INSTANCE_ID: "instance-1",
 		SYMBOLS_TO_TRACK: [],

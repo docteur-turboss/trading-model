@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-11
-**Related:** [ADR-0020](./0020-database-topology-as-deployed.md) (topology), ADR-0023 (deleted) (registry keys, never `KEYS`), ADR-0019 (deleted) (subscriptions in Redis)
+**Related:** [ADR-0085](./0085-single-mysql-pod-accepted.md) (topology), ADR-0023 (deleted) (registry keys, never `KEYS`), ADR-0019 (deleted) (subscriptions in Redis)
 **Verified by:** `packages/persistence/tests/db/redis.db.spec.ts`, `packages/persistence/tests/unit/redis-env.spec.ts`, `bun run config:check`
 
 ## Context

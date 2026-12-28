@@ -1,6 +1,12 @@
 import type { Signal } from "@trading-model/contracts/wire/signals";
 import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
+import { candleSteps } from "@trading-model/model-runtime/features/feature-builder";
+import {
+	manifestSignals,
+	withSignalInputs,
+} from "@trading-model/model-runtime/features/signal-features";
+import { cleanCandles } from "@trading-model/model-runtime/replay";
 import {
 	eventInputLayout,
 	NETWORK_INPUT_LAYOUT,
@@ -86,6 +92,42 @@ describe("signal inputs (ADR-0081)", () => {
 
 		expect(set).toHaveLength(1);
 		expect(norms[KEY]).toEqual({ mean: 10, std: 1 });
+	});
+
+	it("gives the replay the input vectors of the trainer's test steps, from the manifest fields and statistics (ADR-0081 §5)", () => {
+		const signals = Array.from({ length: CANDLES }, (_u, idx) =>
+			signal(closeOf(idx) + 7, idx % 5, 0.5)
+		);
+		const buffer = bufferWith([KEY, "ETH:social:pageviews"], signals);
+		const test = buffer.getAllWindows(SYMBOL)?.[0].test ?? [];
+		const manifest = manifestSignals({
+			features: {
+				fields: networkInputLayout(buffer.signalKeys).fields,
+				signals: { assetId: "BTC", from: 0 },
+			},
+			normalization: buffer.snapshotNormalization(SYMBOL),
+		});
+		if (typeof manifest !== "object") {
+			throw new Error(`manifest refused: ${manifest}`);
+		}
+		const candles = cleanCandles([
+			...(buffer.getSymbolState(SYMBOL)?.candles ?? []),
+		]);
+		const replayed = withSignalInputs(
+			candleSteps(candles, test[0].timestamp),
+			candles,
+			{ ...manifest, signals }
+		);
+
+		expect(new Set(test.map((step) => step.features.signals[0])).size).toBe(5);
+		expect(replayed.map((step) => step.features.toFloat32Array())).toEqual(
+			test.map((step) => step.features.toFloat32Array())
+		);
+		expect(
+			manifestSignals({
+				features: { fields: [`SignalValue:${KEY}`, `SignalAge:${KEY}`] },
+			})
+		).toBe("signals-incomplete: signal fields out of the ADR-0081 layout");
 	});
 
 	it("keeps the 18 market inputs and the published genome with the flag off", () => {

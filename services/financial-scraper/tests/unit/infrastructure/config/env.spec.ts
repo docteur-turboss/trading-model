@@ -15,7 +15,6 @@ const REQUIRED = {
 	TLS_CERT_PATH: "/etc/tls/cert.pem",
 	TLS_CA_PATH: "/etc/tls/ca.pem",
 	LOG_LEVEL: "debug",
-	APP_VERSION: "1.0.0",
 	SERVICE_NAME: "financial-scraper",
 	INSTANCE_ID: "instance-1",
 };
@@ -76,7 +75,7 @@ describe("env", () => {
 		expect(consoleSpy.mock.calls.flat().join(" ")).toContain(name);
 	});
 
-	it("should refuse binance.vision in production only (ADR-0077)", () => {
+	it("should refuse binance.vision in production only (ADR-0026)", () => {
 		const vision = "https://data-api.binance.vision";
 		expect(load({ BINANCE_BASE_URL: vision }).BINANCE_BASE_URL).toBe(vision);
 		expect(() =>

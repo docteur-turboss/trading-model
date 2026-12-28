@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
+import { DAY_MS, MINUTE_MS } from "@trading-model/primitives/time";
 import { z } from "zod";
 import { ACTION_SET_IDS } from "./agent/action-mapper";
-import { DAY_MS } from "./features/feature-builder";
 import {
 	ActivationType,
 	ConnectionType,
@@ -128,7 +128,14 @@ export const ModelManifestSchema = z.object({
 	/** The best genome without weights: network topology, RL and GA genes. */
 	genome: ManifestGenome,
 	/** `fields[i]` is the meaning of input `i` of the network. */
-	features: z.object({ dim: z.number().int(), fields: z.array(z.string()) }),
+	features: z.object({
+		dim: z.number().int(),
+		fields: z.array(z.string()),
+		/** With `SignalValue:*` fields: the asset route read and the start of the signal window, which ends at the session (ADR-0081 §5). */
+		signals: z
+			.object({ assetId: z.string(), from: z.number().int() })
+			.optional(),
+	}),
 	/** Normalization statistics of the symbol at the end of training. */
 	normalization: z.record(z.string(), z.unknown()),
 	/** Constraint the policy learned under; absent on older manifests (DEFAULT_MAX_EXPOSURE_FRACTION). */
@@ -218,10 +225,11 @@ export const ModelManifest = ModelManifestSchema.pick({
 	role: true,
 	components: true,
 	pooling: true,
-}).extend({ features: ModelManifestSchema.shape.features.optional() });
+}).extend({
+	features: ModelManifestSchema.shape.features.optional(),
+	normalization: ModelManifestSchema.shape.normalization.optional(),
+});
 export type ModelManifest = z.infer<typeof ModelManifest>;
-
-export const MINUTE_MS = 60_000;
 
 /** Bar lengths the scraper serves and the replay supports. */
 export const isSupportedInterval = (intervalMs: number): boolean =>

@@ -64,7 +64,7 @@ const FINANCIAL_SCRAPER_ENV_SCHEMA = BaseEnvSchema.extend({
 			code: "custom",
 			path: ["BINANCE_BASE_URL"],
 			message:
-				"binance.vision is refused in production: its Dataset Terms (CC BY-NC-SA 4.0, §4.2) forbid live trading (ADR-0077)",
+				"binance.vision is refused in production: its Dataset Terms (CC BY-NC-SA 4.0, §4.2) forbid live trading (ADR-0026)",
 		});
 	}
 });

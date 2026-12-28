@@ -1,4 +1,5 @@
 import { getLogger } from "@trading-model/contracts/logger-registry";
+import { DAY_MS } from "@trading-model/primitives/time";
 import {
 	applicableAnchors,
 	type ChainAnchor,
@@ -15,7 +16,7 @@ import type {
 } from "../../domain/ports/audit-chain.port";
 
 /** Margin on the retention: the TTL monitor deletes expired events late. */
-const EXPIRY_GRACE_MS = 86_400_000;
+const EXPIRY_GRACE_MS = DAY_MS;
 
 export interface ChainAuditDeps {
 	reader: AuditChainReaderPort;

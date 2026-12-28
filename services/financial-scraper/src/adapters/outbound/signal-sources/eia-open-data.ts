@@ -1,3 +1,4 @@
+import { DAY_MS } from "@trading-model/primitives/time";
 import { z } from "zod";
 import type { SourceAdapter } from "../../../domain/ports/signal-source.port";
 import {
@@ -5,7 +6,7 @@ import {
 	newYorkLocalToUtc,
 	notBeforeCollection,
 } from "./cftc-cot-legacy";
-import { DAY_MS, MetricParams } from "./common";
+import { MetricParams } from "./common";
 
 /** `GET https://api.eia.gov/v2/<route>/data/?facets[series][]=<id>`: weekly rows, the value a string. */
 const Rows = z.object({

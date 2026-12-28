@@ -5,6 +5,8 @@ Metrics `http_request_duration_seconds` (labels `method`, `path`, `status_class`
 
 ```bash
 NS=trading-model-staging
+JOB=<job label of the alert>
+W=deploy/$JOB   # W=sts/$JOB for trader-trainer and risk-execution (StatefulSets)
 # PROMQ '<promql>': define it first (on-call.md#health-check-endpoints)
 ```
 
@@ -24,7 +26,6 @@ A P95 of 30 s (largest bucket) means "30 s or more", usually timeouts.
 ### Diagnosis
 
 ```bash
-JOB=<job label of the alert>
 # 1. Which routes are slow (P95 per path over 5 min)
 PROMQ "histogram_quantile(0.95,sum by (path,le) (rate(http_request_duration_seconds_bucket{job=\"$JOB\"}[5m])))"
 
@@ -33,7 +34,7 @@ kubectl -n $NS top pods -l app.kubernetes.io/component=$JOB
 kubectl -n $NS get pods -l app.kubernetes.io/component=$JOB
 
 # 3. Dependencies: errors and timeouts in the logs
-kubectl -n $NS logs deploy/$JOB --tail=200 | grep -iE "timeout|ECONN|slow|circuit"
+kubectl -n $NS logs $W --tail=200 | grep -iE "timeout|ECONN|slow|circuit"
 
 # 4. The service itself (prefix with `time` for the latency): /health/ready, see on-call.md#health-check-endpoints
 ```
@@ -49,12 +50,12 @@ Common causes:
    `HighMemoryUsage` firing on the same job.
 3. **A heavy request**: one `path` alone is slow (a market data range
    without limit).
-4. **A recent deploy**: compare with `kubectl -n $NS rollout history deploy/$JOB`.
+4. **A recent deploy**: compare with `kubectl -n $NS rollout history $W`.
 
 ### Remediation
 
 - Dependency: fix it with its runbook; latency drops by itself.
-- Saturation: scale out (`kubectl -n $NS scale deploy/$JOB --replicas=<n>`, or
+- Saturation: scale out (`kubectl -n $NS scale $W --replicas=<n>`, or
   raise the HPA maximum) or raise the CPU / memory limits.
 - Recent deploy: roll back
   ([DEPLOY.md, Rollback](../../deployment/DEPLOY.md#rollback)).
@@ -68,12 +69,12 @@ The alert resolves once the 5 min P95 stays under 5 s.
 ```bash
 # Which routes and status codes fail
 PROMQ "sum by (path,status) (rate(http_requests_total{job=\"$JOB\",status=~\"5..\"}[5m]))"
-kubectl -n $NS logs deploy/$JOB --tail=200 | grep -iE "\"level\":\"error\"|error"
+kubectl -n $NS logs $W --tail=200 | grep -iE "\"level\":\"error\"|error"
 ```
 
 - `503` on `/health/ready` or every route: a dependency is down (readiness
   check names it in the response body, which `wget` drops on a 503: read it with
-  `kubectl -n $NS exec deploy/$JOB -c $JOB -- node -e 'fetch("http://localhost:3001/health/ready").then(r=>r.text()).then(console.log)'`).
+  `kubectl -n $NS exec $W -c $JOB -- node -e 'fetch("http://localhost:3001/health/ready").then(r=>r.text()).then(console.log)'`).
 - `502` / `504` from api-gateway: the target service is down or slow
   (`ServiceDown`, `SLOLatencyFastBurn` on that job).
 - `500` on one route: a bug; the log line carries the stack.
@@ -82,13 +83,13 @@ kubectl -n $NS logs deploy/$JOB --tail=200 | grep -iE "\"level\":\"error\"|error
 
 Fix the dependency, roll back a bad deploy
 ([DEPLOY.md, Rollback](../../deployment/DEPLOY.md#rollback)) or restart a
-stuck pod (`kubectl -n $NS rollout restart deploy/$JOB`). A burn-rate alert
+stuck pod (`kubectl -n $NS rollout restart $W`). A burn-rate alert
 consumes error budget: apply the [error budget policy](../slo.md#error-budget-policy).
 
 ## ErrorLogBurst
 
 ```bash
-kubectl -n $NS logs deploy/$JOB --since=15m | grep '"level":"error"\|ERROR' | sort | uniq -c | sort -rn | head
+kubectl -n $NS logs $W --since=15m | grep '"level":"error"\|ERROR' | sort | uniq -c | sort -rn | head
 ```
 
 Fix the most frequent message with the runbook of its dependency. If the

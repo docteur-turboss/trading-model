@@ -1,5 +1,6 @@
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { Price, Volume } from "@trading-model/primitives/primitives";
+import { DAY_MS } from "@trading-model/primitives/time";
 import {
 	barMove,
 	type DecisionGenome,
@@ -11,6 +12,10 @@ import { MultiAssetWallet } from "./env/multi-asset-wallet";
 import { FINANCING_RATE_PER_YEAR } from "./env/wallet-config";
 import { EpisodeScores } from "./episode-scores";
 import { type CandleStep, candleSteps } from "./features/feature-builder";
+import {
+	type SignalSeries,
+	withSignalInputs,
+} from "./features/signal-features";
 import {
 	type AnalystOutput,
 	cleanCandles,
@@ -482,7 +487,8 @@ function openBar(
 	assets.forEach((asset, idx) => {
 		wallet.setPrice(asset.symbol, steps[idx].price);
 	});
-	wallet.finance((FINANCING_RATE_PER_YEAR * elapsedMs) / (365 * 86_400_000));
+	// 365-day year: financing rate.
+	wallet.finance((FINANCING_RATE_PER_YEAR * elapsedMs) / (365 * DAY_MS));
 	return wallet.marginCall();
 }
 
@@ -561,6 +567,8 @@ export function replaySectors(input: {
 			symbol: string;
 			analyst: SectorNetwork;
 			candles: CandleData[];
+			/** Set for an analyst with signal inputs (ADR-0081 §5). */
+			signals?: SignalSeries;
 		}[];
 		manager: SectorNetwork;
 		pooling: PoolingMode;
@@ -594,15 +602,16 @@ export function replaySectors(input: {
 	);
 	checkNetworks(sectors, widths, allocator);
 	const assets = sectors.flatMap((sector) => sector.assets);
-	const stepsOf = assets.map(
-		(asset) =>
-			new Map<number, CandleStep>(
-				candleSteps(cleanCandles(asset.candles), input.testFrom).map((step) => [
-					step.timestamp,
-					step,
-				])
-			)
-	);
+	const stepsOf = assets.map((asset) => {
+		const cleaned = cleanCandles(asset.candles);
+		return new Map<number, CandleStep>(
+			withSignalInputs(
+				candleSteps(cleaned, input.testFrom),
+				cleaned,
+				asset.signals
+			).map((step) => [step.timestamp, step])
+		);
+	});
 	const timestamps = [...(stepsOf[0]?.keys() ?? [])]
 		.filter((ts) => stepsOf.every((steps) => steps.has(ts)))
 		.sort((left, right) => left - right);

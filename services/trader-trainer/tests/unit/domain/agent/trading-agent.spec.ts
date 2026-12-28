@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it } from "@jest/globals";
-import { ExperienceKind } from "@trading-model/model-runtime/neural-network/type";
 import type { PositiveInt } from "@trading-model/primitives/primitives";
 import {
 	Cash,
@@ -35,9 +34,7 @@ function makeConfig(
 
 function transition() {
 	return {
-		kind: ExperienceKind.QLearning as const,
 		input: new Float32Array([0.5, -0.3, 0.1, 0.8, -1]),
-		output: new Float32Array(0),
 		reward: 1 as never,
 		nextState: new Float32Array([0.1, 0.2, 0.3, 0.9, -1]),
 		done: false,

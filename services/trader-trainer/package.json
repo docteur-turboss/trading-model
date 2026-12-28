@@ -1,6 +1,6 @@
 {
   "name": "trader-trainer",
-  "version": "3.13.0",
+  "version": "3.13.1",
   "description": "Autonomous agents that train to trade on a currency pair",
   "homepage": "https://github.com/docteur-turboss/trading-model#readme",
   "bugs": {
@@ -21,7 +21,6 @@
   "scripts": {
     "build": "tsc",
     "test:coverage": "jest --coverage",
-    "dev": "ts-node src/application/index.ts",
     "bench": "node -r ts-node/register/transpile-only bench/ga-generation.bench.ts",
     "test": "jest",
     "stryker": "stryker run"

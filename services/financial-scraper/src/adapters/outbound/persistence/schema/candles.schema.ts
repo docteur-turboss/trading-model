@@ -6,6 +6,7 @@ import {
 	type TradingSymbol,
 	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
+import { HOUR_MS } from "@trading-model/primitives/time";
 import type { Pool, RowDataPacket } from "mysql2";
 import type {
 	CandleData,
@@ -98,7 +99,7 @@ interface LatestRow extends RowDataPacket {
 }
 
 /** Older candles are past every risk-execution halt threshold (15 min); the bound keeps a read to one hour of rows per symbol, index-build done or not (issue #2592). */
-const LATEST_WINDOW_MS = 3_600_000;
+const LATEST_WINDOW_MS = HOUR_MS;
 /** A slow read fails fast instead of holding one of the 10 pool connections. */
 const LATEST_MAX_EXECUTION_MS = 2_000;
 const LATEST_BRANCH = `(SELECT symbol, CAST(close AS DOUBLE) AS close, close_timestamp AS closeTimestamp FROM market_candles
