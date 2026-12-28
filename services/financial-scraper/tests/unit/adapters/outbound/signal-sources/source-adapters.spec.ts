@@ -555,23 +555,6 @@ describe("rss", () => {
 		);
 	});
 
-	it("reads a GDELT DOC 2.0 article list", () => {
-		const xml = readFileSync(
-			join(
-				__dirname,
-				"../../../../fixtures/signal-sources/gdelt-legal-news.xml"
-			),
-			"utf8"
-		);
-		// Real response truncated (2026-12-10): no weekday in pubDate, same article on several sites.
-		const docs = RSS.normalizeDocuments(xml);
-		expect(docs).toHaveLength(4);
-		expect(docs[0]).toMatchObject({
-			key: expect.stringContaining("dailyadvance.com/news/national/missouri"),
-			publishedAt: "2026-12-10T23:45:00.000Z",
-		});
-	});
-
 	it("reads the EUR-Lex feed: CELEX title, relative CELLAR guid, empty description", () => {
 		const xml = readFileSync(
 			join(__dirname, "../../../../fixtures/signal-sources/eurlex-oj-l.xml"),

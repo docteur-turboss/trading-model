@@ -23,7 +23,7 @@ The project owner then asked that every source be free for any use: no "non-comm
 | Open-Meteo free API | "only for non-commercial purposes" (data CC BY 4.0, service restricted) | No |
 | Binance, `data-api.binance.vision` | Binance Vision Dataset Terms v1.0 (2026-08-26): CC BY-NC-SA 4.0, "commercial licensing is strictly excluded", no "live proprietary trading execution" (§4.2) | No |
 | Mastodon (`mastodon.social`) | No licence found for API data | Not shown |
-| GDELT DOC API | Unrestricted use with citation, but answers 429 ("one every 5 seconds") to a single request | Yes, unusable |
+| GDELT DOC API | Unrestricted use with citation, but answers 429 ("one every 5 seconds") to a single request | Yes, unusable (added later as `gdelt-legal-news`, removed: 429 on most requests, #5005) |
 | SEC EDGAR | sec.gov: "may be copied or further distributed ... without the SEC's permission", cite the SEC | Yes |
 | ECB Data Portal | ECB statistics: free reuse "irrespective of any subsequent commercial or non-commercial use", source quoted, unmodified | Yes |
 | US National Weather Service (`api.weather.gov`) | Public domain, "without charge for any lawful purpose" | Yes |

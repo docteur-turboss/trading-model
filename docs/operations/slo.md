@@ -82,7 +82,6 @@ good (point-in-time sources, ADR-0036).
 | `federal-reserve-press-releases` | until an item leaves the feed | the feed lists the latest releases only |
 | `courtlistener-dockets` | until a docket leaves the newest page, 14 days at most | the request reads the newest page of the filings of the last 14 days |
 | `sec-litigation-releases` | until an item leaves the feed | the feed lists the latest releases only |
-| `gdelt-legal-news` | 1 day | `timespan=1d`, newest 75 articles |
 | `eur-lex` | until an item leaves the feed | each feed lists the latest 100 acts only |
 | Binance candles | not lost | each series restarts from its newest stored candle (`market_candles`) |
 

@@ -133,7 +133,6 @@ A `non-commercial` source carries `restrictions` (clause read, with date) and
 | `federal-reserve-press-releases` | macro | area `US` | every 6 h (RSS 2.0) | none: documents in `signal_documents` (ADR-0084) | public domain, cite the Board (1) |
 | `sec-litigation-releases` | legal | area `US` | every 6 h (RSS 2.0) | none: documents in `signal_documents` (ADR-0084) | public domain, cite the SEC |
 | `courtlistener-dockets` | legal | area `US` | every 6 h (API v4 `search`, `type=d`, nature of suit 850 securities, filed in the last 14 days) | none: documents in `signal_documents` (ADR-0084); docket id, court, filing date, nature of suit only (no party name); key `SIGNAL_KEY_COURTLISTENER` (header `Authorization`, value `Token <key>`) | public domain, cite CourtListener |
-| `gdelt-legal-news` | legal | area `US` | every 6 h (RSS 2.0); frequent 429 (measured 2026-12-10), a fetch failure until the next tick | none: documents in `signal_documents` (ADR-0084) | attribution: "Source: The GDELT Project" (1) |
 | `eur-lex` | legal | area `EA` (euro area bonds) | every 6 h (RSS 2.0, feeds 162 and 165) | none: documents in `signal_documents` (ADR-0084) | metadata CC0, cite EUR-Lex |
 
 After each feed, the stored documents give `news_count` (social) and `legal_event_count:litigation`
