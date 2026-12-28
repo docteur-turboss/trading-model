@@ -51,7 +51,10 @@ run() { # <args...>: fresh state and secrets file; sets OUT and RC
 	again "$@"
 }
 # Same state and secrets file as they are.
-again() { SECRETS_FILE="${FILE:-$WORK/secrets.yaml}" capture bash "$SCRIPT" "$@"; }
+again() {
+	SECRETS_FILE="${FILE:-$WORK/secrets.yaml}" capture bash "$SCRIPT" "$@"
+	! calls | grep "^kubectl rollout restart" | grep -qv -- "--as=trading-model-deployer" || failed "rollout restart without --as: $(calls | grep restart)"
+}
 calls() { cat "$WORK/state/calls" 2>/dev/null || true; }
 restarts() { calls | sed -n 's|.*rollout restart deployment/\([a-z-]*\).*|\1|p' | sort | paste -sd ' ' -; }
 
