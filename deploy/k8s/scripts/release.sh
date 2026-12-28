@@ -180,8 +180,9 @@ app() {
 	if [ "$(helm history trading-model -n "$ns" -o json | jq length)" -lt 2 ]; then
 		helm uninstall trading-model -n "$ns" --wait
 	else
-		stop_statefulsets "$ns" && helm rollback trading-model -n "$ns" --wait --timeout "$((15 * FACTOR))m" \
-			$([[ " $* " == *" --no-hooks "* ]] && echo --no-hooks)
+		local rb=()
+		[[ " $* " == *" --no-hooks "* ]] && rb=(--no-hooks)
+		stop_statefulsets "$ns" && helm rollback trading-model -n "$ns" --wait --timeout "$((15 * FACTOR))m" "${rb[@]}"
 	fi
 	return 1
 }
