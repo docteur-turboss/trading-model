@@ -612,16 +612,18 @@ export function* replaySectorsSliced(input: {
 	);
 	checkNetworks(sectors, widths, allocator);
 	const assets = sectors.flatMap((sector) => sector.assets);
-	const stepsOf = assets.map((asset) => {
+	const stepsOf: Map<number, CandleStep>[] = [];
+	for (const asset of assets) {
 		const cleaned = cleanCandles(asset.candles);
-		return new Map<number, CandleStep>(
-			withSignalInputs(
-				candleSteps(cleaned, input.testFrom),
-				cleaned,
-				asset.signals
-			).map((step) => [step.timestamp, step])
+		const steps = withSignalInputs(
+			candleSteps(cleaned, input.testFrom),
+			cleaned,
+			asset.signals
 		);
-	});
+		stepsOf.push(new Map(steps.map((step) => [step.timestamp, step])));
+		// shortcut: one asset's candleSteps (~0.3 s at full CPU on 145k bars) runs unsliced, slice it if it nears the liveness.
+		yield;
+	}
 	const timestamps = [...(stepsOf[0]?.keys() ?? [])]
 		.filter((ts) => stepsOf.every((steps) => steps.has(ts)))
 		.sort((left, right) => left - right);
@@ -631,6 +633,7 @@ export function* replaySectorsSliced(input: {
 	const series = stepsOf.map((steps) =>
 		timestamps.map((ts) => steps.get(ts) as CandleStep)
 	);
+	yield;
 	const gene = allocator?.network.genome.rl.horizon.decision;
 	const eventK = gene?.mode === "on_event" ? gene.topK : undefined;
 	const engine = ({ genome, weights }: SectorNetwork) =>

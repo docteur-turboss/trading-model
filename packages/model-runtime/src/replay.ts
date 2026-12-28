@@ -264,6 +264,8 @@ export function* replayModelSliced(input: {
 		addMarketGroups(test, cleaned, input.records);
 		test = test.filter((step) => step.timestamp >= input.testFrom);
 	}
+	// shortcut: the prelude above (~0.3 s at full CPU on 145k bars) runs unsliced, slice candleSteps if it nears the liveness.
+	yield;
 	const agent = greedyAgent(genome, input.weights, input.simulator);
 	const curve: number[] = [];
 	yield* playEpisodeSliced(

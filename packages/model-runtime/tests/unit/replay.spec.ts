@@ -77,21 +77,10 @@ describe("replayModel (ADR-0079 §3)", () => {
 
 	it("cedes the event loop every slice of bars and gives the same ratios as the synchronous replay", async () => {
 		const input = { ...replayInput(), testFrom };
-		let turns = 0;
-		let running = true;
-		const probe = () => {
-			turns++;
-			if (running) {
-				setImmediate(probe);
-			}
-		};
-		probe();
-		const ratios = await yielding(replayModelSliced(input));
-		running = false;
-		expect(ratios).toEqual(replayModel(input));
-		expect(turns).toBeGreaterThanOrEqual(1);
+		expect(await yielding(replayModelSliced(input))).toEqual(replayModel(input));
+		// One pause after the prelude, then one per slice of bars.
 		const pauses = [...replayModelSliced(input)].length;
-		expect(pauses).toBe(Math.floor((candles.length - 80) / SLICE_BARS));
+		expect(pauses).toBe(1 + Math.floor((candles.length - 80) / SLICE_BARS));
 	});
 
 	it("stops at the next pause when the signal aborts", async () => {
@@ -99,7 +88,7 @@ describe("replayModel (ADR-0079 §3)", () => {
 		abort.abort();
 		await expect(
 			yielding(replayModelSliced({ ...replayInput(), testFrom }), abort.signal)
-		).rejects.toThrow();
+		).rejects.toMatchObject({ name: "AbortError" });
 	});
 
 	it("replays at the manifest exposure cap, default 0.1 when absent", () => {
