@@ -127,8 +127,9 @@ kubectl -n $NS logs deploy/financial-scraper --since=24h | grep "Signal collecti
 By `result`:
 
 - **`fetch_error`**: the source is down, refuses the request or cannot be
-  reached. SEC EDGAR answers 403 without contact e-mail: check that the
-  GitHub environment secret `SIGNAL_CONTACT_EMAIL` is set and that the
+  reached, or answers 2xx with no content (202, empty body: the error gives
+  status, type and size; do not bypass a bot wall). SEC EDGAR answers 403
+  without contact e-mail: check that the GitHub environment secret `SIGNAL_CONTACT_EMAIL` is set and that the
   `signal-contact` ConfigMap holds it, then restart financial-scraper (it reads
   the e-mail at start).
 - **`rate_limited`** (HTTP 429): the source rate-limits us. Not a
@@ -137,7 +138,9 @@ By `result`:
   long one. GDELT (`gdelt-legal-news`) rate-limits per IP, shared with other
   clients: one request per 6 h does not explain every 429. Lower `maxRequestsPerMinute` or move the schedule in
   `signal-registry.json`.
-- **`invalid_payload`**: the source changed its format. Compare the logged
+- **`invalid_payload`**: the source changed its format, or a feed answered 200
+  with no markup or a cut XML (the error gives status, type and size when no
+  markup came). Compare the logged
   error with the adapter of `src/adapters/outbound/signal-sources/` and its
   fixture; nothing is stored until the adapter is fixed.
 - **`restatement_gap`**: the reread of a split asset lacks a stored session; new bars are not stored (they would mix two scales), so the price stays frozen. Manual
