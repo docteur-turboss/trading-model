@@ -96,9 +96,24 @@ export class MarketDataBuffer {
 		this._windowSplitter.setMarketRecords(symbol, records);
 	}
 
-	/** The signals the next windows of a symbol may read (point-in-time by observedAt). */
-	setSignals(symbol: TradingSymbol, signals: readonly Signal[]): void {
+	private readonly _signalSources = new Map<
+		TradingSymbol,
+		{ assetId: string; from: number } | undefined
+	>();
+
+	/** The signals the next windows of a symbol may read (point-in-time by observedAt), and where they were read; no `source`: none read. */
+	setSignals(
+		symbol: TradingSymbol,
+		signals: readonly Signal[],
+		source?: { assetId: string; from: number }
+	): void {
 		this._windowSplitter.setSignals(symbol, signals);
+		this._signalSources.set(symbol, source);
+	}
+
+	/** Where the signals of a symbol were read, for the manifest `features.signals` (ADR-0081 §5). */
+	signalSource(symbol: TradingSymbol) {
+		return this._signalSources.get(symbol);
 	}
 
 	getCandleCount(symbol: TradingSymbol): number {

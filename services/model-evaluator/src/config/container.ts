@@ -4,6 +4,7 @@ import { createServiceBusClient } from "@trading-model/messaging-client/create-b
 import { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
 import { ModelArtifactReader } from "@trading-model/model-runtime/model-artifact-reader";
 import { ModelManifest } from "@trading-model/model-runtime/model-manifest";
+import { ScraperSignalHistory } from "@trading-model/model-runtime/signals/scraper-signal-history";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 import { buildTlsFromEnv } from "@trading-model/runtime-http/config/tls-paths";
 import { createMessageHandler } from "../adapters/inbound/evaluation-subscriber";
@@ -20,6 +21,7 @@ export async function createModelEvaluatorApp() {
 	const evaluate = createEvaluateModel({
 		trainer: new ModelArtifactReader(ModelManifest, ENV.TRAINER_MODEL_DIR),
 		scraper: new ScraperClient(tls),
+		signals: new ScraperSignalHistory(tls),
 	});
 	const server = await createServer();
 	// A replay is synchronous and memory-hungry: one model at a time.
