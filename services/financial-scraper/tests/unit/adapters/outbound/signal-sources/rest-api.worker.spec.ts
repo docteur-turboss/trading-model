@@ -103,6 +103,16 @@ describe("rest_api worker", () => {
 		});
 	});
 
+	it("rejects a 200 feed without markup as an invalid payload, with status, type and size", async () => {
+		answer("Please wait", { headers: { "content-type": "text/plain" } });
+		await expect(fetchUrl("none", { format: "text" })).rejects.toMatchObject({
+			name: "InvalidPayloadError",
+			message: expect.stringContaining(
+				"HTTP 200 from source.test, text/plain, 11 bytes"
+			),
+		});
+	});
+
 	it("aborts the request in flight when the caller's signal is aborted", async () => {
 		const controller = new AbortController();
 		answer("{}");

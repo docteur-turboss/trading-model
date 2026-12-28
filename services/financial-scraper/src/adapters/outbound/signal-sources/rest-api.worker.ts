@@ -97,6 +97,25 @@ function remember(
 }
 
 /**
+ * A 202 or an empty 2xx (a bot wall, a queue) is a failed fetch, not a new
+ * format; a 200 feed without markup stays an invalid payload. `seen` (status,
+ * type, size) goes in both errors.
+ */
+function checkContent(
+	status: number,
+	text: string,
+	format: string,
+	seen: string
+): void {
+	if (status !== 200 || !text.trim()) {
+		throw new HttpStatusError(`No content: ${seen}`, status);
+	}
+	if (format === "text" && !text.trimStart().startsWith("<")) {
+		throw new InvalidPayloadError(`Body is not XML (${seen})`);
+	}
+}
+
+/**
  * GET of the request URL, JSON body (or CSV / text, as
  * the source declares), 5 MB at most, JSON included. Rejects on a network
  * error, after 3 attempts of 30 s each (only a timeout is retried, at once: the
@@ -180,10 +199,7 @@ export function createRestApiWorker(
 		// Read, then parse: a body cut by the network stays a transport error.
 		const text = await readBounded(response, url.host);
 		const seen = `HTTP ${response.status} from ${url.host}, ${response.headers.get("content-type") ?? "no content-type"}, ${Buffer.byteLength(text)} bytes`;
-		// A 202 or an empty 2xx (a bot wall, a queue) is a failed fetch, not a new format.
-		if (response.status !== 200 || !text.trim()) {
-			throw new HttpStatusError(`No content: ${seen}`, response.status);
-		}
+		checkContent(response.status, text, format, seen);
 		try {
 			return format === "json"
 				? JSON.parse(text)

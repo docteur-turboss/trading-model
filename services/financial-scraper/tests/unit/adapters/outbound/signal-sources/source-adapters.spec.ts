@@ -18,7 +18,10 @@ import { TREASURY_PAR_YIELD_CURVE } from "../../../../../src/adapters/outbound/s
 import { TWELVEDATA_DAILY_PRICES } from "../../../../../src/adapters/outbound/signal-sources/twelvedata-daily-prices";
 import { WIKIMEDIA_PAGEVIEWS } from "../../../../../src/adapters/outbound/signal-sources/wikimedia-pageviews";
 import { enrich } from "../../../../../src/domain/enrichment";
-import type { SourceAdapter } from "../../../../../src/domain/ports/signal-source.port";
+import {
+	InvalidPayloadError,
+	type SourceAdapter,
+} from "../../../../../src/domain/ports/signal-source.port";
 
 /**
  * Payloads as the sources sent them on 2026-11-04 (ECB Data Portal,
@@ -526,6 +529,12 @@ describe("rss", () => {
 				language: "en",
 			},
 		]);
+	});
+
+	it("rejects a feed cut in the middle as an invalid payload", () => {
+		expect(() =>
+			RSS.normalizeDocuments('<rss version="2.0"><channel><item><ti')
+		).toThrow(InvalidPayloadError);
 	});
 
 	it("reads the Federal Reserve feed, BOM and CDATA included", () => {
