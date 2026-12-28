@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The `k8s` CI job (AGENTS.md, CI/CD) on kind: release N-1, the upgrade to this
-# checkout through release.sh (helm upgrade --atomic) with a forced failure and its
+# checkout through release.sh (helm upgrade, rolled back by release.sh) with a forced failure and its
 # rollback, then end-to-end checks. Runs locally too.
 #
 #   tests/k8s/run-kind.sh [step]   # steps: the usage at the end; `delete`: cluster + its images

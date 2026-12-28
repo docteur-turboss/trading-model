@@ -15,7 +15,7 @@
 #   release.sh wait-infra <ns>
 #       Waits for MySQL and Redis and the client certificates the migration hooks mount.
 #   release.sh app <ns> <registry> <digests-file> <env>... [-- <helm args>]
-#       helm upgrade --install --atomic --wait of the chart with values.yaml, then values-<env>.yaml
+#       helm upgrade --install --wait of the chart with values.yaml, then values-<env>.yaml
 #       of each <env>, the release digests and the signal registry. The hooks run the migrations.
 #       Its images are pulled on every node first (DaemonSet image-prepull, deleted after).
 #   release.sh stop-statefulsets <ns>
@@ -167,7 +167,7 @@ stop_statefulsets() {
 	kubectl delete statefulset trader-trainer risk-execution -n "$1" --ignore-not-found --cascade=foreground --wait
 }
 
-# A failed upgrade (hook, rollout, timeout) goes back to the previous revision, like --atomic did, but after
+# A failed upgrade (hook, rollout, timeout) goes back to the previous revision, after
 # stop_statefulsets; a first install is uninstalled.
 app() {
 	local ns="$1"
@@ -177,13 +177,18 @@ app() {
 	# removes the Deployment, so stop the Deployment first (ADR-0094).
 	kubectl delete deployment trader-trainer risk-execution -n "$ns" --ignore-not-found --cascade=foreground --wait || return 1
 	helm upgrade --install trading-model "$CHART" -n "$ns" --wait "${HELM_ARGS[@]}" && return 0
-	if [ "$(helm history trading-model -n "$ns" -o json | jq length)" -lt 2 ]; then
-		helm uninstall trading-model -n "$ns" --wait
-	else
-		local rb=()
-		[[ " $* " == *" --no-hooks "* ]] && rb=(--no-hooks)
-		stop_statefulsets "$ns" && helm rollback trading-model -n "$ns" --wait --timeout "$((15 * FACTOR))m" "${rb[@]}"
-	fi
+	# Only a revision left failed or pending is rolled back: a failure before any revision (render error) leaves N-1 intact.
+	case "$(helm status trading-model -n "$ns" -o json 2>/dev/null | jq -r '.info.status // empty')" in
+	failed | pending-*)
+		if [ "$(helm history trading-model -n "$ns" -o json | jq length)" -lt 2 ]; then
+			helm uninstall trading-model -n "$ns" --wait
+		else
+			local rb=()
+			[[ " $* " == *" --no-hooks "* ]] && rb=(--no-hooks)
+			stop_statefulsets "$ns" && helm rollback trading-model -n "$ns" --wait --timeout "$((15 * FACTOR))m" "${rb[@]}"
+		fi
+		;;
+	esac
 	return 1
 }
 

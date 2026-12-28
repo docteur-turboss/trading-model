@@ -8,7 +8,7 @@ after the rollout (a mysql-0 that only now serves its cert-manager
 certificate gets its users bound, MYSQL_TLS.md).
 db-migrate-user also creates `audit-logger`, `retention` (ADR-0051) and `exporter` (ADR-0056);
 every network user is bound to its client certificate (issue #767): CN = user.
-A failed hook fails the release, which --atomic rolls back.
+A failed hook fails the release, which the failed-upgrade rollback of release.sh undoes.
 */ -}}
 {{- define "tm.userJob" -}}
 apiVersion: batch/v1
