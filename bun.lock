@@ -85,7 +85,7 @@
         "@trading-model/contracts": "*",
         "@trading-model/primitives": "*",
         "ioredis": "^6.2.0",
-        "mysql2": "^3.26.6",
+        "mysql2": "^3.27.0",
         "zod": "^4.6.7",
       },
       "devDependencies": {
@@ -181,7 +181,7 @@
         "@trading-model/primitives": "*",
         "@trading-model/runtime-http": "*",
         "express": "^5.3.0",
-        "mysql2": "^3.26.6",
+        "mysql2": "^3.27.0",
         "prom-client": "^15.1.3",
         "zod": "^4.6.7",
       },
@@ -235,7 +235,7 @@
         "axios": "^1.23.0",
         "express": "^5.3.0",
         "fast-xml-parser": "^5.12.1",
-        "mysql2": "^3.26.6",
+        "mysql2": "^3.27.0",
         "node-cron": "^4.6.0",
         "prom-client": "^15.1.3",
         "zod": "^4.6.7",
@@ -1643,7 +1643,7 @@
 
     "mute-stream": ["mute-stream@3.0.0", "", {}, "sha512-dkEJPVvun4FryqBmZ5KhDo0K9iDXAwn08tMLDinNdRBNPcYEDiWYysLcc6k3mjTMlbP9KyylvRpd4wFtwrT9rw=="],
 
-    "mysql2": ["mysql2@3.26.6", "", { "dependencies": { "aws-ssl-profiles": "^1.1.2", "generate-function": "^2.3.1", "iconv-lite": "^0.7.3", "long": "^5.3.2", "lru.min": "^1.1.5", "sql-escaper": "^1.10.0" }, "peerDependencies": { "@types/node": ">= 8" } }, "sha512-Yspjv8EiJ/L5e7F4I/bOGyMBr46WMRlEwouEBQPmZmGoYVwbAPLcgJC8ebULQ9kmTguLoB9YwKWGCTfJeDPg7g=="],
+    "mysql2": ["mysql2@3.27.0", "", { "dependencies": { "aws-ssl-profiles": "^1.1.2", "generate-function": "^2.3.1", "iconv-lite": "^0.7.3", "long": "^5.3.2", "lru.min": "^1.1.5", "sql-escaper": "^1.10.0" }, "peerDependencies": { "@types/node": ">= 8" } }, "sha512-KpQtTHxL5zxnAgkxeTGxqD7IJozLIXleWLXw814ic07jY/+1N6r2CFjdvzdwGmN8hmKRbkFzWSPigEhpubliLw=="],
 
     "nan": ["nan@2.30.0", "", {}, "sha512-P5mokDkSvCGBz6mZDD/2l+w9QoICRXdCyZ9ONGmTePr40oihJg3Kpn0YU3twKd6PJnwSlLBWNQeOT6yWEV2c4A=="],
 
