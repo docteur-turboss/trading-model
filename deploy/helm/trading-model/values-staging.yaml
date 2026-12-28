@@ -16,7 +16,10 @@ services:
   risk-execution:
     pdb: {maxUnavailable: 1}
     # Spot only while RISK_LIMITS_JSON sets no maxLeverage; paper broker (ADR-0064).
-    config: {FEATURE_ALLOCATOR_LEVERAGE: "true"}
+    config:
+      FEATURE_ALLOCATOR_LEVERAGE: "true"
+      # Name of the `risk:rearm` key in AUTH_TOKENS (secrets.enc.yaml): both change together.
+      RISK_OWNER_ACTOR: op-02
   trader-trainer:
     config:
       # Issue #4381: event-driven decisions, market input groups and extra detectors (ADR-0076 par.5, ADR-0099).
