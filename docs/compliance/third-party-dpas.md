@@ -165,6 +165,21 @@ Provider terms below were read on 2026-11-23 from the providers' public privacy 
 | Mechanism | Provider DPA (to be confirmed by the operator); no transfer mechanism with an EU region and an EU-established provider |
 | Signed by | Operating entity |
 
+### Backblaze B2 (second off-site backup bucket)
+
+Chosen by the operator on 2026-12-28 for `BACKUP_S3_SECONDARY_BUCKET` of `staging`, whose first bucket is a self-hosted MinIO (no third party). The first bucket of production is still to be chosen (sheet above). Terms read on 2026-12-28.
+
+| Field | Value |
+| ----- | ----- |
+| Role | Second off-site copy of every backup (ADR-0033), used from the first staging deploy after 2026-12-28 |
+| Data sent | Same as the off-site store above: `.age` files only, encrypted before upload; Backblaze holds no key |
+| Provider | Backblaze, Inc. (United States) |
+| Region | EU Central, `eu-central-003`: region of the account and of the bucket |
+| Processor? | Storage only; the data is ciphertext to the provider. Backblaze is the controller of the operator's account data ([privacy notice](https://www.backblaze.com/company/policy/privacy)) |
+| Mechanism | US provider: its [DPA for EEA/EU residents](https://www.backblaze.com/company/dpa.html) provides for transfers outside the EEA, even with a bucket in the EU, under the Standard Contractual Clauses (Module 1 for an individual account, as here; Module 2 for an organisation). Backblaze also declares its EU-US Data Privacy Framework certification ([GDPR notice](https://www.backblaze.com/company/policy/gdpr)) |
+| DPA | In place, nothing to sign: it is an addendum to the Terms of Service, accepted when the account is created ([Backblaze help](https://help.backblaze.com/hc/en-us/articles/360004146953-Data-Processing-Addendum)). Account created by the operator on 2026-12-28 |
+| Retention | Staging: `daily/` 7 days, `weekly/` 85 days, `monthly/` 1830 days, each plus 1 day before deletion. Production needs 30 days for `daily/` and a default Object Lock retention ([BACKUP_DR.md](../deployment/BACKUP_DR.md#off-site-immutability), issue #1148) |
+
 ### Audit-anchor S3 bucket (ADR-0027)
 
 | Field | Value |
