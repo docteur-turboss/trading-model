@@ -11,10 +11,11 @@
 2. **Layout.** Three inputs per metric, in list order, after the 18 market inputs and before the agent exposure: `SignalValue:<key>`, `SignalAge:<key>`, `SignalConfidence:<key>`. The network input is `19 + 3 × metrics`; `inputDim` is taken from the encoded steps, and the manifest `features.dim` / `features.fields` describe it.
 3. **As-of join.** At the close of a candle, the value is that of the newest signal with `observedAt` at or before that instant. Age is `log1p(hours since observedAt) / log1p(8760 h)`, capped at 1. Before the first known value: value 0, age 1, confidence 0. Nothing observed later is read, nothing is filtered on age or confidence.
 4. **Normalization.** The value is a z-score with the mean and deviation of the known values in the **training** steps of each window set, clamped to ±5; validation and test never shape them. The statistics of the last window set are stored in the manifest `normalization.signals` (optional field; `formatVersion` and the bus event do not change).
-5. **Consumers.** A manifest with `SignalValue:*` fields needs, at inference, the same list, the same join and `normalization.signals` to build its input; a consumer that cannot refuses the model. `model-evaluator` keeps the manifest as sent and reads both layouts. A stored model whose layout differs from the configured one is not rehydrated (ADR-0078 rule).
+5. **Consumers.** A manifest with `SignalValue:*` fields is played on the keys of its `fields`, in order, with the same join and normalization (`withSignalInputs`, `normalization.signals`), on the signals of the asset route and window start the session read (`features.signals`: `assetId`, `from`; the window ends at the session, 30 days). `model-evaluator` reads them for the model and for each analyst of a sector; a manifest without `normalization.signals` or `features.signals`, with a signal field out of this layout or more inputs than its fields describe is refused (`signals-incomplete: <reason>`). `decision-consumer` still refuses such a model (issue #5008). A stored model whose layout differs from the configured one is not rehydrated (ADR-0078 rule).
 
 ## Consequences
 
 - A signal older than the 30-day window the session reads (`TRAINER_SYMBOL_ASSETS`) counts as unknown.
 - A failed signal read trains the session with unknown signals (zeros, age 1), which the layout cannot tell from "no data yet".
-- Choosing the metrics by the genetic algorithm, text signals and live inference stay out of scope.
+- A session whose signal read failed stores no `features.signals`: its model is refused by the replay, not replayed on signals it never saw.
+- Choosing the metrics by the genetic algorithm and text signals stay out of scope; live inference is issue #5008.

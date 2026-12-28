@@ -218,7 +218,10 @@ describe("TrainingLoop", () => {
 		});
 		signalHistory.loadWindow.mockResolvedValueOnce(many);
 		await runOnce();
-		expect(setSignals).toHaveBeenLastCalledWith(BTC, many);
+		expect(setSignals).toHaveBeenLastCalledWith(BTC, many, {
+			assetId: "BTC",
+			from: NOW - DAY,
+		});
 	});
 
 	it("should train on the stored window ending now, not on the bus", async () => {

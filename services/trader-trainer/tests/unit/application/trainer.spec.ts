@@ -375,6 +375,24 @@ describe("model artifacts (ADR-0022)", () => {
 		expect(artifact.normalization.candle.close.count).toBeGreaterThan(0);
 	});
 
+	it("stores where the signal inputs were read, for their replay (ADR-0081 ง5)", async () => {
+		await useTrainedGenome();
+		dataBuffer = new MarketDataBuffer({
+			maxSize: 500,
+			signalKeys: ["BTC:social:pageviews"],
+		});
+		feed();
+		dataBuffer.setSignals(BTC, [], { assetId: "BTC", from: 5 });
+		const models = fakeStore();
+
+		await build({ models }).train(BTC);
+
+		expect(models.save.mock.calls[0][0].features.signals).toEqual({
+			assetId: "BTC",
+			from: 5,
+		});
+	});
+
 	it("FEATURE_SECTOR_MANAGER also stores and publishes analyst.<symbol> and the manager of its registry sector naming that analyst version (ADR-0076 ยง7)", async () => {
 		await useTrainedGenome();
 		const { trainer, models, publish } = publishing(undefined, {

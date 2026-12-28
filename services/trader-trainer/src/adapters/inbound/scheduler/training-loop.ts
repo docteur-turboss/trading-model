@@ -164,12 +164,13 @@ export class TrainingLoop {
 		}
 		const now = Date.now();
 		try {
+			const from = now - this._deps.signals.windowMs;
 			const signals = await this._deps.signals.history.loadWindow(
 				assetId,
-				now - this._deps.signals.windowMs,
+				from,
 				now
 			);
-			this._deps.dataBuffer.setSignals(symbol, signals);
+			this._deps.dataBuffer.setSignals(symbol, signals, { assetId, from });
 			const found = new Set(signals.map(signalKey));
 			const missing = this._deps.dataBuffer.signalKeys.filter(
 				(key) => !found.has(key)
