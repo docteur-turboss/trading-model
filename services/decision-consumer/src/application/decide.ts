@@ -3,6 +3,7 @@ import { getLogger } from "@trading-model/contracts/logger-registry";
 import {
 	ALLOCATOR_MODEL_SYMBOL,
 	type Intent,
+	type IntentResult,
 	worstPriceFactor,
 } from "@trading-model/contracts/order-intent";
 import { expectedInputDim } from "@trading-model/model-runtime/agent/decision-events";
@@ -49,12 +50,7 @@ type Scraper = Pick<ScraperClient, "candles" | "marketRecords">;
 
 interface Risk {
 	position(symbol: string): Promise<Held>;
-	send(intent: Intent): Promise<{
-		status: string;
-		clientOrderId: string;
-		reason?: string;
-		original?: { status: string; reason?: string };
-	}>;
+	send(intent: Intent): Promise<IntentResult>;
 }
 
 interface Audit {

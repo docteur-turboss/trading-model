@@ -78,9 +78,7 @@ function applyLayerGradients(
 	}
 	const lr = deps.config.learningRate;
 	sgdStep(layer.weights, gradW, lr);
-	if (deps.config.useBias) {
-		sgdStep(layer.bias, gradB, lr);
-	}
+	sgdStep(layer.bias, gradB, lr);
 }
 
 export class BackpropEngine {

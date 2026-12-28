@@ -298,7 +298,7 @@ services:
     terminationGracePeriodSeconds: 120
     env:
       - name: NODE_OPTIONS
-        value: --max-old-space-size=256
+        value: --max-old-space-size=512
       - *instanceId
     volumes:
       - *checkpointsVolume
@@ -306,7 +306,7 @@ services:
       - *checkpointsMount
     resources:
       requests: {cpu: 50m, memory: 256Mi}
-      limits: {cpu: 500m, memory: 512Mi}
+      limits: {cpu: 500m, memory: 1Gi}
     bus: true
 
   risk-execution:

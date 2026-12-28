@@ -4,13 +4,13 @@ import { INITIALIZERS } from "../../../../src/domain/neural-network/initializers
 
 describe("Initializers", () => {
 	test("zeros should return 0", () => {
-		expect(INITIALIZERS.zeros.initialize({ fanIn: 5, fanOut: 3 })).toBe(0);
+		expect(INITIALIZERS.zeros({ fanIn: 5, fanOut: 3 })).toBe(0);
 	});
 
 	test.each(["he", "leCun"] as const)(
 		"%s should default to Math.random",
 		(type) => {
-			const result = INITIALIZERS[type].initialize({ fanIn: 10, fanOut: 5 });
+			const result = INITIALIZERS[type]({ fanIn: 10, fanOut: 5 });
 			expect(Number.isFinite(result)).toBe(true);
 		}
 	);
@@ -20,7 +20,7 @@ describe("Initializers", () => {
 		["random", { fanIn: 0, fanOut: 0 }],
 	] as const)("%s should return a number in [-1, 1]", (type, fans) => {
 		for (let i = 0; i < 100; i++) {
-			const result = INITIALIZERS[type].initialize(fans);
+			const result = INITIALIZERS[type](fans);
 			expect(result).toBeGreaterThanOrEqual(-1);
 			expect(result).toBeLessThanOrEqual(1);
 		}
@@ -32,7 +32,7 @@ describe("Initializers", () => {
 			const draw = (seed: number) => {
 				const rng = makePRNG(seed);
 				return Array.from({ length: 10 }, () =>
-					INITIALIZERS[type].initialize({ fanIn: 10, fanOut: 5 }, rng)
+					INITIALIZERS[type]({ fanIn: 10, fanOut: 5 }, rng)
 				);
 			};
 

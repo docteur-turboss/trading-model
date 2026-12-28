@@ -295,25 +295,32 @@ export class SignalCollector {
 				const documents = await stage("invalid_payload", () =>
 					adapter
 						.normalizeDocuments(payload)
-						.map(({ key, text, ...record }) => ({
-							...record,
-							...(source.namesPersons && {
-								title: "",
-								url: new URL(record.url).origin,
-							}),
-							id: createHash("sha256")
+						.map(({ key, text, ...record }) => {
+							const id = createHash("sha256")
 								.update(JSON.stringify([source.id, key]))
-								.digest("hex"),
-							sourceId: source.id,
-							enrichment: {
-								...enrich(
-									source.allLitigation ? `${text}\nlitigation` : text,
-									this._deps.assets.values()
-								),
-								titleHash: titleHash(record.title),
-								reliability: source.reliabilityScore,
-							},
-						}))
+								.digest("hex");
+							return {
+								...record,
+								// No title, path or title fingerprint (titleHash, contentHash) for a source naming persons; the id stays (replay idempotence, decision #4846).
+								...(source.namesPersons && {
+									title: "",
+									url: new URL(record.url).origin,
+									contentHash: id,
+								}),
+								id,
+								sourceId: source.id,
+								enrichment: {
+									...enrich(
+										source.allLitigation ? `${text}\nlitigation` : text,
+										this._deps.assets.values()
+									),
+									...(!source.namesPersons && {
+										titleHash: titleHash(record.title),
+									}),
+									reliability: source.reliabilityScore,
+								},
+							};
+						})
 				);
 				await stage("store_error", () => this._deps.documents.save(documents));
 				count = documents.length;

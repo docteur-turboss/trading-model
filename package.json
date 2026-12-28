@@ -1,6 +1,6 @@
 {
   "name": "trading-model",
-  "version": "3.13.0",
+  "version": "3.13.1",
   "private": true,
   "workspaces": [
     "packages/*",
@@ -39,9 +39,9 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
     "@commitlint/cli": "^21.3.0",
-    "@stryker-mutator/core": "10.1.1",
-    "@stryker-mutator/jest-runner": "10.1.1",
-    "@stryker-mutator/typescript-checker": "10.1.1",
+    "@stryker-mutator/core": "10.2.0",
+    "@stryker-mutator/jest-runner": "10.2.0",
+    "@stryker-mutator/typescript-checker": "10.2.0",
     "@testcontainers/mysql": "^12.2.2",
     "@testcontainers/redis": "^12.2.3",
     "dependency-cruiser": "18.9.1",

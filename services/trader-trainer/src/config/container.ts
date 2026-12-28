@@ -14,7 +14,6 @@ import { ScraperCandleHistory } from "../adapters/outbound/scraper-candle-histor
 import { runInWorker } from "../adapters/outbound/training-worker/worker-training-runner";
 import { Trainer } from "../application/trainer";
 import { DEFAULT_ASSET_COSTS, parseAssets } from "../domain/asset-costs";
-import { EvictionPolicy } from "../domain/eviction-policy";
 import type { GaTelemetry } from "../domain/genetic-algorithm/ga-telemetry";
 import type { SimulatorCosts } from "../domain/genetic-algorithm/rl-backend";
 import { MarketDataBuffer } from "../domain/market-data-buffer";
@@ -148,8 +147,6 @@ export function createTraderTrainerContainer(
 
 	const dataBuffer = new MarketDataBuffer({
 		maxSize: settings.TRAINER_DATA_WINDOW,
-		maxMemoryBytes: 512 * 1024 * 1024,
-		evictionPolicy: EvictionPolicy.Lru,
 		signalKeys,
 		marketGroups: settings.FEATURE_MARKET_INPUT_GROUPS,
 		onInconsistentCandle: (symbol) =>

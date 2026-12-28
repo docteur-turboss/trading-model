@@ -1,4 +1,3 @@
-import { ExperienceKind } from "@trading-model/model-runtime/neural-network/type";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import { policyNetworkConfig } from "@trading-model/model-runtime/replay";
 import {
@@ -141,9 +140,7 @@ export function rememberTerminal(
 	reward: number
 ): void {
 	pool.remember({
-		kind: ExperienceKind.QLearning,
 		input,
-		output: new Float32Array(0),
 		action,
 		reward: Reward.of(reward),
 		nextState: input,

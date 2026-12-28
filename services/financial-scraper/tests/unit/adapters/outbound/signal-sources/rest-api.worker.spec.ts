@@ -92,6 +92,27 @@ describe("rest_api worker", () => {
 		});
 	});
 
+	it("rejects a 202 with an empty body as a fetch failure, with status, type and size", async () => {
+		answer("", { status: 202, headers: { "content-type": "text/html" } });
+		await expect(fetchUrl()).rejects.toMatchObject({
+			name: "HttpStatusError",
+			status: 202,
+			message: expect.stringContaining(
+				"HTTP 202 from source.test, text/html, 0 bytes"
+			),
+		});
+	});
+
+	it("rejects a 200 feed without markup as an invalid payload, with status, type and size", async () => {
+		answer("Please wait", { headers: { "content-type": "text/plain" } });
+		await expect(fetchUrl("none", { format: "text" })).rejects.toMatchObject({
+			name: "InvalidPayloadError",
+			message: expect.stringContaining(
+				"HTTP 200 from source.test, text/plain, 11 bytes"
+			),
+		});
+	});
+
 	it("aborts the request in flight when the caller's signal is aborted", async () => {
 		const controller = new AbortController();
 		answer("{}");

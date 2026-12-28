@@ -1,20 +1,18 @@
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { isConsistentCandle } from "@trading-model/model-runtime/features/feature-builder";
 import { candleHandler } from "./data-handlers/candle-handler";
-import { EvictionPolicy } from "./eviction-policy";
 import type { SymbolState, TradingSymbol } from "./market-data-types";
 
 interface SymbolStateManagerConfig {
 	maxSize: number;
 	maxMemoryBytes: number;
-	evictionPolicy: EvictionPolicy;
 	/** Called for each candle whose low/high do not bound open/close (it is not stored). */
 	onInconsistentCandle?: (symbol: TradingSymbol) => void;
 }
 
 export class SymbolStateManager {
 	readonly states: Map<TradingSymbol, SymbolState> = new Map();
-	/** Symbols, least recently used first (LRU policy only). */
+	/** Symbols, least recently used first (LRU). */
 	private readonly _accessOrder: TradingSymbol[] = [];
 
 	constructor(private readonly _config: SymbolStateManagerConfig) {}
@@ -32,13 +30,11 @@ export class SymbolStateManager {
 			};
 			this.states.set(symbol, state);
 		}
-		if (this._config.evictionPolicy === EvictionPolicy.Lru) {
-			const idx = this._accessOrder.indexOf(symbol);
-			if (idx !== -1) {
-				this._accessOrder.splice(idx, 1);
-			}
-			this._accessOrder.push(symbol);
+		const idx = this._accessOrder.indexOf(symbol);
+		if (idx !== -1) {
+			this._accessOrder.splice(idx, 1);
 		}
+		this._accessOrder.push(symbol);
 		return state;
 	}
 
@@ -61,9 +57,6 @@ export class SymbolStateManager {
 	}
 
 	private _evictIfNeeded(): void {
-		if (this._config.evictionPolicy !== EvictionPolicy.Lru) {
-			return;
-		}
 		const bytes = (state?: SymbolState) =>
 			state ? candleHandler.estimateMemoryBytes(state) : 0;
 		let total = 0;
