@@ -4,7 +4,7 @@ Manifests: `deploy/k8s/` (Kustomize base, `overlays/<env>`, node agents in `over
 
 ## Prerequisites
 
-- Kubernetes cluster 1.28+ (tested with AKS, EKS, GKE, k3s)
+- Kubernetes cluster within one minor of kubectl 1.32.2, i.e. 1.31 to 1.33 (`deploy.yml`); CI runs kind on 1.32
 - Ingress controller (nginx-ingress recommended)
 - cert-manager for TLS certificate management
 - Default StorageClass for the ReadWriteOnce PVCs (MySQL, Redis,
@@ -15,7 +15,7 @@ Manifests: `deploy/k8s/` (Kustomize base, `overlays/<env>`, node agents in `over
   `verticalpodautoscalers.autoscaling.k8s.io` (VPA, recommendations only: `updateMode: "Off"`,
   the HPAs own scaling, on CPU), cert-manager
   (`ClusterIssuer` `letsencrypt-prod`) and an `IngressClass` named `nginx`
-- Prometheus Operator CRDs (Helm never upgrades CRDs) and the cert-manager CSI driver
+- Prometheus Operator CRDs (kept one release for the N-1 rollback, no longer used; Helm never upgrades CRDs) and the cert-manager CSI driver
   `csi.cert-manager.io` (SPIFFE volumes of every pod, ADR-0011; chart `cert-manager-csi-driver`,
   `deploy/k8s/csi-driver/values.yaml`): `deploy.yml` applies both, pinned, with `release.sh cluster-prereqs`
 - metrics-server (APIService `v1beta1.metrics.k8s.io` `Available`), which the CPU HPAs read; checked when the render has an HPA
@@ -139,7 +139,7 @@ The other external dependencies are free under the conditions below.
 ### Databases
 
 Stores and users: [databases.md](../architecture/databases.md); topology:
-[ADR-0020](../adr/0020-database-topology-as-deployed.md).
+[ADR-0085](../adr/0085-single-mysql-pod-accepted.md).
 
 - MySQL: single primary, no automatic failover. `mysql-pdb` and `risk-execution-pdb`
   use `maxUnavailable: 0` ([ADR-0092](../adr/0092-blocking-pdb-for-mysql-and-risk-execution.md)):
@@ -150,8 +150,8 @@ Stores and users: [databases.md](../architecture/databases.md); topology:
 
 ### Observability Stack
 
-- Charts kube-prometheus-stack (Prometheus Operator, Prometheus, Alertmanager, Grafana,
-  kube-state-metrics) and prometheus-blackbox-exporter, archives in `deploy/k8s/charts/` (rendered offline by
+- Charts prometheus (Prometheus, Alertmanager, kube-state-metrics; no operator, ADR-0011), grafana and
+  prometheus-blackbox-exporter, archives in `deploy/k8s/charts/` (rendered offline by
   `release.sh`; update = `helm pull <chart> --version <v> --repo <url> -d deploy/k8s/charts`, delete the old `.tgz`, change its path in `release.sh`; same for the CRDs and CSI driver);
   Loki, Jaeger, the OTel collector, node-exporter and alloy stay plain manifests
 - **Prometheus** `kubelet` / `cadvisor` jobs: the staging overlays skip the kubelet

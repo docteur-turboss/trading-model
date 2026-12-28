@@ -81,7 +81,7 @@ describe("audit-logger HTTP API (AUDIT_API)", () => {
 			});
 		});
 
-		it("leaves out the empty filters and caps the limit at 1000", async () => {
+		it("leaves out the empty filters and caps the limit at 200", async () => {
 			await get(AUDIT_API.listEvents, "/events?topic=&limit=5000");
 
 			expect(auditRepo.query).toHaveBeenCalledWith({
@@ -90,7 +90,7 @@ describe("audit-logger HTTP API (AUDIT_API)", () => {
 				correlationId: undefined,
 				dateRange: undefined,
 				before: undefined,
-				limit: 1000,
+				limit: 200,
 				withTotal: false,
 			});
 		});

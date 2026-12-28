@@ -1,8 +1,5 @@
 import { describe, expect, it, jest } from "@jest/globals";
-import {
-	ExperienceKind,
-	type QLearningExperience,
-} from "@trading-model/model-runtime/neural-network/type";
+import type { QLearningExperience } from "@trading-model/model-runtime/neural-network/type";
 import type { Reward } from "@trading-model/primitives/primitives";
 import type { NeuralNetwork } from "../../../../src/domain/neural-network/neural-network";
 import { computeReplayTarget } from "../../../../src/domain/neural-network/q-value-computer";
@@ -21,9 +18,7 @@ function makeExperience(
 	overrides: Partial<QLearningExperience> = {}
 ): QLearningExperience {
 	return {
-		kind: ExperienceKind.QLearning,
 		input: new Float32Array([0.1, 0.2]),
-		output: new Float32Array([0.5, 0.2, 0.1]),
 		reward: 1 as unknown as Reward,
 		nextState: new Float32Array([0.3, 0.4]),
 		done: false,

@@ -396,6 +396,23 @@ describe("HttpClient", () => {
 			await expect(promise).rejects.toThrow("timed out");
 			expect(https.request).toHaveBeenCalledTimes(1);
 		});
+
+		it("should stop the retry backoff when the signal aborts", async () => {
+			jest.useFakeTimers();
+			jest.spyOn(Math, "random").mockReturnValue(0.5);
+			const controller = new AbortController();
+			const promise = client.get(API, {
+				...ONE_RETRY,
+				signal: controller.signal,
+			});
+			promise.catch(() => undefined);
+			errorHandler(new Error("read ECONNRESET"));
+			await jest.advanceTimersByTimeAsync(50); // inside the 200 ms backoff
+			controller.abort();
+			await jest.advanceTimersByTimeAsync(0);
+			await expect(promise).rejects.toThrow("read ECONNRESET");
+			expect(https.request).toHaveBeenCalledTimes(1);
+		});
 	});
 
 	describe("response body", () => {

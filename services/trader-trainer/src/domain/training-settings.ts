@@ -4,6 +4,12 @@ import type { EventDrivenMode } from "./genetic-algorithm/genome-rl/types";
 import type { SimulatorCosts } from "./genetic-algorithm/rl-backend";
 import type { DeepReadonly } from "./genetic-algorithm/shared-types";
 
+/** Train/validation/test windowing of the candle series. */
+export type WindowingSettings = Pick<
+	TrainingSettings,
+	"validationSplit" | "walkForwardFolds" | "testSplit"
+>;
+
 /** Training hyper-parameters, resolved from the environment by the composition root. */
 export interface TrainingSettings {
 	/** Fraction of the steps kept for validation, the selection (0..1). */

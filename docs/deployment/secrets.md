@@ -88,13 +88,10 @@ without downtime: `ALTER USER ... RETAIN CURRENT PASSWORD`, Secret, restart,
 earlier run stopped midway) is refused: run
 `ALTER USER '<user>'@'%' DISCARD OLD PASSWORD`, rerun.
 
+Redis: `REDIS_USER=<service|exporter> bash scripts/rotate-secrets.sh --component redis`
+restarts the single `redis` pod, then the service (ADR-0047: no `ACL SETUSER`).
+The bus pauses meanwhile (the AOF keeps the journal): pick a quiet window.
+
 Still manual: `MYSQL_ROOT_PASSWORD`; `MYSQL_EXPORTER_PASSWORD` (restarts the
-single `mysql` pod: quiet window, then rerun `db-migrate-user`); every
-`REDIS_*_PASSWORD`. No Redis user holds `ACL SETUSER` (ADR-0047, decision
-#4153): `redis.sh` creates the ACL users at start from the Secret, so a
-Redis password changes only with a restart of the single `redis` pod. Set
-the new value in the SOPS file, run `release.sh apply-secrets`, then
-`kubectl rollout restart statefulset/redis` and, once it is ready, restart
-the services that use the changed user (`operator` and `exporter` live in
-the `redis` pod). The bus pauses from the Redis restart until those
-services are back: the AOF keeps the journal, pick a quiet window.
+single `mysql` pod: quiet window, then rerun `db-migrate-user`);
+`REDIS_INTERNAL_PASSWORD` (`operator`: probes and operator procedures).

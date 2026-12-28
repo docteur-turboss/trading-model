@@ -4,10 +4,11 @@ import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { deliverToHandler } from "@trading-model/messaging-client/messages.controller";
 import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
-import { DAY_MS } from "@trading-model/model-runtime/features/feature-builder";
 import { MARKET_GROUP_FIELDS } from "@trading-model/model-runtime/features/market-groups";
 import { ModelManifest } from "@trading-model/model-runtime/model-manifest";
 import { replayModel } from "@trading-model/model-runtime/replay";
+import { replaySectors } from "@trading-model/model-runtime/sector-replay";
+import { DAY_MS } from "@trading-model/primitives/time";
 import { createMessageHandler } from "../../src/adapters/inbound/evaluation-subscriber";
 import { createEvaluateModel } from "../../src/application/evaluate-model";
 import {
@@ -93,6 +94,24 @@ const SIGNAL_GENOME = {
 		inputDim: FEATURE_DIM + AGENT_STATE_DIM + 3,
 	},
 };
+const KEY = "BTC:social:pageviews";
+const NORMS = { [KEY]: { mean: 1, std: 2 } };
+const SOURCE = { assetId: "BTC", from: -5 };
+/** A model trained on one signal metric (ADR-0081 §5). */
+const SIGNAL_MODEL = {
+	genome: SIGNAL_GENOME,
+	features: {
+		dim: FEATURE_DIM + AGENT_STATE_DIM + 3,
+		fields: ["SignalValue", "SignalAge", "SignalConfidence"].map(
+			(part) => `${part}:${KEY}`
+		),
+		signals: SOURCE,
+	},
+	normalization: { signals: NORMS },
+};
+const SIGNALS = [{ id: "s-1" }];
+const SERIES = { keys: [KEY], norms: NORMS, signals: SIGNALS };
+const INCOMPLETE = expect.stringMatching(/^signals-incomplete: /);
 /** One-minute candle, or `ms` long. */
 const candle = (index: number, ms = 60_000) =>
 	({
@@ -106,6 +125,9 @@ const RECORDS = { books: [], trades: [] };
 describe("evaluate a published model", () => {
 	const twoBars = async () => [candle(0), candle(1)];
 	const reader = () => jest.fn<Deps["scraper"]["candles"]>(twoBars);
+	const loadWindow = jest.fn<Deps["signals"]["loadWindow"]>(
+		async () => SIGNALS as never
+	);
 	const evaluator = ({
 		manifest = async () => MANIFEST,
 		bytes = BYTES,
@@ -117,6 +139,7 @@ describe("evaluate a published model", () => {
 	} = {}) =>
 		createEvaluateModel({
 			scraper: { candles, marketRecords: async () => RECORDS },
+			signals: { loadWindow },
 			trainer: { manifest, weights: async () => ({ bytes }) },
 		});
 	/** An in-memory run of `symbol`: its record. */
@@ -196,15 +219,24 @@ describe("evaluate a published model", () => {
 		expect(read).not.toHaveBeenCalled();
 	});
 
-	it("fails a sector whose analyst reads signal inputs", async () => {
-		const analyst = { ...MANIFEST, genome: SIGNAL_GENOME } as ModelManifest;
-		expect(
-			await run(
-				composition({ "sector-tech": SECTOR }, analyst),
+	it("replays a sector over an analyst with its own signals, and fails one whose inputs nothing describes (ADR-0081 §5)", async () => {
+		const sector = (analyst: object) =>
+			run(
+				composition({ "sector-tech": SECTOR }, {
+					...MANIFEST,
+					...analyst,
+				} as ModelManifest),
 				twoBars,
 				"sector-tech"
-			)
-		).toMatchObject({ replay: "failed", reason: "signals-unsupported" });
+			);
+		expect(await sector(SIGNAL_MODEL)).toMatchObject({ replay: "done" });
+		expect(loadWindow).toHaveBeenLastCalledWith("BTC", -5, 119_999);
+		expect(
+			jest.mocked(replaySectors).mock.lastCall?.[0].sectors[0].assets[0]
+		).toMatchObject({ signals: SERIES });
+		expect(await sector({ genome: SIGNAL_GENOME })).toMatchObject({
+			reason: INCOMPLETE,
+		});
 	});
 
 	it.each([
@@ -362,7 +394,7 @@ describe("evaluate a published model", () => {
 		});
 
 		it("records why a replay failed: missing candles, replay error, signal inputs", async () => {
-			const failed = (reason: string) => ({ replay: "failed", reason });
+			const failed = (reason: unknown) => ({ replay: "failed", reason });
 			expect(await record(async () => [candle(1)])).toMatchObject(
 				failed("missing-candles")
 			);
@@ -373,7 +405,7 @@ describe("evaluate a published model", () => {
 				failed("replay-error: Expected input size 19, got 22")
 			);
 			expect(await record(twoBars, WINDOW, SIGNAL_GENOME)).toMatchObject(
-				failed("signals-unsupported")
+				failed(INCOMPLETE)
 			);
 		});
 
@@ -394,7 +426,24 @@ describe("evaluate a published model", () => {
 			// Same dimension without the fields in the manifest: signal inputs.
 			expect(await record(twoBars, WINDOW, groups)).toMatchObject({
 				replay: "failed",
-				reason: "signals-unsupported",
+				reason: INCOMPLETE,
+			});
+		});
+
+		it("replays a model on its signals, read as the trainer did, and refuses an incomplete manifest (ADR-0081 §5)", async () => {
+			const replay = (over: object = {}) =>
+				run(async () => windowed({ ...SIGNAL_MODEL, ...over }));
+			expect(await replay()).toMatchObject({ replay: "done" });
+			expect(loadWindow).toHaveBeenLastCalledWith("BTC", -5, 119_999);
+			expect(jest.mocked(replayModel).mock.lastCall?.[0]).toMatchObject({
+				signals: SERIES,
+			});
+			expect(await replay({ normalization: {} })).toMatchObject({
+				reason: `signals-incomplete: no normalization of ${KEY}`,
+			});
+			const features = { ...SIGNAL_MODEL.features, signals: undefined };
+			expect(await replay({ features })).toMatchObject({
+				reason: "signals-incomplete: no signal source",
 			});
 		});
 

@@ -82,7 +82,8 @@ const TRAINER_ENV_SHAPE = {
 	TRAINER_VALIDATION_SPLIT: z.coerce.number().gt(0).lt(1).default(0.15),
 	/** Newest fraction never used by training nor selection; published metrics come from it (ADR-0068). */
 	TRAINER_TEST_SPLIT: z.coerce.number().gt(0).lt(1).default(0.3),
-	TRAINER_WALK_FORWARD_FOLDS: z.coerce.number().int().min(1).max(20).default(1),
+	/** Max 2: from 3 folds the weights carried between generations were trained on a later validation fold (issue #4790). */
+	TRAINER_WALK_FORWARD_FOLDS: z.coerce.number().int().min(1).max(2).default(1),
 	TRAINER_GENERATIONS: z.coerce.number().int().positive().default(50),
 	TRAINER_POPULATION_SIZE: z.coerce.number().int().positive().default(20),
 	TRAINER_TIME_BUDGET_MS: z.coerce.number().int().positive().default(900000),

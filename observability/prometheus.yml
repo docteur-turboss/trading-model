@@ -110,7 +110,7 @@ scrape_configs:
     params:
       module: [http_2xx_no_tls]
     static_configs:
-      - targets: ['http://edge-proxy:8080/ping']
+      - targets: ['http://edge-proxy:8080/health/ready']
         labels:
           service: edge-proxy
     relabel_configs:

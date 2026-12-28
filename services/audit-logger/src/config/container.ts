@@ -4,6 +4,7 @@ import { getLogger } from "@trading-model/contracts/logger-registry";
 import { createDbConfigFromEnv } from "@trading-model/persistence/mysql-env";
 import { createPingPool } from "@trading-model/persistence/mysql-ping";
 import { DurationMs } from "@trading-model/primitives/primitives";
+import { DAY_MS } from "@trading-model/primitives/time";
 import { startJobLoop } from "@trading-model/runtime-http/timer-handle";
 import { createPool, type Pool } from "mysql2/promise";
 import { createMessageHandler } from "../adapters/inbound/subscription/audit-subscriber";
@@ -15,7 +16,6 @@ import {
 import { AuditRepository } from "../adapters/outbound/persistence/audit-repository";
 import { ChainAudit } from "../application/audit-chain/chain-audit";
 import { createServer, PING_TIMEOUT_MS } from "../application/server";
-import { MS_PER_DAY } from "../domain/audit-chain";
 import type { ChainAuditMetricsPort } from "../domain/ports/audit-chain.port";
 import { createBusClient } from "./broker-setup";
 import { ENV } from "./env";
@@ -92,7 +92,7 @@ export function createChainAudit(
 		reader: new MySqlAuditChainReader(pool),
 		state: new MySqlChainState(pool),
 		anchors,
-		retentionMs: retentionDays * MS_PER_DAY,
+		retentionMs: retentionDays * DAY_MS,
 		metrics: CHAIN_METRICS,
 	});
 }

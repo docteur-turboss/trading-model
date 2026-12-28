@@ -2,7 +2,7 @@ import type { Pool, RowDataPacket } from "mysql2";
 import {
 	jsonQuarantineStore,
 	type QuarantineStore,
-} from "../../../application/source-quarantine";
+} from "../../../domain/ports/quarantine-store.port";
 
 /** Ban deadlines of one quarantine table in MySQL `source_quarantine` (migration 019). */
 export const createMySqlQuarantineStore = (

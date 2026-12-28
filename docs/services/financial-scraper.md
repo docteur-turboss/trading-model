@@ -86,7 +86,7 @@ Schema v1, the model of the design note's §1: `src/domain/signals.ts`
   (asset type, dimension) pairs it can feed), `accessPolicy`,
   `reliabilityScore`, an adapter, a cron `schedule` and its requests (subject
   `assetId`, `sector` or `area`, `dimension`, HTTPS URL, adapter `params`). A URL may
-  hold `{date-N}`: the UTC date N days before the collection, as YYYYMMDD; `{year}`: its UTC year.
+  hold `{date-N}`: the UTC date N days before the collection, as YYYYMMDD (`{date-N:iso}`: YYYY-MM-DD); `{year}`: its UTC year.
 - **Signal**: an envelope (`sourceId`, `dimension`, `assetId`, `sector` or `area`,
   `observedAt`, `ingestedAt`, `confidenceScore`) and the canonical `payload` of
   its dimension: a measure (`metric`, `value`, `unit`, optional `details`) plus
@@ -117,7 +117,7 @@ A `non-commercial` source carries `restrictions` (clause read, with date) and
 | `ecb-hicp-annual-rate` | macro | area `EA` | daily 11:17 UTC (HICP is monthly) | `hicp_annual_rate` | attribution: "Source: ECB statistics" (1) |
 | `ecb-deposit-facility-rate` | macro | area `EA` | weekdays 15:35 UTC (changes are irregular) | `deposit_facility_rate` | attribution: "Source: ECB statistics" (1) |
 | `ecb-euro-reference-rates` | macro | area `EA` | weekdays 16:07 UTC (after the ECB release) | `eur_{usd,gbp,chf,jpy}_reference_rate` | attribution: "Source: ECB statistics" (1) |
-| `fred-us-macro` | macro | area `US` (AAPL, MSFT, JPM, XOM, JNJ, WHEAT, GLD) | daily 13:47 UTC; key `SIGNAL_KEY_FRED`, 1000 requests a day declared (FRED sets none) | `DFF` fed funds rate (Board of Governors, daily), `CPIAUCSL` CPI (BLS, monthly), `UNRATE` unemployment (BLS, monthly), `GDPC1` real GDP (BEA, quarterly); `observedAt` = end of the vintage day (`realtime_start`, UTC), a revision is a second signal. Left out: ICE BofA credit spreads (third-party copyright) | attribution: FRED notice (third-party series need the owner's permission) (1) |
+| `fred-us-macro` | macro | area `US` (AAPL, MSFT, JPM, XOM, JNJ, WHEAT, GLD) | daily 13:47 UTC; key `SIGNAL_KEY_FRED`, 1000 requests a day declared (FRED sets none) | `DFF` fed funds rate (Board of Governors, daily; vintages asked from 2025-01-01, FRED refuses over 2000 vintage dates: move it to a later date before mid-2030, which re-keys the signals), `CPIAUCSL` CPI (BLS, monthly), `UNRATE` unemployment (BLS, monthly), `GDPC1` real GDP (BEA, quarterly); `observedAt` = end of the vintage day (`realtime_start`, UTC), a revision is a second signal. Left out: ICE BofA credit spreads (third-party copyright) | attribution: FRED notice (third-party series need the owner's permission) (1) |
 | `sec-edgar-eps-diluted` | fundamental | `AAPL`, `MSFT`, `JPM`, `XOM`, `JNJ` | daily | `us-gaap:EarningsPerShareDiluted` | attribution: SEC (1) |
 | `sec-edgar-revenue` | fundamental | equities with a `cik` alias | daily | `us-gaap:Revenues` (tags `Revenues`, `RevenueFromContractWithCustomerExcludingAssessedTax`, `SalesRevenueNet`) | attribution: SEC (1) |
 | `sec-edgar-core-facts` | fundamental | equities with a `cik` alias | daily | `us-gaap:{OperatingIncomeLoss,NetIncomeLoss,Assets,Liabilities,StockholdersEquity,CashAndCashEquivalentsAtCarryingValue}`, `dei:EntityCommonStockSharesOutstanding` | attribution: SEC (1) |
@@ -132,8 +132,7 @@ A `non-commercial` source carries `restrictions` (clause read, with date) and
 | `federal-register-documents` | legal | sectors `crypto` (SEC, CFTC), `technology` (FTC) | daily | `documents_final_rules`, `documents_proposed_rules`, `documents_notices` | public domain (1) |
 | `federal-reserve-press-releases` | macro | area `US` | every 6 h (RSS 2.0) | none: documents in `signal_documents` (ADR-0084) | public domain, cite the Board (1) |
 | `sec-litigation-releases` | legal | area `US` | every 6 h (RSS 2.0) | none: documents in `signal_documents` (ADR-0084) | public domain, cite the SEC |
-| `courtlistener-dockets` | legal | area `US` | every 6 h (API v4 `dockets`, nature of suit 850 securities) | none: documents in `signal_documents` (ADR-0084); docket id, court, filing date, nature of suit only (no party name); key `SIGNAL_KEY_COURTLISTENER` (header `Authorization`, value `Token <key>`) | public domain, cite CourtListener |
-| `gdelt-legal-news` | legal | area `US` | every 6 h (RSS 2.0); frequent 429 (measured 2026-12-10), a fetch failure until the next tick | none: documents in `signal_documents` (ADR-0084) | attribution: "Source: The GDELT Project" (1) |
+| `courtlistener-dockets` | legal | area `US` | every 6 h (API v4 `search`, `type=d`, nature of suit 850 securities, filed in the last 14 days) | none: documents in `signal_documents` (ADR-0084); docket id, court, filing date, nature of suit only (no party name); key `SIGNAL_KEY_COURTLISTENER` (header `Authorization`, value `Token <key>`) | public domain, cite CourtListener |
 | `eur-lex` | legal | area `EA` (euro area bonds) | every 6 h (RSS 2.0, feeds 162 and 165) | none: documents in `signal_documents` (ADR-0084) | metadata CC0, cite EUR-Lex |
 
 After each feed, the stored documents give `news_count` (social) and `legal_event_count:litigation`

@@ -11,7 +11,7 @@ Services, topics and calls: [container diagram](system-overview.md#2-c4-level-2-
 - **Owner:** `financial-scraper`
 - **Core entities:** Candle, Ticker, OrderBook
 - **External dependencies:** Binance API (market data); the public signal sources of `services/financial-scraper/src/config/signal-registry.json` (ADR-0036, ADR-0075, ADR-0080)
-- **Publishes:** nothing since ADR-0078: the trainer reads candles through the scraper API.
+- **Publishes:** nothing since ADR-0078: the trainer reads market data through the scraper API.
 - **Signals (ADR-0036):** collected and served at `GET /v2/financial-scraper/signals/assets/:assetId`; trader-trainer reads the same history from the scraper directly, and feeds it to the network only when `FEATURE_SIGNAL_INPUTS` is on (default off, ADR-0081, input mask ADR-0082).
 
 ### 2. Training Context
@@ -19,7 +19,7 @@ Services, topics and calls: [container diagram](system-overview.md#2-c4-level-2-
 - **Owner:** `trader-trainer`
 - **Sub-contexts:** `genetic-algorithm` (population evolution), `neural-network` (agent learning)
 - **Core entities:** Genome, Agent, Wallet, Experience
-- **Consumes:** no topic; reads the stored candle window from `GET /candles/symbols/:symbol` at each session (ADR-0078)
+- **Consumes:** no topic; reads stored candles (`GET /candles/symbols/:symbol`) and, with the market input flags, order books and trade bars at each session (ADR-0078, ADR-0099)
 - **Publishes:** `training.model.published` after each versioned artifact (ADR-0022)
 - **Consumers:** audit-logger (chain) and `model-evaluator` (offline replay, ADR-0049 option B, ADR-0079). `decision-consumer` does not subscribe: it reads the artifact volume (paper decisions with `admissible` models of `PROMOTED_MODELS`, [ADR-0087](../adr/0087-paper-decision-consumer.md))
 

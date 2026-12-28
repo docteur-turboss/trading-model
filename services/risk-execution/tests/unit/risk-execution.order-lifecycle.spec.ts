@@ -143,6 +143,17 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		}
 	);
 
+	it("a submitted order absent from the live broker goes to unknown and is reconciled right after", async () => {
+		const a = build();
+		a.state().orders = {
+			lost: storedOrder("lost", { status: "submitted", mode: "live" }),
+		};
+		const account = jest.spyOn(a.broker, "account");
+		await started({ store: a.store, broker: a.broker, mode: "live" });
+		expect(a.state().orders.lost.status).toBe("cancel_requested");
+		expect(account).toHaveBeenCalledTimes(2); // resolve, then the start's own
+	});
+
 	it("restart: an accepted order too old or under a switch expires unsent", async () => {
 		const a = await started();
 		await a.svc.engage(symbolTarget("ETHUSDT"), "operator", "ops");
@@ -285,6 +296,32 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		expect(Object.keys(store.value.orders)).toEqual(["resting", "b", "c"]);
 		expect(store.value.cash).toBe(200);
 		expect(store.value.positions).toEqual({ BTCUSDT: 1, ETHUSDT: 3 });
+	});
+
+	it("the paper broker writes overlapping saves in call order", async () => {
+		const written: string[] = [];
+		let calls = 0;
+		const store = {
+			load: async () => null,
+			save: async (ledger: unknown) => {
+				const text = JSON.stringify(ledger);
+				// the first save is slow: it would land last without the queue
+				await new Promise((r) => setTimeout(r, calls++ === 0 ? 30 : 0));
+				written.push(text);
+			},
+		};
+		const broker = new PaperBroker(store, CAPITAL, 0, 0, () => world.clock);
+		const buy = (clientOrderId: string) =>
+			broker.submit({
+				clientOrderId,
+				symbol: "ETHUSDT",
+				side: "buy",
+				quantity: 1,
+				referencePrice: 100,
+			});
+		await Promise.all([buy("a"), buy("b")]);
+		expect(written).toHaveLength(2);
+		expect(JSON.parse(written[1]).orders).toHaveProperty("b");
 	});
 
 	it("the balance check reserves the simulated slippage", () => {

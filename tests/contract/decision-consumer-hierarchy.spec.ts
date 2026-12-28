@@ -129,6 +129,7 @@ async function storedAdmission(gain: number) {
 	const models = {
 		latest: async () => null,
 		list: async () => [],
+		count: async () => 0,
 		save: async (manifest: typeof saved) => {
 			saved = manifest;
 			return {
@@ -266,6 +267,7 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 					bytes: find(symbol, version)?.bytes as Buffer,
 				}),
 			},
+			signals: { loadWindow: async () => [] },
 			scraper: {
 				marketRecords: async () => ({ books: [], trades: [] }),
 				candles: async (_s, from, to) =>

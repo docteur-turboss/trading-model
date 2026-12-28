@@ -2,7 +2,7 @@ import { describe, expect, it, jest } from "@jest/globals";
 import { RearmRefusedError } from "../../src/application/risk-execution";
 import type { KillTarget } from "../../src/domain/accounting";
 import { RiskLimits } from "../../src/domain/limits";
-import { equity } from "../../src/domain/state";
+import { equity, newState } from "../../src/domain/state";
 import { RestingBroker } from "../resting-broker";
 import {
 	brokerOver,
@@ -361,6 +361,19 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(ctx.global()).toBe("state_unreadable");
 		expect(ctx.svc.isReady()).toBe(false);
 	});
+
+	it.each(["day", "marks"])(
+		"a state file without %s counts as unreadable",
+		async (field) => {
+			const ctx = build();
+			ctx.store.value = {
+				...newState(1000, 0),
+				[field]: undefined,
+			} as never;
+			await ctx.svc.start();
+			expect(ctx.global()).toBe("state_unreadable");
+		}
+	);
 
 	it("a state write that never returns fails closed: not ready, no order sent, never written again", async () => {
 		const ctx = await started({ limits: { ...LIMITS, submitTimeoutMs: 20 } });

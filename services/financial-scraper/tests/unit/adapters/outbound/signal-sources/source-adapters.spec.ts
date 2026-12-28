@@ -18,7 +18,10 @@ import { TREASURY_PAR_YIELD_CURVE } from "../../../../../src/adapters/outbound/s
 import { TWELVEDATA_DAILY_PRICES } from "../../../../../src/adapters/outbound/signal-sources/twelvedata-daily-prices";
 import { WIKIMEDIA_PAGEVIEWS } from "../../../../../src/adapters/outbound/signal-sources/wikimedia-pageviews";
 import { enrich } from "../../../../../src/domain/enrichment";
-import type { SourceAdapter } from "../../../../../src/domain/ports/signal-source.port";
+import {
+	InvalidPayloadError,
+	type SourceAdapter,
+} from "../../../../../src/domain/ports/signal-source.port";
 
 /**
  * Payloads as the sources sent them on 2026-11-04 (ECB Data Portal,
@@ -528,6 +531,12 @@ describe("rss", () => {
 		]);
 	});
 
+	it("rejects a feed cut in the middle as an invalid payload", () => {
+		expect(() =>
+			RSS.normalizeDocuments('<rss version="2.0"><channel><item><ti')
+		).toThrow(InvalidPayloadError);
+	});
+
 	it("reads the Federal Reserve feed, BOM and CDATA included", () => {
 		const xml = readFileSync(
 			join(
@@ -544,23 +553,6 @@ describe("rss", () => {
 		expect(documents[1]?.url).toBe(
 			"https://www.federalreserve.gov/newsevents/pressreleases/bcreg20261125a.htm"
 		);
-	});
-
-	it("reads a GDELT DOC 2.0 article list", () => {
-		const xml = readFileSync(
-			join(
-				__dirname,
-				"../../../../fixtures/signal-sources/gdelt-legal-news.xml"
-			),
-			"utf8"
-		);
-		// Real response truncated (2026-12-10): no weekday in pubDate, same article on several sites.
-		const docs = RSS.normalizeDocuments(xml);
-		expect(docs).toHaveLength(4);
-		expect(docs[0]).toMatchObject({
-			key: expect.stringContaining("dailyadvance.com/news/national/missouri"),
-			publishedAt: "2026-12-10T23:45:00.000Z",
-		});
 	});
 
 	it("reads the EUR-Lex feed: CELEX title, relative CELLAR guid, empty description", () => {
@@ -609,14 +601,20 @@ describe("courtlistener-dockets", () => {
 		const payload = {
 			results: [
 				{
-					id: 71234567,
+					docket_id: 71234567,
 					court_id: "nysd",
-					date_filed: "2026-12-08",
-					nature_of_suit: "850 Securities/Commodities",
-					case_name: "Doe v. Acme Corp",
-					absolute_url: "/docket/71234567/doe-v-acme-corp/",
+					dateFiled: "2026-12-08",
+					suitNature: "850 Securities/Commodities",
+					caseName: "Doe v. Acme Corp",
+					party: ["John Doe", "Acme Corp"],
+					docket_absolute_url: "/docket/71234567/doe-v-acme-corp/",
 				},
-				{ id: 71234568, court_id: "dcd", date_filed: null, nature_of_suit: "" },
+				{
+					docket_id: 71234568,
+					court_id: "dcd",
+					dateFiled: null,
+					suitNature: "",
+				},
 			],
 		};
 		const documents = COURTLISTENER_DOCKETS.normalizeDocuments(payload);

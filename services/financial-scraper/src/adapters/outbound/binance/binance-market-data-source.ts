@@ -3,15 +3,12 @@ import {
 	DataSource,
 	type TradingSymbol,
 } from "@trading-model/primitives/primitives";
-import {
-	type QuarantineStore,
-	SourceQuarantine,
-} from "../../../application/source-quarantine";
 import type {
 	MarketDataSnapshot,
 	SnapshotRequest,
 } from "../../../domain/market-data-snapshot";
 import type { MarketDataSourcePort } from "../../../domain/ports/market-data-source.port";
+import type { SourceBan } from "../../../domain/ports/quarantine-store.port";
 import { retryAfterMs } from "../../../domain/retry-after";
 import type { BinanceClient } from "./binance.client";
 import {
@@ -22,7 +19,7 @@ import {
 	type TickerBatch,
 } from "./binance-data-fetcher";
 
-const BAN_BACKOFF_BASE_MS = 5 * 60_000;
+export const BAN_BACKOFF_BASE_MS = 5 * 60_000;
 const QUARANTINED =
 	"Binance quarantined after a 429/418/403/451: no call until the deadline";
 
@@ -35,16 +32,13 @@ export class BinanceMarketDataSource implements MarketDataSourcePort {
 	readonly id = DataSource.Binance;
 	private _tickers?: TickerBatch;
 	private readonly _client: BinanceClient;
+	/** End of the last persisted trade window per symbol (shortcut: in memory, a restart falls back to the fixed span; the lag is bounded by 10 pages per cycle). */
+	private readonly _tradesDone = new Map<TradingSymbol, number>();
+	private readonly _tradesRead = new Map<TradingSymbol, number>();
 
 	constructor(
 		client: BinanceClient,
-		store?: QuarantineStore,
-		private readonly _quarantine = new SourceQuarantine(
-			BAN_BACKOFF_BASE_MS,
-			1,
-			undefined,
-			store
-		)
+		private readonly _quarantine: SourceBan
 	) {
 		this._client = {
 			getOrderBook: this._guard(client.getOrderBook),
@@ -88,11 +82,29 @@ export class BinanceMarketDataSource implements MarketDataSourcePort {
 			: fetchTickerBatch(this._client, symbols, signal);
 	}
 
+	/** The snapshot of `symbol` is stored: the next trade window starts where its window ended. */
+	confirm(symbol: TradingSymbol): void {
+		const read = this._tradesRead.get(symbol);
+		if (read !== undefined) {
+			this._tradesDone.set(symbol, read);
+		}
+	}
+
 	async fetchSnapshot(request: SnapshotRequest): Promise<MarketDataSnapshot> {
 		if (this._quarantine.isOpen(this.id)) {
 			throw new Error(QUARANTINED);
 		}
-		const rawData = await fetchAllRawData(this._client, request, this._tickers);
+		const rawData = await fetchAllRawData(
+			this._client,
+			request,
+			this._tickers,
+			this._tradesDone.get(request.symbol)
+		);
+		if (rawData.tradeBars) {
+			this._tradesRead.set(request.symbol, rawData.tradeBars.to);
+		} else {
+			this._tradesRead.delete(request.symbol);
+		}
 		this._quarantine.clear(this.id);
 		return buildResponse(
 			{

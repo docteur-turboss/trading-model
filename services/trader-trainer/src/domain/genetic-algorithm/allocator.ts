@@ -17,7 +17,7 @@ import {
 	signalWidth,
 } from "@trading-model/model-runtime/sector-replay";
 import { PositiveInt, Ratio } from "@trading-model/primitives/primitives";
-import { DAY_MS } from "../market-data-types";
+import { DAY_MS } from "@trading-model/primitives/time";
 import {
 	average,
 	evolve,

@@ -1,21 +1,14 @@
 import "./telemetry";
-import { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
-import { ScraperSignalHistory } from "@trading-model/model-runtime/signals/scraper-signal-history";
 import { DurationMs } from "@trading-model/primitives/primitives";
 import { createBootstrap } from "@trading-model/runtime-http/bootstrap";
-import { buildTlsFromEnv } from "@trading-model/runtime-http/config/tls-paths";
 import { shutdownTelemetry } from "@trading-model/runtime-http/telemetry";
-import { ScraperCandleHistory } from "../adapters/outbound/scraper-candle-history";
 import { busClient } from "../config/bus-client";
 import { createTraderTrainerContainer } from "../config/container";
 import { ENV } from "../config/env";
 import { createServer } from "./server";
 
-const { trainer, trainingLoop, symbols, models } = createTraderTrainerContainer(
-	ENV,
-	new ScraperCandleHistory(new ScraperClient(buildTlsFromEnv(ENV))),
-	new ScraperSignalHistory(buildTlsFromEnv(ENV))
-);
+const { trainer, trainingLoop, symbols, models } =
+	createTraderTrainerContainer(ENV);
 
 createBootstrap({
 	name: "Trader Trainer",

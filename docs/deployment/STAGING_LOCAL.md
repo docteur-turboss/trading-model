@@ -17,7 +17,7 @@ The compose stack keeps `http://localhost:8449` (edge-proxy).
 ## Selection in deploy.yml
 
 - Environment `staging`: keep its branch and tag rule
-  ([DEPLOY.md](DEPLOY.md#prerequisites-secrets), issue #847).
+  ([DEPLOY.md](DEPLOY.md#protect-the-environments), issue #847).
 - Repository variable `STAGING_RUNNER` (`trading-staging`): `runs-on` label of the
   staging job. Unset: `ubuntu-24.04`.
 - Variable `K8S_OVERLAY` of the environment `staging` (`staging-local`): the
@@ -61,6 +61,13 @@ user `staging-backup` (no delete right, ADR-0033); bucket
 `trading-staging-audit-anchor` (Object Lock), user `staging-anchor` (put, get,
 list, ADR-0027). Their keys and the age recipient go to the environment
 `staging` (`BACKUP_S3_*`, `AUDIT_ANCHOR_*`, `BACKUP_AGE_RECIPIENTS`).
+
+Second off-site bucket (`BACKUP_S3_SECONDARY_*`): Backblaze B2, `eu-central-003`
+([sheet](../compliance/third-party-dpas.md#backblaze-b2-second-off-site-backup-bucket)),
+with a key that cannot delete files. Its lifecycle rules keep `staging/daily/` 7 days,
+not 30, to stay within the 10 GB free tier (about 0.8 GB of backups a day on 2026-12-28),
+and it has no default Object Lock retention: `backup-bucket-check.sh` warns, which does
+not block a staging deploy. `BACKUP_S3_ALLOWED_REGIONS` lists `eu-west-3 eu-central-003`.
 
 MinIO's region is `eu-west-3` (`MINIO_SITE_REGION` in the compose file), so
 the checks of `backup-bucket-check.sh` and `deploy.yml` see an EU region. To
@@ -143,9 +150,9 @@ deploy.
 ```bash
 NS=trading-model-staging
 sts=mysql   # or: loki (one at a time)
-kubectl -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}'
+kubectl --as=trading-model-deployer -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}'
 kubectl -n "$NS" rollout status "sts/$sts" --timeout=1800s
-kubectl -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":1}}}}'
+kubectl --as=trading-model-deployer -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":1}}}}'
 ```
 
 Check the pod, not the StatefulSet status (a partition hides an old template):

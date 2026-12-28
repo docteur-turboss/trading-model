@@ -145,7 +145,7 @@
 				"useWhile": "error",
 				"noAdjacentSpacesInRegex": "error",
 				"noExcessiveCognitiveComplexity": {
-					"level": "warn",
+					"level": "error",
 					"options": { "maxAllowedComplexity": 25 }
 				},
 				"noExcessiveLinesPerFunction": "off",

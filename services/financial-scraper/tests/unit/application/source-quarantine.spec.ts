@@ -12,10 +12,10 @@ jest.mock("@trading-model/contracts/logger-registry", () => ({
 }));
 
 import {
-	jsonQuarantineStore,
 	SourceQuarantine,
 	startAfterRestore,
 } from "../../../src/application/source-quarantine";
+import { jsonQuarantineStore } from "../../../src/domain/ports/quarantine-store.port";
 
 describe("SourceQuarantine with a store", () => {
 	it("saves a ban and reopens it in a new process until its deadline", async () => {

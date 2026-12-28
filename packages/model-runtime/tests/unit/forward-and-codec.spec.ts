@@ -108,4 +108,11 @@ describe("feature vector codec", () => {
 		expect(fv.bias).toBe(FEATURE_DIM);
 		expect(fv.toFloat32Array()).toEqual(data);
 	});
+
+	test("signals are a view of the decoded buffer with the same values", () => {
+		const data = Float32Array.from({ length: FEATURE_DIM + 3 }, (_, i) => i);
+		const fv = new FeatureVector(data);
+		expect(fv.signals).toEqual(data.slice(FEATURE_DIM));
+		expect(fv.signals.buffer).toBe(data.buffer);
+	});
 });

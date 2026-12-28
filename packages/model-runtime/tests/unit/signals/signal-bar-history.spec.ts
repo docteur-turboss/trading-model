@@ -1,5 +1,6 @@
 import type { Signal } from "@trading-model/contracts/wire/signals";
 import { TradingSymbol } from "@trading-model/primitives/primitives";
+import { DAY_MS } from "@trading-model/primitives/time";
 import { SignalBarHistory } from "../../../src/signals/signal-bar-history";
 import { daySignals } from "../fixtures";
 
@@ -66,5 +67,38 @@ describe("SignalBarHistory", () => {
 			expect(bars.map((bar) => bar.close)).toEqual([400, 100]);
 		}
 		expect(issues).toEqual(["AAPL:split_suspect", "AAPL:incomplete_day"]);
+	});
+
+	it("forgets the issues of days that left the window", async () => {
+		issues.length = 0;
+		const old = day("2026-03-16", 100, ["volume"]);
+		const signals = [...old, ...day("2026-03-18", 101)];
+		const source = history(signals);
+		await source.loadWindow(aapl, AT, 10);
+		// The window moves past the incomplete day: its mark is dropped.
+		signals.splice(0, old.length);
+		await source.loadWindow(aapl, AT, 10);
+		signals.unshift(...old);
+		await source.loadWindow(aapl, AT, 10);
+		expect(issues).toEqual(["AAPL:incomplete_day", "AAPL:incomplete_day"]);
+	});
+
+	it.each([
+		["reads 1.5 calendar days per bar", 10, AT - 15 * DAY_MS],
+		["never reads before 1970, whatever the size", 145_000, 0],
+	])("%s", async (_name, size, expected) => {
+		const loadWindow = jest.fn(
+			async (
+				_asset: string,
+				_from: number,
+				_to: number
+			): Promise<Signal[]> => []
+		);
+		await new SignalBarHistory({ loadWindow }, new Map()).loadWindow(
+			aapl,
+			AT,
+			size
+		);
+		expect(loadWindow).toHaveBeenCalledWith(aapl, expected, AT);
 	});
 });

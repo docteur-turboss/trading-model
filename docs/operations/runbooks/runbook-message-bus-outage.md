@@ -13,7 +13,7 @@ The bus is a library in the 5 bus services over the shared Redis ([ADR-0073](../
 ## Initial Triage
 
 1. Redis: [runbook-database-failover#redis-outage](runbook-database-failover.md#redis-outage).
-2. Logs of the publisher or subscriber (`kubectl logs -n "$NS" deployment/<service>`).
+2. Logs of the publisher or subscriber (`kubectl logs -n "$NS" -l app.kubernetes.io/component=<service> --tail=200`).
 
 ## Common Causes
 
@@ -90,7 +90,7 @@ node services/audit-logger/dist/application/dlq-cli.js <operator> delete <topic>
 
 ```bash
 # 1. Readiness of the affected service
-kubectl exec -n "$NS" deployment/<service> -- wget -qO- http://localhost:3001/health/ready
+# see on-call.md#health-check-endpoints
 
 # 2. Pending entries drain: `XPENDING <journal key> <service>` (as `audit-logger` or `model-evaluator`, see 3) falls to 0, JournalBacklogOld resolves
 ```

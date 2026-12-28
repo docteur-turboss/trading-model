@@ -105,7 +105,11 @@ export class HttpClient {
 					? shouldRetry(lastError)
 					: isConnectionRefused(lastError);
 				if (attempt < retryCount && retryable) {
-					await sleep(computeRetryDelay(attempt));
+					const signal = context.options?.signal;
+					await sleep(computeRetryDelay(attempt), signal);
+					if (signal?.aborted) {
+						throw lastError;
+					}
 					continue;
 				}
 				throw lastError;

@@ -6,6 +6,7 @@ import { decisionBars, playEpisode } from "../../src/agent/decision-events";
 import { TradingAgent } from "../../src/agent/trading-agent";
 import { FEATURE_DIM } from "../../src/feature-vector-codec";
 import { candleSteps } from "../../src/features/feature-builder";
+import * as networkSerialization from "../../src/neural-network/network-serialization";
 import {
 	decideOnLastBar,
 	MIN_DECISION_BARS,
@@ -208,6 +209,54 @@ describe("decideOnLastBar (ADR-0087)", () => {
 		}
 	);
 
+	it("feeds the network the signal inputs of the replay on the same window (ADR-0081 §5)", () => {
+		const { network, weights } = mlp(
+			FEATURE_DIM + AGENT_STATE_DIM + 3,
+			3,
+			4,
+			(idx) => Math.sin(idx * 1.7)
+		);
+		const window = candles.slice(0, 100);
+		const key = "BTC:social:pageviews";
+		const signals = {
+			keys: [key],
+			norms: { [key]: { mean: 1, std: 2 } },
+			signals: [10, 40, 70].map((at, idx) => ({
+				assetId: "BTC",
+				sector: null,
+				area: null,
+				dimension: "social",
+				id: `s${idx}`,
+				observedAt: new Date(window[at].closeTimestamp).toISOString(),
+				confidenceScore: 0.8,
+				payload: { metric: "pageviews", value: idx + 5 },
+			})) as never,
+		};
+		const input = {
+			genome: { network, rl: { horizon: { frameSkip: 1 } } } as PolicyGenome,
+			weights,
+			simulator: SIMULATOR,
+			candles: window,
+		};
+		const step = jest.spyOn(TradingAgent.prototype, "step");
+		const inputsOf = (run: () => unknown) => {
+			step.mockClear();
+			run();
+			return step.mock.calls.map((call) => Array.from(call[0]));
+		};
+		const live = inputsOf(() => decideOnLastBar({ ...input, signals }));
+		const replayed = inputsOf(() =>
+			replayModel({ ...input, testFrom: window[0].timestamp, signals })
+		);
+		const without = inputsOf(() =>
+			decideOnLastBar({ ...input, signals: { ...signals, signals: [] } })
+		);
+		step.mockRestore();
+		expect(live.length).toBeGreaterThan(50);
+		expect(live).toEqual(replayed);
+		expect(live).not.toEqual(without);
+	});
+
 	it("has no decision when a gap leaves fewer than the minimum bars", () => {
 		const decideAfterGap = (kept: number) =>
 			decideOnLastBar({
@@ -232,6 +281,42 @@ describe("decideOnLastBar (ADR-0087)", () => {
 		expect(decide(missing)?.barTimestamp).toBe(window[110].timestamp);
 		// The bad bar is dropped, not replaced: same answer as without it.
 		expect(decide(broken)).toEqual(decide(missing));
+	});
+
+	it("decides the same with the network built once per weights as with a fresh one, across holes", () => {
+		const base = replayInput("on-event");
+		// A hole at bar 130: some windows restart after it.
+		const bars = [...candles.slice(0, 130), ...candles.slice(132, 260)];
+		const series = Array.from({ length: 120 }, (_, idx) =>
+			bars.slice(idx, idx + 130)
+		);
+		const decide = (weights: () => Float32Array) =>
+			series.map((window) =>
+				decideOnLastBar({ ...base, weights: weights(), candles: window })
+			);
+		const shared = base.weights;
+		expect(decide(() => shared)).toEqual(decide(() => shared.slice()));
+	});
+
+	it("builds the network once per weights array and genome", () => {
+		const base = replayInput("on-event");
+		const window = candles.slice(0, 130);
+		const built = jest.spyOn(networkSerialization, "setWeights");
+		const decide = (input: Partial<typeof base> = {}) =>
+			decideOnLastBar({ ...base, candles: window, ...input });
+		try {
+			decide();
+			decide();
+			expect(built).toHaveBeenCalledTimes(1);
+			// A new version (or reloaded weights) is a new array.
+			decide({ weights: base.weights.slice() });
+			expect(built).toHaveBeenCalledTimes(2);
+			// Same weights, other genome: the old network is not served.
+			decide({ genome: structuredClone(base.genome) });
+			expect(built).toHaveBeenCalledTimes(3);
+		} finally {
+			built.mockRestore();
+		}
 	});
 
 	it("decides on a daily series with weekends and holidays", () => {

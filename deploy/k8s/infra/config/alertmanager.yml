@@ -95,7 +95,8 @@ receivers:
 inhibit_rules:
   # Same job only; `job=~".+"` keeps job-less alerts (backups, audit chain) out.
   # Risk* warnings are the causes KillSwitchEngaged asks the operator to check: never inhibited.
-  - source_matchers: ['severity="critical"', 'job=~".+"']
+  # These sources stay latched or flag a cause to check, so they never mute the other warnings of their job.
+  - source_matchers: ['severity="critical"', 'job=~".+"', 'alertname!~"KillSwitchEngaged|ReconciliationMismatch|RiskOutboxDropped"']
     target_matchers: ['severity="warning"', 'job=~".+"', 'alertname!~"Risk.*"']
     equal: ['job']
   - source_matchers: ['alertname="ServiceDown"']
@@ -103,7 +104,8 @@ inhibit_rules:
     equal: ['job']
   # Root cause pages once: the stale-data alerts follow a Binance block or a MySQL
   # outage. No `equal`: the jobs differ.
-  - source_matchers: ['alertname=~"BinanceQuarantined|BinanceRestrictedLocation|MySQLDown"']
+  # MarketDataStale (total outage) also replaces the per-symbol warnings.
+  - source_matchers: ['alertname=~"BinanceQuarantined|BinanceRestrictedLocation|MySQLDown|MarketDataStale"']
     target_matchers: ['alertname=~"MarketDataStale|SymbolMarketDataStale|TrainerMarketDataStale"']
   # A 451 also quarantines the source: one page.
   - source_matchers: ['alertname="BinanceRestrictedLocation"']

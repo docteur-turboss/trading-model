@@ -44,7 +44,9 @@ describe("MTLSAuthorizationMiddleware", () => {
 		["another service on /metrics", "financial-scraper", "GET", "/metrics"],
 		["a POST on /metrics", "prometheus", "POST", "/metrics"],
 	])("denies %s", async (_case, caller, method, path) => {
-		expect(await run(TRAINER, caller, method, path)).toBeDefined();
+		expect(await run(TRAINER, caller, method, path)).toMatchObject({
+			status: 403,
+		});
 	});
 
 	it("lets the readers of the scraper's history in, not the edge proxy", async () => {

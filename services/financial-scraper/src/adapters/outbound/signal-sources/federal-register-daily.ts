@@ -1,6 +1,7 @@
+import { DAY_MS, HOUR_MS } from "@trading-model/primitives/time";
 import { z } from "zod";
 import type { SourceAdapter } from "../../../domain/ports/signal-source.port";
-import { DAY_MS, MetricParams } from "./common";
+import { MetricParams } from "./common";
 
 /**
  * `GET https://www.federalregister.gov/api/v1/documents/facets/daily?conditions[...]`:
@@ -28,7 +29,7 @@ export const FEDERAL_REGISTER_DAILY: SourceAdapter = {
 		return Object.entries(DailyFacet.parse(payload)).map(
 			([day, { count }]) => ({
 				key: day,
-				observedAt: Date.parse(day) + DAY_MS + DAY_CLOSE_UTC_HOUR * 3_600_000,
+				observedAt: Date.parse(day) + DAY_MS + DAY_CLOSE_UTC_HOUR * HOUR_MS,
 				payload: {
 					metric: params.metric,
 					value: count,

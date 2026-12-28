@@ -39,10 +39,6 @@ export enum InitialisationType {
 	Random = "random",
 }
 
-export enum ExperienceKind {
-	QLearning = "qlearning",
-}
-
 /** Training minimises the mean squared error with plain SGD. */
 export interface NeuralNetworkConfig {
 	neuronsByLayer: PositiveInt[];
@@ -59,7 +55,6 @@ export interface NeuralNetworkConfig {
 	learningRate?: Percentage;
 	gradientClipNorm?: number;
 	initialisationType?: InitialisationType;
-	useBias?: boolean;
 	biasInitialisationType?: InitialisationType;
 }
 
@@ -67,7 +62,6 @@ export function mergeConfig(
 	cfg: NeuralNetworkConfig
 ): Required<NeuralNetworkConfig> {
 	return {
-		useBias: cfg.useBias ?? true,
 		neuronsByLayer: cfg.neuronsByLayer,
 		poolMaxSize: (cfg.poolMaxSize ?? 10_000) as PositiveInt,
 		learningRate: cfg.learningRate ?? Percentage.of(0.001),
@@ -92,8 +86,6 @@ export function mergeConfig(
 
 export interface QLearningExperience {
 	input: Float32Array;
-	output: Float32Array;
-	kind: ExperienceKind.QLearning;
 	reward: Reward;
 	nextState: Float32Array;
 	done: boolean;

@@ -1,7 +1,6 @@
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import type { CandleInterval } from "@trading-model/contracts/market-data.types";
 import {
-	type DataSource,
 	type TradingSymbol,
 	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
@@ -9,14 +8,12 @@ import {
 	CANDLES_PERSISTED_TOTAL,
 	SYMBOLS_FAILED_TOTAL,
 } from "../config/metrics";
-import type { MarketDataSnapshot } from "../domain/market-data-snapshot";
+import type {
+	CandleSeries,
+	LastCandle,
+	MarketDataSnapshot,
+} from "../domain/market-data-snapshot";
 import type { MarketDataSourcePort } from "../domain/ports/market-data-source.port";
-
-export interface CandleSeries {
-	source: DataSource;
-	symbol: TradingSymbol;
-	interval: CandleInterval;
-}
 
 /** One scrape of a symbol: fetch from the source, then persist (wired by config/container.ts). */
 export interface WorkerOrchestratorDeps {
@@ -26,18 +23,17 @@ export interface WorkerOrchestratorDeps {
 	lastCandle(series: CandleSeries): Promise<LastCandle | undefined>;
 }
 
-export interface LastCandle {
-	openTime: UnixTimestamp;
-	close: number;
-}
-
 interface SymbolState {
 	/** Open time of the next candle to fetch. */
 	cursor?: UnixTimestamp;
 	lastClose?: number;
 	/** Fetch cursor read from the newest persisted candle (once per process). */
 	cursorLoaded: boolean;
+	/** Cycles in a row that held the cursor before a dropped candle. */
+	holds: number;
 }
+
+const MAX_HOLDS = 3;
 
 /**
  * Runs the scrape of every tracked symbol. Each symbol is isolated: its
@@ -105,17 +101,28 @@ export class WorkerOrchestrator {
 
 		signal?.throwIfAborted();
 		await this._deps.persist(snapshot);
+		this._deps.source.confirm?.(symbol);
 		getLogger().debug("Data persisted");
 		// Moves past the last persisted candle; a failed cycle is fetched again.
+		// A candle dropped for a price jump is read again, MAX_HOLDS times at most:
+		// a level change is confirmed by the candles after it, not by waiting.
+		const { heldFrom } = snapshot;
+		const held = heldFrom !== undefined && state.holds < MAX_HOLDS;
+		state.holds = held ? state.holds + 1 : 0;
 		const last = snapshot.candles?.at(-1);
-		if (last) {
+		if (held) {
+			state.cursor = heldFrom;
+			state.lastClose =
+				snapshot.candles?.filter((candle) => candle.timestamp < heldFrom).at(-1)
+					?.close ?? state.lastClose;
+		} else if (last) {
 			state.cursor = UnixTimestamp.of(last.closeTimestamp + 1);
 			state.lastClose = last.close;
 		}
 	}
 
 	private _stateOf(symbol: TradingSymbol): SymbolState {
-		const state = this._states.get(symbol) ?? { cursorLoaded: false };
+		const state = this._states.get(symbol) ?? { cursorLoaded: false, holds: 0 };
 		this._states.set(symbol, state);
 		return state;
 	}

@@ -2,11 +2,11 @@ import { createHash } from "node:crypto";
 import {
 	mkdir,
 	mkdtemp,
+	open,
 	readdir,
 	rename,
 	rm,
 	stat,
-	writeFile,
 } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { normalizeError } from "@trading-model/contracts/errors";
@@ -66,6 +66,37 @@ async function unlessMissing<TValue>(
 	}
 }
 
+/** Written and flushed to disk: a node crash after the rename leaves no truncated file. */
+async function writeDurable(
+	path: string,
+	data: string | Buffer
+): Promise<void> {
+	const file = await open(path, "w");
+	try {
+		await file.writeFile(data);
+		await file.sync();
+	} finally {
+		await file.close();
+	}
+}
+
+/** Flushes a directory entry; skipped where the platform cannot sync a directory (Windows: `EISDIR`/`EPERM`/`EINVAL`). */
+async function syncDir(dir: string): Promise<void> {
+	try {
+		const handle = await open(dir, "r");
+		try {
+			await handle.sync();
+		} finally {
+			await handle.close();
+		}
+	} catch (err) {
+		const code = (err as NodeJS.ErrnoException)?.code;
+		if (code !== "EISDIR" && code !== "EPERM" && code !== "EINVAL") {
+			throw err;
+		}
+	}
+}
+
 /**
  * Model artifacts on a filesystem that outlives the trainer pod (the
  * ReadWriteMany checkpoint volume, ADR-0022). A version is written in a
@@ -98,12 +129,14 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 		const target = join(symbolDir, version);
 		const tmp = await mkdtemp(join(symbolDir, TMP_PREFIX));
 		try {
-			await writeFile(join(tmp, WEIGHTS_FILE), bytes);
-			await writeFile(
+			await writeDurable(join(tmp, WEIGHTS_FILE), bytes);
+			await writeDurable(
 				join(tmp, MANIFEST_FILE),
 				`${JSON.stringify(manifest, null, 2)}\n`
 			);
+			await syncDir(tmp);
 			await this._moveIntoPlace(tmp, target);
+			await syncDir(symbolDir);
 		} finally {
 			await rm(tmp, { recursive: true, force: true });
 		}
@@ -118,12 +151,17 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 		}
 		const manifests = await Promise.all(
 			(await this._versions(symbolDir)).map((version) =>
-				this.manifest(symbol, version)
+				this._readable(symbol, version)
 			)
 		);
 		return manifests
 			.filter((manifest): manifest is ModelManifest => manifest !== undefined)
 			.map(summarizeModel);
+	}
+
+	async count(symbol: string): Promise<number> {
+		const symbolDir = this._symbolDir(symbol);
+		return symbolDir ? (await this._versions(symbolDir)).length : 0;
 	}
 
 	async latest(symbol: string): Promise<ModelManifest | undefined> {
@@ -132,18 +170,25 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 			return;
 		}
 		for (const version of await this._versions(symbolDir)) {
-			try {
-				const manifest = await this.manifest(symbol, version);
-				if (manifest) {
-					return manifest;
-				}
-			} catch (err) {
-				// Manifests are immutable: an unreadable one never heals, so serve the previous version.
-				MODEL_ARTIFACTS_TOTAL.inc({ result: "unreadable" });
-				getLogger().warn("Unreadable model manifest skipped", {
-					context: { symbol, version, err: normalizeError(err).message },
-				});
+			const manifest = await this._readable(symbol, version);
+			if (manifest) {
+				return manifest;
 			}
+		}
+	}
+
+	/** Manifests are immutable: an unreadable one never heals, so it is counted, logged and skipped. */
+	private async _readable(
+		symbol: string,
+		version: string
+	): Promise<ModelManifest | undefined> {
+		try {
+			return await this.manifest(symbol, version);
+		} catch (err) {
+			MODEL_ARTIFACTS_TOTAL.inc({ result: "unreadable" });
+			getLogger().warn("Unreadable model manifest skipped", {
+				context: { symbol, version, err: normalizeError(err).message },
+			});
 		}
 	}
 
@@ -193,7 +238,8 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 		for (const dir of dirs.filter((entry) => entry.isDirectory())) {
 			const versions = await this._versions(join(this._options.root, dir.name));
 			const manifests = await Promise.all(
-				versions.map((version) => this.manifest(dir.name, version))
+				// An unreadable manifest is skipped, as in `latest()`: it must not fail `save`.
+				versions.map((version) => this._readable(dir.name, version))
 			);
 			for (const component of manifests.flatMap(
 				(item) => item?.components ?? []

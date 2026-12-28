@@ -5,6 +5,7 @@
 
 ```bash
 NS=trading-model-staging
+# PROMQ '<promql>': define it first (on-call.md#health-check-endpoints)
 ```
 
 ## Which alert tells what
@@ -26,13 +27,11 @@ kubectl -n $NS get deploy financial-scraper
 kubectl -n $NS logs deploy/financial-scraper --tail=100 | grep -iE "symbol|schedule|error"
 
 # 2. Symbols and schedule actually used
-kubectl -n $NS exec deploy/financial-scraper -c financial-scraper -- printenv SYMBOLS_TO_TRACK SCRAPE_INTERVAL
+kubectl -n $NS exec deploy/financial-scraper -c financial-scraper -- env | grep -E "^(SYMBOLS_TO_TRACK|SCRAPE_INTERVAL)="   # SCRAPE_INTERVAL absent = default, every minute
 
 # 3. Counters behind the alerts
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
-  'http://localhost:9090/api/v1/query?query=sum(increase(fs_candles_persisted_total[15m]))'
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
-  'http://localhost:9090/api/v1/query?query=sum by (result) (increase(fs_scrape_cycles_total[15m]))'
+PROMQ 'sum(increase(fs_candles_persisted_total[15m]))'
+PROMQ 'sum by (result) (increase(fs_scrape_cycles_total[15m]))'
 ```
 
 ## Common causes
@@ -47,7 +46,7 @@ kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
        node -e "fetch('https://api.binance.com/api/v3/ping').then(r=>console.log(r.status))"
      ```
      Do **not** switch to `data-api.binance.vision` (terms forbid live
-     trading, [ADR-0077](../../adr/0077-rank-the-market-data-source-terms.md)).
+     trading, [ADR-0026](../../adr/0026-binance-public-market-data-kept.md)).
      The next fallback is another exchange, a development task: re-open
      [ADR-0026](../../adr/0026-binance-public-market-data-kept.md). Until
      then, stop the collection (empty `SYMBOLS_TO_TRACK`).
@@ -79,8 +78,8 @@ logs).
 
 ```bash
 # Candles persisted, failed and successful scrapes by symbol over 15 minutes
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO-   'http://localhost:9090/api/v1/query?query=sum by (symbol) (increase(fs_candles_persisted_total[15m]))'
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO-   'http://localhost:9090/api/v1/query?query=sum by (symbol) (increase(fs_symbols_failed_total[15m]))'
+PROMQ 'sum by (symbol) (increase(fs_candles_persisted_total[15m]))'
+PROMQ 'sum by (symbol) (increase(fs_symbols_failed_total[15m]))'
 # The error, for the whole symbol or for its candles part only
 kubectl -n $NS logs deploy/financial-scraper --since=30m   | grep -E "Symbol scrape failed|Market data part (fetch|normalization) failed" | grep <SYMBOL>
 ```
@@ -120,7 +119,7 @@ missing. The alert stays on for 24 hours after the last failure.
 
 ```bash
 # Failures by source and result over the last day
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO-   'http://localhost:9090/api/v1/query?query=sum by (source, result) (increase(fs_signal_collections_total[1d]))'
+PROMQ 'sum by (source, result) (increase(fs_signal_collections_total[1d]))'
 # The error of each failed request
 kubectl -n $NS logs deploy/financial-scraper --since=24h | grep "Signal collection failed"
 ```
@@ -128,15 +127,20 @@ kubectl -n $NS logs deploy/financial-scraper --since=24h | grep "Signal collecti
 By `result`:
 
 - **`fetch_error`**: the source is down, refuses the request or cannot be
-  reached. SEC EDGAR answers 403 without contact e-mail: check that the
-  GitHub environment secret `SIGNAL_CONTACT_EMAIL` is set and that the
+  reached, or answers 2xx with no content (202, empty body: the error gives
+  status, type and size; do not bypass a bot wall). SEC EDGAR answers 403
+  without contact e-mail: check that the GitHub environment secret `SIGNAL_CONTACT_EMAIL` is set and that the
   `signal-contact` ConfigMap holds it, then restart financial-scraper (it reads
   the e-mail at start).
 - **`rate_limited`** (HTTP 429): the source rate-limits us. Not a
-  `fetch_error`: this alert ignores it (`SignalSourceStale` catches a long
-  one). Lower `maxRequestsPerMinute` or move the schedule in
+  `fetch_error`: this alert ignores it, and the ticks skipped while the
+  429 quarantine lasts (`skipped_quarantine`); `SignalSourceStale` catches a
+  long one. A source may rate-limit per IP, shared with other
+  clients: one request per 6 h may not explain every 429. Lower `maxRequestsPerMinute` or move the schedule in
   `signal-registry.json`.
-- **`invalid_payload`**: the source changed its format. Compare the logged
+- **`invalid_payload`**: the source changed its format, or a feed answered 200
+  with no markup or a cut XML (the error gives status, type and size when no
+  markup came). Compare the logged
   error with the adapter of `src/adapters/outbound/signal-sources/` and its
   fixture; nothing is stored until the adapter is fixed.
 - **`restatement_gap`**: the reread of a split asset lacks a stored session; new bars are not stored (they would mix two scales), so the price stays frozen. Manual

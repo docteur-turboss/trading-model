@@ -1,7 +1,6 @@
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import type { Signal } from "@trading-model/contracts/wire/signals";
 import type { MarketRecords } from "@trading-model/model-runtime/features/market-groups";
-import { EvictionPolicy } from "./eviction-policy";
 import type { WindowSet } from "./genetic-algorithm/generation-types";
 import type { MarketStep } from "./genetic-algorithm/genome";
 import {
@@ -15,7 +14,6 @@ import { SymbolStateManager } from "./symbol-state-manager";
 export interface MarketDataBufferConfig {
 	maxSize?: number;
 	maxMemoryBytes?: number;
-	evictionPolicy?: EvictionPolicy;
 	/** Signal metrics fed to the network after the market inputs (ADR-0081); empty: none. */
 	signalKeys?: readonly string[];
 	/** Higher-cadence candle and order book inputs (ADR-0099). */
@@ -39,7 +37,6 @@ export class MarketDataBuffer {
 		this._stateManager = new SymbolStateManager({
 			maxSize: config.maxSize ?? 10000,
 			maxMemoryBytes: config.maxMemoryBytes ?? 512 * 1024 * 1024,
-			evictionPolicy: config.evictionPolicy ?? EvictionPolicy.None,
 			onInconsistentCandle: config.onInconsistentCandle,
 		});
 		this._windowSplitter = new WindowSplitter(
@@ -99,9 +96,24 @@ export class MarketDataBuffer {
 		this._windowSplitter.setMarketRecords(symbol, records);
 	}
 
-	/** The signals the next windows of a symbol may read (point-in-time by observedAt). */
-	setSignals(symbol: TradingSymbol, signals: readonly Signal[]): void {
+	private readonly _signalSources = new Map<
+		TradingSymbol,
+		{ assetId: string; from: number } | undefined
+	>();
+
+	/** The signals the next windows of a symbol may read (point-in-time by observedAt), and where they were read; no `source`: none read. */
+	setSignals(
+		symbol: TradingSymbol,
+		signals: readonly Signal[],
+		source?: { assetId: string; from: number }
+	): void {
 		this._windowSplitter.setSignals(symbol, signals);
+		this._signalSources.set(symbol, source);
+	}
+
+	/** Where the signals of a symbol were read, for the manifest `features.signals` (ADR-0081 §5). */
+	signalSource(symbol: TradingSymbol) {
+		return this._signalSources.get(symbol);
 	}
 
 	getCandleCount(symbol: TradingSymbol): number {

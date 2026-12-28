@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The `k8s` CI job (AGENTS.md, CI/CD) on kind: release N-1, the upgrade to this
-# checkout through release.sh (helm upgrade --atomic) with a forced failure and its
+# checkout through release.sh (helm upgrade, rolled back by release.sh) with a forced failure and its
 # rollback, then end-to-end checks. Runs locally too.
 #
 #   tests/k8s/run-kind.sh [step]   # steps: the usage at the end; `delete`: cluster + its images
@@ -54,6 +54,7 @@ export MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-kind-ci}"
 export MYSQL_PASSWORD="${MYSQL_PASSWORD:-kind-ci}"
 export GRAFANA_PASSWORD="${GRAFANA_PASSWORD:-kind-ci}"
 export MYSQL_EXPORTER_PASSWORD="${MYSQL_EXPORTER_PASSWORD:-kind-ci}"
+export MYSQL_AUDIT_PASSWORD="${MYSQL_AUDIT_PASSWORD:-kind-ci}"
 
 log() {
 	echo "[kind] $*"
@@ -237,6 +238,9 @@ cluster() {
 	kubectl config use-context "kind-${CLUSTER}" >/dev/null
 	retry 3 kubectl apply -f "https://github.com/cert-manager/cert-manager/releases/download/${CERT_MANAGER}/cert-manager.yaml"
 	kubectl -n cert-manager rollout status deployment/cert-manager-webhook --timeout=300s
+	# The deploy acts as the account the admission policy trusts, as KUBECONFIG_STAGING (bootstrap.sh kubeconfig).
+	kubectl apply -f "$ROOT/deploy/k8s/admission/policy.yaml"
+	kubectl config set "users.kind-${CLUSTER}.act-as" trading-model-deployer >/dev/null
 }
 
 # release.sh (the release steps of deploy.yml) of checkout RELEASE_DIR (default this one) against the kind cluster.
@@ -299,6 +303,7 @@ apply_release() {
 	# "Apply node agents": the node agents of this checkout (node-exporter is new in it, ADR-0056).
 	$K kustomize "$1/deploy/k8s/overlays/staging/node-agents" | $K apply -f - || return 1
 	[ "$1" = "$PREVIOUS" ] || release_script prune-promtail || return 1
+	[ "$1" = "$PREVIOUS" ] || release_script prune-prometheus-operator "$NS" || return 1
 	echo "$rendered" >"$WORK/app.yaml"
 	# As deploy.yml, whose rollback takes this verb from the workflow's own revision ($ROOT).
 	release_script apply "$NS" <"$WORK/app.yaml"
@@ -363,12 +368,12 @@ applied_migrations() {
 	mysql_root "SELECT id, checksum FROM financial_scraper._migrations ORDER BY id"
 }
 
-# Pod template of every Deployment (images, config checksum), one JSON line each.
+# Pod template of every Deployment or StatefulSet (images, config checksum), one JSON line each.
 templates() {
 	local dep
 	for dep in $(release_script deployments); do
 		# Env sorted by name: a rollback patch may reorder it (no env reads another through $(VAR)).
-		echo "$dep $($KN get deployment "$dep" -o json | jq -cS '.spec.template | .spec.containers[].env |= (. // [] | sort_by(.name))')"
+		echo "$dep $($KN get deployment,statefulset -l "app.kubernetes.io/component=$dep" -o json | jq -cS '.items[0].spec.template | .spec.containers[].env |= (. // [] | sort_by(.name))')"
 	done
 }
 
@@ -437,7 +442,7 @@ _release_under_probe() {
 	(
 		down=0
 		while [ ! -e "$stop" ]; do
-			[ "$($KN get deployment risk-execution -o jsonpath='{.status.readyReplicas}' 2>/dev/null)" -ge 1 ] 2>/dev/null || down=$((down + 2))
+			[ "$($KN get statefulset risk-execution -o jsonpath='{.status.readyReplicas}' 2>/dev/null)" -ge 1 ] 2>/dev/null || down=$((down + 2))
 			sleep 2
 		done
 		echo "$down" >"$WORK/risk-down"
@@ -500,9 +505,12 @@ upgrade() {
 	log "upgrade N-1 → N with a forced failure: api-gateway pinned to a digest that does not exist"
 	sed 's/^api-gateway .*/api-gateway sha256:0000000000000000000000000000000000000000000000000000000000000000/' \
 		"$WORK/digests-current" >"$WORK/digests-broken"
-	# Short timeout (the migration hooks included): this rollout can never complete (issue #486). --atomic rolls the chart back.
+	# Short timeout (the migration hooks included): this rollout can never complete (issue #486). release.sh app rolls the chart back.
 	# Its ::error:: is expected: printed as plain text, or the job's first annotation misleads.
-	! release "$WORK/digests-broken" --timeout 5m 2>&1 | sed -u 's/^::error::/expected failure: /' || fail "an upgrade whose api-gateway image does not exist passed" || return
+	watch_single_writers &
+	local watcher=$!
+	! release "$WORK/digests-broken" --timeout 5m 2>&1 | sed -u 's/^::error::/expected failure: /' || { stop_watch "$watcher"; fail "an upgrade whose api-gateway image does not exist passed" || return; }
+	stop_watch "$watcher" || return 1
 	[ "$(HELM_DRIVER=configmap helm status trading-model -n "$NS" --kube-context "kind-$CLUSTER" -o json | jq -r .info.status)" = deployed ] ||
 		fail "the chart is not back to a deployed revision after the failed upgrade" || return
 	# The first N-1 → N attempt ran db-migrate-user once, before the overlay that
@@ -592,7 +600,26 @@ upgrade() {
 	summary "Upgrade N-1 → N with forced failure and rollback: $((SECONDS - started)) s"
 }
 
-# deploy.yml with rollback=true (issue #3021), from release N: the schema guard refuses a schema
+# Background: fails (file $WORK/two-writers) when two pods of risk-execution or of trader-trainer exist at once.
+watch_single_writers() {
+	local c
+	rm -f "$WORK/two-writers"
+	while :; do
+		for c in risk-execution trader-trainer; do
+			[ "$($KN get pods -l "app.kubernetes.io/component=$c" -o name | wc -l)" -le 1 ] || echo "$c" >>"$WORK/two-writers"
+		done
+		sleep 1
+	done
+}
+
+# Kills watcher `$1`; fails when it saw two writers (issue #5025).
+stop_watch() {
+	kill "$1" 2>/dev/null || true
+	wait "$1" 2>/dev/null || true
+	[ ! -s "$WORK/two-writers" ] || fail "two pods at once during the rollback: $(sort -u "$WORK/two-writers" | tr '\n' ' ')" || return
+}
+
+# deploy.yml with rollback=true (issue #3021), from release N: the schema guard refuses a contract migration
 # N-1 does not know, then (after an explicit migrate-down, as the runbook says) N-1 is applied
 # whole with no migration (helm --no-hooks), and NetworkPolicies and CronJobs are N-1's. Ends back on N.
 # wait-infra and smoke-test come from N-1's checkout, as deploy.yml runs them from the N-1 tag:
@@ -601,14 +628,20 @@ full_rollback() {
 	local unknown migrations_before out drift
 	log "full rollback N → N-1 (deploy.yml rollback=true)"
 	mysql_root "INSERT INTO financial_scraper._migrations (id, name, checksum) VALUES ('999_unknown_to_n1', 'x', 'x')" || return 1
-	! release_script schema-check "$NS" "$PREVIOUS/scripts/migrations" 2>/dev/null || fail "schema-check accepted a live schema newer than N-1" || return
+	mkdir -p "$WORK/n-migrations" && echo '-- additive' >"$WORK/n-migrations/999_unknown_to_n1.up.sql" || return 1
+	release_script schema-check "$NS" "$PREVIOUS/scripts/migrations" "$WORK/n-migrations" || fail "schema-check refused an additive migration unknown to N-1" || return
+	echo '-- contract: v9.9.9' >"$WORK/n-migrations/999_unknown_to_n1.up.sql"
+	! release_script schema-check "$NS" "$PREVIOUS/scripts/migrations" "$WORK/n-migrations" 2>/dev/null || fail "schema-check accepted a contract migration unknown to N-1" || return
 	mysql_root "DELETE FROM financial_scraper._migrations WHERE id = '999_unknown_to_n1'" || return 1
 	unknown="$(comm -23 <(applied_migrations | cut -f1 | sort) <(ls "$PREVIOUS/scripts/migrations" | sed -n 's/\.up\.sql$//p' | sort) | wc -l)"
 	[ "$unknown" = 0 ] || MIGRATE_IMAGE=ghcr.io/trading-model/db-migrate:latest release_check migrate-down "$unknown"
-	release_script schema-check "$NS" "$PREVIOUS/scripts/migrations" || return 1
+	release_script schema-check "$NS" "$PREVIOUS/scripts/migrations" "$ROOT/scripts/migrations" || return 1
 	migrations_before="$(applied_migrations)"
 	out="$WORK/full-rollback.log"
+	watch_single_writers &
+	local watcher=$!
 	{
+		release_script stop-statefulsets "$NS" &&
 		apply_release "$PREVIOUS" "$WORK/digests-previous" &&
 			release_script prune-network-policies "$NS" <"$WORK/app.yaml" &&
 			RELEASE_DIR="$PREVIOUS" release_script wait-infra "$NS" &&
@@ -616,7 +649,9 @@ full_rollback() {
 			release_script redis-last "$NS" <"$WORK/app.yaml" &&
 			RELEASE_DIR="$PREVIOUS" release_check smoke-test
 	} 2>&1 | tee "$out"
-	[ "${PIPESTATUS[0]}" = 0 ] || return 1
+	local rc=${PIPESTATUS[0]}
+	stop_watch "$watcher" || return 1
+	[ "$rc" = 0 ] || return 1
 	[ "$(applied_migrations)" = "$migrations_before" ] || fail "the full rollback ran a migration" || return
 	# $WORK/app.yaml is N-1's render: any NetworkPolicy or CronJob still differing from it stayed on N.
 	drift="$($K diff -f "$WORK/app.yaml" 2>/dev/null | grep -E '^diff .*(NetworkPolicy|CronJob).' || true)"
@@ -666,7 +701,7 @@ mysql_count() {
 
 # Prometheus API path `$1` read in its pod, wget options `${@:2}`.
 prom() {
-	$KN exec prometheus-monitoring-0 -c prometheus -- wget "${@:2}" -qO- "http://localhost:9090/api/v1/$1"
+	$KN exec prometheus-server-0 -c prometheus-prometheus -- wget "${@:2}" -qO- "http://localhost:9090/api/v1/$1"
 }
 
 # Instant PromQL query `$1`, wget options `${@:2}`.
@@ -712,7 +747,28 @@ verify() {
 	log "OK: the staging overlay works on Kubernetes"
 }
 
+# The admission policy (ADR-0011) refuses each case although RBAC allows it: an account with the
+# `admin` role of the namespace, and the deploy account for the pods that name another identity.
+verify_admission() {
+	local pod out
+	$KN create rolebinding attacker --clusterrole=admin --user=attacker --dry-run=client -o yaml | $K apply -f - >/dev/null
+	pod='{"apiVersion":"v1","kind":"Pod","metadata":{"name":"admission-test"},"spec":{"serviceAccountName":"default","securityContext":{"runAsNonRoot":true,"runAsUser":10001,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"c","image":"busybox","securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]%s}}'
+	local csi='"volumes":[{"name":"v","csi":{"driver":"csi.cert-manager.io","volumeAttributes":{"csi.cert-manager.io/uri-sans":"spiffe://trading-model.local/ns/${POD_NAMESPACE}/sa/api-gateway","csi.cert-manager.io/dns-names":"api-gateway"}}}]'
+	local ca='"volumes":[{"name":"v","secret":{"secretName":"spiffe-ca"}}]'
+	local cert='{"apiVersion":"cert-manager.io/v1","kind":"Certificate","metadata":{"name":"admission-test"},"spec":{"secretName":"admission-test","dnsNames":["api-gateway"],"issuerRef":{"name":"spiffe-ca","kind":"Issuer"}}}'
+	local case user manifest
+	for case in "attacker|$(printf "$pod" '')" "deployer|$(printf "$pod" ",$csi")" "deployer|$(printf "$pod" ",$ca")" "deployer|$cert"; do
+		user="${case%%|*}"
+		manifest="${case#*|}"
+		[ "$user" = attacker ] || user=trading-model-deployer
+		out="$($KN --as="$user" create --dry-run=server -f - <<<"$manifest" 2>&1)" && { fail "admission policy let through: $manifest"; return 1; }
+		grep -q "ValidatingAdmissionPolicy 'trading-model-spiffe'" <<<"$out" || fail "refused by something else than the admission policy: $out" || return 1
+	done
+	log "admission policy: workload by another account, foreign SVID, spiffe-ca and its Certificate refused"
+}
+
 verify_network() {
+	verify_admission
 	log "market data reaches MySQL (stub → scraper → MySQL)"
 	wait_for 300 '[ "$(mysql_count market_candles)" -gt 0 ]'
 	log "  candles=$(mysql_count market_candles)"
@@ -778,14 +834,32 @@ verify_backup_group() {
 
 # Issue #599 (telemetry started after Express recorded nothing). Jaeger is read through a
 # port-forward, which the NetworkPolicies do not filter.
+# Jaeger >= 2.21 dropped the v1 search: api_v3 streams one OTLP-JSON object per line (404 when no trace matches).
+jaeger_traces() {
+	local from until
+	from="$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)" until="$(date -u -d '5 minutes' +%Y-%m-%dT%H:%M:%SZ)"
+	curl -sf "http://localhost:18686/api/v3/traces?query.serviceName=$1&query.searchDepth=100&query.startTimeMin=$from&query.startTimeMax=$until"
+}
+
 traces_span_services() {
 	# The edge drops the client traceparent: find the trace by the unique `trace=` query value
 	# of verify_traces; it tells a lost propagation (api-gateway spans only) from an absent trace.
-	curl -sf "http://localhost:18686/api/traces?service=api-gateway&limit=100&lookback=1h" |
+	jaeger_traces api-gateway |
 		node -e '
 			const marker = `trace=${process.argv[1]}`;
-			const trace = (JSON.parse(require("fs").readFileSync(0, "utf8")).data ?? []).find((t) => JSON.stringify(t).includes(marker));
-			const names = [...new Set(Object.values(trace?.processes ?? {}).map((p) => p.serviceName))];
+			const traces = new Map();
+			for (const line of require("fs").readFileSync(0, "utf8").split("\n").filter(Boolean)) {
+				for (const rs of JSON.parse(line).result?.resourceSpans ?? []) {
+					const service = rs.resource?.attributes?.find((a) => a.key === "service.name")?.value?.stringValue;
+					for (const span of rs.scopeSpans?.flatMap((s) => s.spans) ?? []) {
+						const t = traces.get(span.traceId) ?? { names: new Set(), hit: false };
+						t.names.add(service);
+						t.hit ||= JSON.stringify(span).includes(marker);
+						traces.set(span.traceId, t);
+					}
+				}
+			}
+			const names = [...([...traces.values()].find((t) => t.hit)?.names ?? [])];
 			console.error(`trace=${process.argv[1]} widest=${names.join(",")}`);
 			process.exit(names.includes("api-gateway") && names.includes("trader-trainer") ? 0 : 1)' "$TRACE_ID"
 }
@@ -812,7 +886,7 @@ verify_traces() {
 	else
 		traces_span_services || true
 		log "  http codes: ${codes:-none}"
-		log "  trader-trainer traces in Jaeger: $(curl -s "http://localhost:18686/api/traces?service=trader-trainer&limit=50&lookback=1h" | node -e 'try{console.log((JSON.parse(require("fs").readFileSync(0,"utf8")).data??[]).length)}catch{console.log("unreadable")}')"
+		log "  trader-trainer traces in Jaeger: $(jaeger_traces trader-trainer | wc -l)"
 		result=1
 	fi
 	# No RETURN trap: it would replace the one of verify (traps are global).
@@ -892,7 +966,7 @@ journal_len() {
 
 # Events risk-execution keeps in its outbox file until the bus accepts them (config/audit.ts).
 risk_outbox_len() {
-	$KN exec deployment/risk-execution -c risk-execution -- node -e 'const f="/data/risk-execution/risk-event-outbox.json",s=require("fs");console.log(s.existsSync(f)?JSON.parse(s.readFileSync(f)).length:0)'
+	$KN exec pod/risk-execution-0 -c risk-execution -- node -e 'const f="/data/risk-execution/risk-event-outbox.json",s=require("fs");console.log(s.existsSync(f)?JSON.parse(s.readFileSync(f)).length:0)'
 }
 
 # Bus library (ADR-0073, issue #1835): model-evaluator's BusConsumer handles an entry
@@ -906,7 +980,7 @@ verify_bus() {
 	wait_for 600 "$cli XINFO GROUPS $key' | awk 'prev==\"name\"{g=(\$0==\"model-evaluator\")} g&&prev==\"entries-read\"{r=\$0} g&&prev==\"pending\"{p=\$0} g&&prev==\"lag\"{l=\$0} {prev=\$0} END{exit !(r>=1 && p==0 && l==0)}'" || {
 		eval "$cli XINFO GROUPS $key'" 2>&1 | tail -40
 		$KN get pods -o wide | grep -E 'redis|model-evaluator|trader-trainer'
-		$KN logs deploy/trader-trainer -c trader-trainer --tail=60 2>&1 | grep -iE "train|publish|error" | grep -v ENOTFOUND | tail -30
+		$KN logs pod/trader-trainer-0 -c trader-trainer --tail=60 2>&1 | grep -iE "train|publish|error" | grep -v ENOTFOUND | tail -30
 		# Entries model-evaluator read but never acknowledged, and what it logged about them.
 		eval "$cli XPENDING $key model-evaluator - + 20'" 2>&1 | tail -40
 		$KN logs deploy/model-evaluator -c model-evaluator --tail=80 2>&1 | grep -iE "evaluat|replay|error|warn" | tail -40
@@ -930,6 +1004,9 @@ verify_mysql_tls() {
 	! $run 'SELECT 1' -uroot --ssl-mode=DISABLED >/dev/null 2>&1 || fail "  plain connection accepted" || return
 	! $run 'SELECT 1' -uroot $tls >/dev/null 2>&1 || fail "  TLS connection without client certificate accepted" || return
 	log "  TLS session verified, plain and certificate-less connections refused"
+	# ADR-0027: no right on the whole database left from the image, grants on its own tables only.
+	[ "$(mysql_root "SELECT CONCAT((SELECT COUNT(*) FROM mysql.db WHERE User = 'scraper'), ' ', (SELECT COUNT(*) FROM mysql.tables_priv WHERE User = 'scraper'), ' ', (SELECT COUNT(*) FROM mysql.tables_priv WHERE User = 'scraper' AND Table_name LIKE 'audit%'))" | tr -d '\r')" = "0 7 0" ] ||
+		fail "  MySQL user scraper is not limited to its own tables" || return
 }
 
 # The post-rollout gate of deploy.yml: every service answers /health/ready.
@@ -989,7 +1066,7 @@ inspector() {
 # `kill-switch[/rearm]` with body `$2` through edge-proxy and the risk:admin + risk:rearm key, actor = key name (ADR-0059).
 risk_admin() {
 	if [ "$1" = status ]; then
-		$KN exec deployment/risk-execution -c risk-execution -- node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/",[m,u]=process.argv.slice(1);const q=require("https").request(u,{method:m,headers:{"content-type":"application/json"},cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),rejectUnauthorized:false},r=>r.pipe(process.stdout));q.on("error",()=>process.exit(1));q.end()' GET https://localhost:3000/admin/status
+		$KN exec pod/risk-execution-0 -c risk-execution -- node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/",[m,u]=process.argv.slice(1);const q=require("https").request(u,{method:m,headers:{"content-type":"application/json"},cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),rejectUnauthorized:false},r=>r.pipe(process.stdout));q.on("error",()=>process.exit(1));q.end()' GET https://localhost:3000/admin/status
 		return
 	fi
 	$KN port-forward svc/edge-proxy 18452:8080 >/dev/null 2>&1 &
@@ -1117,6 +1194,19 @@ verify_backup() {
 
 	$KN delete pod restore-runner backup-inspector --ignore-not-found
 	$KN apply -f "$ROOT/tests/k8s/restore-runner.yaml"
+	# restore-k8s.sh writes Jobs and Pods: only the deploy account may (admission policy), so it acts as it (K8S_AS).
+	$K apply -f - <<EOF
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: restore-runner-as-deployer}
+rules: [{apiGroups: [""], resources: [users], verbs: [impersonate], resourceNames: [trading-model-deployer]}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: restore-runner-as-deployer}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: restore-runner-as-deployer}
+subjects: [{kind: ServiceAccount, name: restore-runner, namespace: $NS}]
+EOF
 	$KN wait --for=condition=ready pod/restore-runner pod/backup-inspector --timeout=120s
 	# Paths stay inside `sh -c` strings: Git Bash (local runs on Windows)
 	# rewrites bare /paths arguments into Windows paths.
@@ -1133,6 +1223,7 @@ verify_backup() {
 	[ "$listed" -ge 1 ] || fail "the backup run wrote no manifest: restore-k8s.sh would find nothing to restore" || return
 	log "  every file is age-encrypted, $offsite copied off-site, run manifest written"
 	risk_admin kill-switch/rearm '{"scope":"symbol","symbol":"BTCUSDT","reason":"after the backup"}' >/dev/null
+	$KN exec pod/trader-trainer-0 -c trader-trainer -- touch /data/checkpoints/after-backup.marker
 
 	log "point-in-time: writes after the daily dump (markers, audit events)"
 	local audit_dumped
@@ -1227,7 +1318,7 @@ verify_backup() {
 	done
 
 	# An instant the archives do not reach yet: refused before touching data.
-	local refused restore="BACKUP_DIR=/restore BACKUP_AGE_IDENTITY=/tmp/identity K8S_NAMESPACE=$NS bash /scripts/restore-k8s.sh"
+	local refused restore="BACKUP_DIR=/restore BACKUP_AGE_IDENTITY=/tmp/identity K8S_NAMESPACE=$NS K8S_AS=trading-model-deployer bash /scripts/restore-k8s.sh"
 	if refused="$(with_identity "$restore --dry-run --components mysql --until $(date -u +%Y-%m-%dT%H:%M:%SZ) 2>&1")"; then
 		log "restore-k8s.sh --until accepted an instant after the last archive: $refused"
 		return 1
@@ -1286,6 +1377,7 @@ verify_backup() {
 		log "MySQL: the row past its retention came back with the restore (post-restore purge missing)"
 		return 1
 	}
+	$KN exec pod/trader-trainer-0 -c trader-trainer -- test ! -e /data/checkpoints/after-backup.marker || fail "checkpoints: a file written after the backup survived the restore" || return
 	risk_admin status | grep -q '"BTCUSDT":"restore_drill"' || fail "risk-execution: the kill switch engaged before the backup is off after the restore" || return
 	# Up to the instant: every audit event written after the dump too, with
 	# the same hashes, and every dead letter.
@@ -1408,8 +1500,8 @@ dump() {
 	$KN get --raw /api/v1/namespaces/$NS/services/loki:http/proxy/loki/api/v1/labels 2>&1 || true
 	# The market data path and the audit trail, even when their pods look healthy (verify checks them).
 	for workload in binance-stub financial-scraper audit-logger api-gateway trader-trainer otel-collector; do
-		echo "===== deployment/$workload"
-		$KN logs "deployment/$workload" --all-containers --tail=80 2>&1 | grep -v 'x509 context' || true
+		echo "===== $workload"
+		$KN logs -l "app.kubernetes.io/component=$workload" --all-containers --tail=80 2>&1 | grep -v 'x509 context' || true
 	done
 	prometheus_diagnostics
 	echo "===== market data in MySQL"

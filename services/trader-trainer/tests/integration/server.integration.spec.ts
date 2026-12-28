@@ -43,6 +43,7 @@ describe("Server routes", () => {
 		const models = {
 			latest: async () => undefined,
 			list: async () => [],
+			count: async () => 0,
 			manifest: async () => undefined,
 			save: async () => {
 				throw new Error("not used");

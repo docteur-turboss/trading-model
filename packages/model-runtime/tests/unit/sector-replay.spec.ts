@@ -365,3 +365,30 @@ describe("sector replay (ADR-0076 step 4)", () => {
 		expect(withGene(1).feesPaid).toBeLessThan(everyAsset.feesPaid);
 	});
 });
+
+describe("sector replay history window", () => {
+	it("gives the same result with the VaR history bounded, on more than twice VAR_WINDOW bars", () => {
+		const limits = {
+			maxExposureFraction: 0.5,
+			maxConcentration: 1,
+			maxVar: 0.0001,
+		};
+		const all = network(allocatorInputDim([WIDTH], limits), 2, 5);
+		all.weights.fill(0);
+		all.weights[all.weights.length - 2] = 50;
+		const result = replaySectors({
+			sectors: [
+				{
+					assets: [{ ...asset("A", 0), candles: waveCandles(900, 0) }],
+					manager: network(managerInputDim(WIDTH, "mean"), 2, 9),
+					pooling: "mean",
+				},
+			],
+			allocator: { network: all, limits },
+			testFrom,
+			simulator: { ...simulator, maxExposureFraction: 1 },
+		});
+		// Value taken before the history was bounded.
+		expect(result.maxDrawdown).toBeCloseTo(0.0072698897099999155, 12);
+	});
+});

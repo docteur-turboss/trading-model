@@ -7,7 +7,7 @@ Server certificate issued by **cert-manager** from an internal CA; every client 
 | Object | Role |
 |---|---|
 | Issuer `mysql-selfsigned`, Certificate `mysql-ca` (5 years, renewed 90 days before), Issuer `mysql-ca` | internal CA |
-| Certificate `mysql-tls` (90 days, renewed 30 days before, new key each time) → Secret `mysql-tls` | server certificate; SANs `mysql`, `mysql-primary`, `mysql-headless`, `*.mysql-headless`, `localhost`, `127.0.0.1` |
+| Certificate `mysql-tls` (90 days, renewed 30 days before, new key each time) → Secret `mysql-tls` | server certificate; SANs `mysql`, `mysql-primary`, `mysql-headless`, `mysql-0.mysql-headless`, `localhost`, `127.0.0.1` |
 | Certificates `mysql-client-<user>` (90 days, renewed 30 days before) | client certificate of each MySQL user |
 | ConfigMap `mysql-client-tls` | `my.cnf` of the CLI clients (`MYSQL_HOME=/etc/mysql-client`: `ssl-mode=VERIFY_IDENTITY`, client certificate), `exporter.cnf` |
 
@@ -17,9 +17,9 @@ Every network client has its **own client certificate** (Certificate `mysql-clie
 
 ## Rotation
 
-1. cert-manager renews `mysql-tls` and the client certificates (clients read theirs when they start, and CronJobs at each run; long-running financial-scraper and audit-logger pods keep the certificate they loaded: the pods restart at each release, and `kubectl rollout restart deployment/financial-scraper deployment/audit-logger` before the 90 days otherwise); the kubelet refreshes the mounted Secret within about a minute.
+1. cert-manager renews `mysql-tls` and the client certificates (clients read theirs when they start, and CronJobs at each run; long-running financial-scraper and audit-logger pods keep the certificate they loaded: the pods restart at each release, and `kubectl --as=trading-model-deployer rollout restart deployment/financial-scraper deployment/audit-logger` before the 90 days otherwise); the kubelet refreshes the mounted Secret within about a minute.
 2. The `tls-reload` sidecar of each pod hashes `tls.crt` every 60 s and runs `ALTER INSTANCE RELOAD TLS` when it changed (no restart; log `server certificate reloaded`, or `reload failed, retrying`). Check the served expiry: `kubectl exec mysql-0 -c mysql -- sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "SHOW STATUS LIKE \"Ssl_server_not_after\""'`.
-3. CA renewal (every ~4 years) is **not** zero-downtime: clients read `ca.crt` when they start, and the leaf is reissued by the new CA, so a client still holding the old CA fails the verification on every new connection until it restarts (open connections of a pool survive). Expected gap: about 1 to 3 minutes: plan it in a quiet window. Order: `kubectl cert-manager renew mysql-ca`, wait for the leaf (`kubectl get certificate mysql-tls` Ready), then at once `kubectl rollout restart deployment/financial-scraper deployment/audit-logger statefulset/mysql`. CronJobs started in the gap fail and run again at the next schedule. Not rehearsed in CI.
+3. CA renewal (every ~4 years) is **not** zero-downtime: clients read `ca.crt` when they start, and the leaf is reissued by the new CA, so a client still holding the old CA fails the verification on every new connection until it restarts (open connections of a pool survive). Expected gap: about 1 to 3 minutes: plan it in a quiet window. Order: `kubectl cert-manager renew mysql-ca`, wait for the leaf (`kubectl get certificate mysql-tls` Ready), then at once `kubectl --as=trading-model-deployer rollout restart deployment/financial-scraper deployment/audit-logger statefulset/mysql`. CronJobs started in the gap fail and run again at the next schedule. Not rehearsed in CI.
 
 ## Enforcement and upgrade
 

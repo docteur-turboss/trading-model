@@ -29,6 +29,10 @@ import {
 } from "./features/feature-builder";
 import { addMarketGroups, type MarketRecords } from "./features/market-groups";
 import {
+	type SignalSeries,
+	withSignalInputs,
+} from "./features/signal-features";
+import {
 	encoderInference,
 	encoderLayout,
 	zeroLayers,
@@ -166,18 +170,35 @@ export function inferenceEngine(
 	return new FeedForwardEngine(config, layers);
 }
 
+/** Networks of `decideOnLastBar`: built once per loaded weights (a new model version is a new array), dropped with them. */
+const engines = new WeakMap<
+	Float32Array,
+	{ genome: PolicyGenome; engine: PolicyNetwork }
+>();
+
+function cachedEngine(genome: PolicyGenome, weights: Float32Array) {
+	const hit = engines.get(weights);
+	if (hit?.genome === genome) {
+		return hit.engine;
+	}
+	const engine = inferenceEngine(genome, weights);
+	engines.set(weights, { genome, engine });
+	return engine;
+}
+
 /** A greedy agent on the published weights; throws when they do not fit the network. */
 function greedyAgent(
 	genome: PolicyGenome,
 	weights: Float32Array,
-	simulator: SimulatorParams
+	simulator: SimulatorParams,
+	engine = inferenceEngine(genome, weights)
 ): TradingAgent {
 	return new TradingAgent(
 		{
 			...policyAgentConfig(genome.network, simulator),
 			stateManagerCfg: { epsilonStart: 0, epsilonMin: 0 },
 		},
-		inferenceEngine(genome, weights)
+		engine
 	);
 }
 
@@ -214,10 +235,16 @@ export function replayModel(input: {
 	candles: CandleData[];
 	/** Set for a model that reads the market groups (ADR-0099), with the records of the window. */
 	records?: MarketRecords;
+	/** Set for a model with signal inputs (ADR-0081 §5). */
+	signals?: SignalSeries;
 }): SegmentRatios & { feesPaid: number; executionCostPaid: number } {
 	const { genome } = input;
 	const cleaned = cleanCandles(input.candles);
-	let test = candleSteps(cleaned, input.records ? undefined : input.testFrom);
+	let test = withSignalInputs(
+		candleSteps(cleaned, input.records ? undefined : input.testFrom),
+		cleaned,
+		input.signals
+	);
 	if (input.records) {
 		// The groups read the steps of the whole window (step i is candle i + 1): cut after.
 		addMarketGroups(test, cleaned, input.records);
@@ -267,17 +294,24 @@ export function decideOnLastBar(input: {
 	candles: CandleData[];
 	/** Set for a model that reads the market groups (ADR-0099), with the records of the window. */
 	records?: MarketRecords;
+	/** Set for a model with signal inputs (ADR-0081 §5): read up to the close of the last bar. */
+	signals?: SignalSeries;
 }): LastBarDecision | undefined {
 	const window = cleanCandles(input.candles);
 	if (window.length < MIN_DECISION_BARS) {
 		return undefined;
 	}
-	const steps = candleSteps(window);
+	const steps = withSignalInputs(candleSteps(window), window, input.signals);
 	if (input.records) {
 		addMarketGroups(steps, window, input.records);
 	}
 	const last = steps[steps.length - 1];
-	const agent = greedyAgent(input.genome, input.weights, input.simulator);
+	const agent = greedyAgent(
+		input.genome,
+		input.weights,
+		input.simulator,
+		cachedEngine(input.genome, input.weights)
+	);
 	const { bars } = playEpisode(
 		steps,
 		input.genome.rl.horizon,

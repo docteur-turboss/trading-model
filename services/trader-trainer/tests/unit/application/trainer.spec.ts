@@ -142,6 +142,18 @@ describe("Trainer", () => {
 		expect(trainer.isTraining()).toBe(false);
 	});
 
+	it("trainGroup fails with a clear error when the best genome has no trained weights", async () => {
+		const trainer = build();
+		feed();
+
+		const result = await trainer.trainGroup([BTC]);
+
+		expect(result).toMatchObject({
+			success: false,
+			error: { message: "best genome has no trained weights" },
+		});
+	});
+
 	function summaryWith(
 		bestGenome: unknown,
 		bestFitness: number,
@@ -206,6 +218,7 @@ describe("model artifacts (ADR-0022)", () => {
 			}),
 			latest: mockFn(),
 			list: mockFn().mockResolvedValue([]),
+			count: mockFn().mockResolvedValue(0),
 			manifest: mockFn(),
 		};
 	}
@@ -286,7 +299,7 @@ describe("model artifacts (ADR-0022)", () => {
 	it("stores no rankless model when the attempt rank cannot be read", async () => {
 		await useTrainedGenome();
 		const { trainer, models, publish } = publishing();
-		models.list.mockRejectedValueOnce(new Error("EIO"));
+		models.count.mockRejectedValueOnce(new Error("EIO"));
 
 		await trainer.train(BTC);
 		expect(models.save).not.toHaveBeenCalled();
@@ -294,7 +307,7 @@ describe("model artifacts (ADR-0022)", () => {
 
 		// Next session, store readable: the rank still comes from the last manifest.
 		models.latest.mockResolvedValue({ attempt: 57 });
-		models.list.mockResolvedValue(new Array(20).fill({}));
+		models.count.mockResolvedValue(20);
 		await trainer.train(BTC);
 		expect(models.save.mock.calls[0][0]).toMatchObject({ attempt: 58 });
 	});
@@ -309,7 +322,7 @@ describe("model artifacts (ADR-0022)", () => {
 		async (held, latest, expected) => {
 			const store = {
 				latest: async () => latest,
-				list: async () => new Array(held).fill({}),
+				count: async () => held,
 			};
 
 			expect(await nextAttempt(store as any, "BTCUSDT")).toBe(expected);
@@ -360,6 +373,24 @@ describe("model artifacts (ADR-0022)", () => {
 		});
 		expect([...artifact.weights]).toEqual([0.5, -0.25, 1]);
 		expect(artifact.normalization.candle.close.count).toBeGreaterThan(0);
+	});
+
+	it("stores where the signal inputs were read, for their replay (ADR-0081)", async () => {
+		await useTrainedGenome();
+		dataBuffer = new MarketDataBuffer({
+			maxSize: 500,
+			signalKeys: ["BTC:social:pageviews"],
+		});
+		feed();
+		dataBuffer.setSignals(BTC, [], { assetId: "BTC", from: 5 });
+		const models = fakeStore();
+
+		await build({ models }).train(BTC);
+
+		expect(models.save.mock.calls[0][0].features.signals).toEqual({
+			assetId: "BTC",
+			from: 5,
+		});
 	});
 
 	it("FEATURE_SECTOR_MANAGER also stores and publishes analyst.<symbol> and the manager of its registry sector naming that analyst version (ADR-0076 §7)", async () => {

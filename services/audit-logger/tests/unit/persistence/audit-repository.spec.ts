@@ -46,6 +46,13 @@ describe("buildAuditDocument", () => {
 		}
 		expect(isDeadLetterError(error)).toBe(true);
 	});
+
+	it("counts code points, not UTF-16 units, against VARCHAR(255)", () => {
+		const build = (messageId: string) =>
+			buildAuditDocument({ metadata: { topic: "t", messageId } }, 1);
+		expect(build("😀".repeat(255)).metadata.messageId).toBe("😀".repeat(255));
+		expect(() => build("😀".repeat(256))).toThrow("exceeds 255 characters");
+	});
 });
 
 describe("AuditRepository", () => {

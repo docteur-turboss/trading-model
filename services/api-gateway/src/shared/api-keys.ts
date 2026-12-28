@@ -11,15 +11,18 @@ export interface ApiKey {
 	name: string;
 	scopes: readonly ApiScope[];
 	secret: string;
+	/** Epoch ms from which the key is refused; absent = never expires. */
+	expiresAt?: number;
 }
 
+const DAY_MS = 86_400_000;
 const NAME = /^(op|svc)-[a-z0-9-]{1,32}$/;
 
 const isScope = (scope: string): scope is ApiScope =>
 	(API_SCOPES as readonly string[]).includes(scope);
 
 /**
- * Parses one entry of `AUTH_TOKENS`: `name:scope1+scope2:secret`, the secret
+ * Parses one entry of `AUTH_TOKENS`: `name:scope1+scope2[:AAAA-MM-JJ]:secret` (optional UTC expiry day), the secret
  * after the last `:` (a scope may hold one too). Returns the reason when the entry is invalid; the reason never quotes the
  * secret.
  */
@@ -30,8 +33,25 @@ export function parseApiKey(entry: string): ApiKey | { error: string } {
 	const first = entry.indexOf(":");
 	const last = entry.lastIndexOf(":");
 	const name = entry.slice(0, first);
-	const scopes = first === last ? [] : entry.slice(first + 1, last).split("+");
 	const secret = entry.slice(last + 1);
+	// Optional `:AAAA-MM-JJ` before the secret; no scope starts with a digit.
+	const dated = /^(.*):(\d[^:]*)$/.exec(entry.slice(0, last));
+	const date = dated?.[2];
+	const scopes =
+		first === last
+			? []
+			: (dated?.[1] ?? entry.slice(0, last)).slice(first + 1).split("+");
+	// A key is valid through its whole expiry day.
+	const expiresAt =
+		date === undefined ? undefined : Date.parse(`${date}T00:00:00Z`) + DAY_MS;
+	if (
+		date !== undefined &&
+		!(/^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(expiresAt))
+	) {
+		return {
+			error: `key "${name}": expiry must be a valid AAAA-MM-JJ date (UTC)`,
+		};
+	}
 	if (!NAME.test(name)) {
 		return { error: "key name must match (op|svc)-[a-z0-9-]{1,32}" };
 	}
@@ -43,7 +63,9 @@ export function parseApiKey(entry: string): ApiKey | { error: string } {
 	if (!secret) {
 		return { error: `key "${name}": empty secret` };
 	}
-	return { name, scopes, secret };
+	return expiresAt === undefined
+		? { name, scopes, secret }
+		: { name, scopes, secret, expiresAt };
 }
 
 /** Scope a public route (`PUBLIC_ROUTES` pattern path) needs: `audit:read` for the audit trail, `risk:rearm` for the re-arm, `risk:admin` for the other writes, `read` otherwise. */

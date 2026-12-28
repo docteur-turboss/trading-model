@@ -15,5 +15,7 @@ export interface MarketDataSourcePort {
 	readonly id: DataSource;
 	/** Called once per cycle before its snapshots: lets a source fetch in one request what every symbol shares. */
 	beginCycle?(symbols: TradingSymbol[], signal?: AbortSignal): void;
+	/** Called once the snapshot of `symbol` is persisted: a source may then advance its own fetch cursor. */
+	confirm?(symbol: TradingSymbol): void;
 	fetchSnapshot(request: SnapshotRequest): Promise<MarketDataSnapshot>;
 }

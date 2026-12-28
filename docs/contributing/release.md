@@ -1,6 +1,6 @@
 # Release
 
-A release is a git tag `vX.Y.Z` pushed to `origin`. The tag triggers the **Release** workflow (`.github/workflows/release.yml`, `on: push: tags: v*`). The workflow has no manual trigger and publishes only container images.
+A release is a git tag `vX.Y.Z` pushed to `origin`. The tag triggers the **Release** workflow (`.github/workflows/release.yml`, `on: push: tags: v*`). The workflow has no manual trigger and publishes the container images and, in its `notes` job, creates the GitHub Release.
 
 ## 1. Cut the tag (`scripts/release.mjs`)
 
@@ -28,9 +28,8 @@ Prerelease tags never serve as a base: versions are computed from the last **sta
 1. `version`: the tag must match `vX.Y.Z` or `vX.Y.Z-prerelease`, else the run fails. Image tag is `X.Y.Z` (no `v`). `latest` is set only for a stable tag that is the highest stable `v*` tag on `origin`: a prerelease or a backport patch never takes it.
 2. Before the tag, workflow `release-candidate.yml` (release PR to `main`, or manual) builds the images of `deploy.yml` `IMAGES`, scans them (Trivy by digest) and pushes them under `:scan-<run id>`. Each scan job records the digest it scanned (artifact `digest-<image>`, after a green Trivy). `version` takes the newest run whose head has the tag's tree (`git rev-parse vX.Y.Z^{tree}`) and reads those digests; no run, a newest run not green, or a missing digest fails it before the approval. The CI is not replayed at the tag.
 3. After the `release` approval, `sign` promotes each recorded digest (never a tag read later) to `:X.Y.Z` (+ `:latest`) and signs it to `IMAGE_REGISTRY` (repository variable, default `ghcr.io/<owner>`) with `GITHUB_TOKEN`, no personal access token. Manifests keep the logical name `ghcr.io/trading-model/<image>`; `deploy.yml` rewrites it to the registry.
-4. `verify-images`: reads `env.IMAGES` from `deploy.yml` and resolves each `<registry>/<image>:X.Y.Z` with `docker buildx imagetools inspect`, the same loop as the deploy step "Resolve image digests". It fails with the list of missing images.
 
-A green run therefore means `deploy.yml` can resolve **and** verify every image of this tag.
+A green run means every image of this tag was promoted and signed; `deploy.yml` resolves and verifies them.
 
 ## 3. Deploy
 

@@ -1,6 +1,7 @@
+import { DAY_MS } from "@trading-model/primitives/time";
 import { z } from "zod";
 import type { SourceAdapter } from "../../../domain/ports/signal-source.port";
-import { DAY_MS, MetricParams } from "./common";
+import { MetricParams } from "./common";
 
 /** `GET /fred/series/observations`: a value is `"."` when the agency has none for the period. */
 const Observations = z.object({

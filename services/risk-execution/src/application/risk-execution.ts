@@ -66,6 +66,8 @@ function hasStateShape(state: RiskState): boolean {
 		isObject(state.orders) &&
 		isObject(state.positions) &&
 		isObject(state.killSwitch) &&
+		isObject(state.day) &&
+		isObject(state.marks) &&
 		typeof state.cash === "number" &&
 		typeof state.hwm === "number"
 	);

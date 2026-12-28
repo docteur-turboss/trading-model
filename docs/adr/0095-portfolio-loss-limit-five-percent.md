@@ -12,7 +12,7 @@ The owner accepts at most 5 % of loss of the total capital per year, measured as
 ## Decision
 
 1. **Step 1, applied.** The defaults of `RiskLimits` are 1 % daily loss, 3 % drawdown stop, 5 % cumulative loss floor. The hard ceilings of `limits.ts` are unchanged.
-2. **Step 2, before any real capital.** After a `drawdown` or `cumulative_loss` stop, risk-execution reduces the positions itself, with limit orders inside the price band. The hard ceilings drop to the step 1 values. Re-arming is refused while the losses of the last 365 days reach 5 %. This replaces #2194 (no automatic reduction) on this point.
+2. **Step 2, applied (#3799).** After a `drawdown` or `cumulative_loss` stop, risk-execution reduces the positions itself, with limit orders inside the price band. The hard ceilings drop to the step 1 values. Re-arming is refused while the losses of the last 365 days reach 5 %. This replaces #2194 (no automatic reduction) on this point.
 
 ## Consequences
 

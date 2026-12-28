@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type { Order } from "@trading-model/contracts/order-intent";
+import {
+	marketableLimit,
+	type Order,
+} from "@trading-model/contracts/order-intent";
 import { applyFill, isStale, reconciliationDiffs } from "../domain/accounting";
 import { FINAL } from "../domain/order";
 import type { BrokerAccount, BrokerOrderView } from "../domain/ports";
-import { marketableLimit } from "../domain/pre-trade";
 import { isOpen } from "../domain/state";
 import type { ExecutionContext } from "./execution-context";
 import type { KillSwitch } from "./kill-switch";
@@ -82,6 +84,7 @@ export class OrderTracking {
 	}
 
 	async resolve(order: Order): Promise<void> {
+		const wasSubmitted = order.status === "submitted";
 		try {
 			const view = await this._ctx.bounded(
 				this._ctx.deps.broker.query(order.clientOrderId),
@@ -105,6 +108,9 @@ export class OrderTracking {
 			if (order.status === "submitted") {
 				this._ctx.move(order, "unknown");
 			}
+		}
+		if (order.status === "unknown" && wasSubmitted) {
+			await this.reconcile();
 		}
 	}
 

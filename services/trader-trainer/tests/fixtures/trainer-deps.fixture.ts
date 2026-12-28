@@ -19,6 +19,7 @@ export function makeTrainer(
 		models: {
 			save: jest.fn<(...a: any[]) => any>(),
 			list: async () => [],
+			count: async () => 0,
 			latest: noModel,
 			manifest: noModel,
 		},

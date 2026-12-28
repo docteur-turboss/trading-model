@@ -28,6 +28,11 @@ const parse = (overrides: Record<string, string | undefined> = {}) =>
 	TRADER_TRAINER_ENV_SCHEMA.safeParse({ ...makeValidEnv(), ...overrides });
 
 describe("Env Schema", () => {
+	it("rejects 3 walk-forward folds or more (validation leak, issue #4790)", () => {
+		expect(parse({ TRAINER_WALK_FORWARD_FOLDS: "2" }).success).toBe(true);
+		expect(parse({ TRAINER_WALK_FORWARD_FOLDS: "3" }).success).toBe(false);
+	});
+
 	it("rejects a signal key that is not SUBJECT:dimension:metric", () => {
 		const accepts = (keys: string) =>
 			parse({ TRAINER_SIGNAL_FEATURES: keys }).success;

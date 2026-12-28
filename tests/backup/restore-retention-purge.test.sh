@@ -35,5 +35,17 @@ read -r rc t < <(run ok); [ "$rc" = 0 ] || cat "$WORK/out"
 { [ "$rc" = 0 ] && [ "$t" -lt 10 ]; } || { echo "FAIL ok: rc=$rc t=${t}s"; FAILED=1; }
 read -r rc t < <(run fail)
 { [ "$rc" = 1 ] && [ "$t" -lt 10 ]; } || { echo "FAIL fast-fail: rc=$rc t=${t}s"; FAILED=1; }
+# suspend_cronjobs / resume_cronjobs: only what the script suspended comes back.
+stub kubectl <<'K'
+#!/usr/bin/env bash
+echo "$*" >>"$CALLS"
+[ "$1" = get ] && [[ "$*" == *db-retention* ]] && echo -n true
+exit 0
+K
+sed -n '/^SUSPENDED_CRONJOBS=/,/^}/p;/^resume_cronjobs() {/,/^}/p' "$ROOT/scripts/restore-k8s.sh" >"$WORK/cj.sh"
+( export CALLS="$WORK/calls" PATH="$WORK/bin:$PATH" K8S_NAMESPACE=t; warn() { :; }
+  . "$WORK/cj.sh"; suspend_cronjobs; resume_cronjobs )
+[ "$(grep -c 'suspend":true' "$WORK/calls")" = 2 ] && [ "$(grep -c 'suspend":false' "$WORK/calls")" = 2 ] &&
+  ! grep -q 'patch cronjob db-retention' "$WORK/calls" || { echo "FAIL cronjob suspend/resume"; cat "$WORK/calls"; FAILED=1; }
 [ "$FAILED" = 0 ] && echo "restore-retention-purge: OK"
 exit "$FAILED"

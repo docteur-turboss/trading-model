@@ -755,7 +755,7 @@ _GFS_AWK='
 		split(p, part, "/")
 		return part[1]
 	}
-	BEGIN { n = split(long, l, " "); for (i = 1; i <= n; i++) islong[l[i]] = 1 }
+	BEGIN { n = split(long, l, " "); for (i = 1; i <= n; i++) islong[l[i]] = 1; n = split(vol, l, " "); for (i = 1; i <= n; i++) isvol[l[i]] = 1 }
 	NF {
 		t = stamp($0)
 		if (t == "") untimed[$0] = 1
@@ -764,6 +764,10 @@ _GFS_AWK='
 		else { files[$0] = t; comp[$0] = component($0) }
 	}
 '
+
+# Components copied every 30 min (RPO 1 h): beyond the 72 h PITR window only
+# the first copy of each day is kept, to bound the PVC.
+RETENTION_VOLUME_COMPONENTS="${RETENTION_VOLUME_COMPONENTS:-checkpoints risk}"
 
 # gfs_plan <now TS> <daily days> <weekly weeks> <monthly months> <long components>
 # Reads on stdin the paths (relative to BACKUP_DIR) of the backup files and
@@ -774,7 +778,7 @@ _GFS_AWK='
 # dumps is, and at least as long as the daily tier; a PITR starting point
 # (`.pitr`) while the dump of its component and run is.
 gfs_plan() {
-	awk -v now="$1" -v daily="$2" -v weeks="$3" -v months="$4" -v long="$5" "$_GFS_AWK"'
+	awk -v now="$1" -v daily="$2" -v weeks="$3" -v months="$4" -v long="$5" -v vol="$RETENTION_VOLUME_COMPONENTS" "$_GFS_AWK"'
 		END {
 			today = civil(now); thisweek = week(now); thismonth = month(now)
 			for (f in files) {
@@ -787,8 +791,12 @@ gfs_plan() {
 				k = c SUBSEP month(t); if (!(k in firstm) || t < firstm[k]) firstm[k] = t
 			}
 			for (f in files) {
+				c = comp[f]; if (!(c in isvol)) continue
+				t = files[f]; k = c SUBSEP civil(t); if (!(k in firstd) || t < firstd[k]) firstd[k] = t
+			}
+			for (f in files) {
 				t = files[f]; c = comp[f]; keep = 0
-				if (today - civil(t) <= daily) keep = 1
+				if (today - civil(t) <= (((c in isvol) && t != firstd[c SUBSEP civil(t)]) ? 3 : daily)) keep = 1
 				else if (t == ((c in done) ? done[c] : newest[c])) keep = 1
 				else if ((t in manifest) && (c in islong)) {
 					if (t == firstw[c SUBSEP week(t)] && thisweek - week(t) < weeks) keep = 1

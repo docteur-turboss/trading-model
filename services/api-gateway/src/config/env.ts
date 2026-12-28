@@ -11,12 +11,12 @@ const API_GATEWAY_ENV_SHAPE = {
 	RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
 	AUTH_TOKENS: z.string().default(""),
 	PROXY_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
-	/** Larger upstream answers are cut and answered 502 (ADR-0054). 8 MiB. */
+	/** Larger upstream answers are cut and answered 502 (ADR-0054). 5 MiB. */
 	PROXY_MAX_RESPONSE_BYTES: z.coerce
 		.number()
 		.int()
 		.positive()
-		.default(8 * 1024 * 1024),
+		.default(5 * 1024 * 1024),
 	/** Proxied requests in flight at once; past it the gateway answers 503 (buffered answers bound the memory). */
 	PROXY_MAX_CONCURRENT: z.coerce.number().int().positive().default(16),
 } satisfies Record<string, z.ZodTypeAny>;

@@ -71,5 +71,5 @@ export function decodeInto(fv: FeatureVector, data: Float32Array): void {
 		sw[i] = data[SlidingWindowOffset + i] ?? 0;
 	}
 	fv.bias = data[BiasIndex] ?? 0;
-	fv.signals = data.slice(FEATURE_DIM);
+	fv.signals = data.subarray(FEATURE_DIM); // a view: `data` must outlive and not be rewritten under `fv`
 }

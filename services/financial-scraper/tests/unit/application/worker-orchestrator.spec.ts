@@ -141,6 +141,23 @@ describe("WorkerOrchestrator", () => {
 		expect(startTimeOfCall(1)).toBe(3 * MINUTE);
 	});
 
+	it("should read a dropped candle again, three cycles at most", async () => {
+		const held = () => ({
+			candles: [candleAt(1), candleAt(3)],
+			heldFrom: candleAt(2).timestamp,
+			fetchedAt: 0,
+		});
+		results.push(held(), held(), held(), held(), held());
+
+		for (let cycle = 0; cycle < 5; cycle++) {
+			await runCycle();
+		}
+
+		expect(
+			fetchSnapshot.mock.calls.map(([request]) => request.candleStartTime)
+		).toEqual([undefined, 2 * MINUTE, 2 * MINUTE, 2 * MINUTE, 4 * MINUTE]);
+	});
+
 	it("should give the source the last stored close, then the last persisted one", async () => {
 		backlog.store({ candles: [candleAt(1)], fetchedAt: 0 });
 		results.push({

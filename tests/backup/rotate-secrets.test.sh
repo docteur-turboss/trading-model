@@ -51,7 +51,10 @@ run() { # <args...>: fresh state and secrets file; sets OUT and RC
 	again "$@"
 }
 # Same state and secrets file as they are.
-again() { SECRETS_FILE="${FILE:-$WORK/secrets.yaml}" capture bash "$SCRIPT" "$@"; }
+again() {
+	SECRETS_FILE="${FILE:-$WORK/secrets.yaml}" capture bash "$SCRIPT" "$@"
+	! calls | grep "^kubectl rollout restart" | grep -qv -- "--as=trading-model-deployer" || failed "rollout restart without --as: $(calls | grep restart)"
+}
 calls() { cat "$WORK/state/calls" 2>/dev/null || true; }
 restarts() { calls | sed -n 's|.*rollout restart deployment/\([a-z-]*\).*|\1|p' | sort | paste -sd ' ' -; }
 
@@ -106,8 +109,16 @@ run --component exporter
 [ "$RC" = 1 ] && [ -z "$(calls)" ] && pass "exporter refused (restarts the single MySQL pod)" || failed "exporter: rc=$RC"
 STUB_SECONDARY= run --component migrator
 [ "$RC" != 0 ] && ! calls | grep -q "RETAIN CURRENT" && pass "absent MySQL user refused before RETAIN" || failed "absent user: rc=$RC"
+run --component REDIS_AUDIT_LOGGER_PASSWORD
+[ "$RC" = 1 ] && [ -z "$(calls)" ] && pass "REDIS_* key refused" || failed "redis key: rc=$RC"
 run --component redis
-[ "$RC" = 1 ] && [ -z "$(calls)" ] && pass "redis refused with doc pointer" || failed "redis: rc=$RC"
+[ "$RC" = 1 ] && [ -z "$(calls)" ] && pass "redis without REDIS_USER refused" || failed "redis no user: rc=$RC"
+REDIS_USER=risk-execution run --component redis
+[ "$RC" = 0 ] && grep -q "REDIS_RISK_EXECUTION_PASSWORD: SECRETVALUE24" "$WORK/secrets.yaml" && [ "$(calls | sed -n 's|^kubectl rollout restart \([a-z/-]*\).*|\1|p' | paste -sd ' ' -)" = "statefulset/redis statefulset/risk-execution" ] && pass "redis: key set, pod then service restarted" || failed "redis: rc=$RC restarts=$(calls | grep restart)"
+REDIS_USER=exporter run --component redis
+[ "$RC" = 0 ] && [ "$(restarts)" = "" ] && calls | grep -q "restart statefulset/redis" && pass "redis exporter: pod only" || failed "redis exporter: rc=$RC"
+REDIS_USER=risk-execution DRY_RUN=true run --component redis
+[ "$RC" = 0 ] && [ -z "$(calls)" ] && pass "redis: DRY_RUN calls nothing" || failed "redis DRY_RUN: rc=$RC"
 
 run --component tokens
 rm -f "$WORK/state/calls"

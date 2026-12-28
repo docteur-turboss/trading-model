@@ -15,6 +15,7 @@ jest.mock("@trading-model/contracts/logger-registry", () => ({
 
 import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
+import { signalFieldNames } from "@trading-model/model-runtime/features/signal-features";
 import { createDecisionTick } from "../../src/application/decide";
 import {
 	DECISION_BAR_TO_SEND_SECONDS,
@@ -82,11 +83,15 @@ function build(
 		]),
 		marketRecords: jest.fn<(...args: any[]) => any>(async () => "records"),
 	};
+	const signals = {
+		loadWindow: jest.fn<(...args: any[]) => any>(async () => ["signal"]),
+	};
 	let now = NOW;
 	const tick = createDecisionTick({
 		promoted: over.promoted ?? [MODEL],
 		trainer,
 		scraper,
+		signals,
 		risk,
 		audit,
 		windowBars: 50,
@@ -109,7 +114,17 @@ function build(
 	};
 	const sent = (fields: object) =>
 		expect(risk.send).toHaveBeenCalledWith(expect.objectContaining(fields));
-	return { tick, risk, audit, trainer, scraper, setNow, nextBar, sent };
+	return {
+		tick,
+		risk,
+		audit,
+		trainer,
+		scraper,
+		signals,
+		setNow,
+		nextBar,
+		sent,
+	};
 }
 
 beforeEach(() => {
@@ -145,10 +160,103 @@ describe("decision tick", () => {
 		);
 	});
 
+	describe("signal inputs (ADR-0081 §5)", () => {
+		const KEY = "BTC:social:pageviews";
+		const withSignals = {
+			...(manifest(true, 60_000, 3) as object),
+			features: {
+				fields: signalFieldNames([KEY]),
+				signals: { assetId: "BTC", from: 0 },
+			},
+			normalization: { signals: { [KEY]: { mean: 1, std: 2 } } },
+		};
+
+		it("reads the 30 days to the bar's close on the asset route and decides on them", async () => {
+			const { tick, trainer, signals, risk } = build();
+			trainer.manifest.mockResolvedValue(withSignals);
+			await tick();
+			expect(signals.loadWindow).toHaveBeenCalledWith(
+				"BTC",
+				BAR + 60_000 - 30 * 86_400_000,
+				BAR + 60_000
+			);
+			expect(decideOnLastBar).toHaveBeenCalledWith(
+				expect.objectContaining({
+					signals: {
+						keys: [KEY],
+						norms: { [KEY]: { mean: 1, std: 2 } },
+						signals: ["signal"],
+					},
+				})
+			);
+			expect(risk.send).toHaveBeenCalled();
+		});
+
+		it("decides nothing on the bar when the read fails, and counts why", async () => {
+			const { tick, trainer, signals, risk } = build();
+			trainer.manifest.mockResolvedValue(withSignals);
+			signals.loadWindow.mockRejectedValue(new Error("down"));
+			await tick();
+			expect(decideOnLastBar).not.toHaveBeenCalled();
+			expect(risk.send).not.toHaveBeenCalled();
+			expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
+				expect.objectContaining({
+					labels: { reason: "signals-unavailable" },
+					value: 1,
+				}),
+			]);
+		});
+
+		it("refuses a model without its signal normalization, the label without the key", async () => {
+			const { tick, trainer, risk } = build();
+			trainer.manifest.mockResolvedValue({ ...withSignals, normalization: {} });
+			await tick();
+			expect(risk.send).not.toHaveBeenCalled();
+			expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
+				expect.objectContaining({ labels: { reason: "signals-incomplete" } }),
+			]);
+		});
+	});
+
+	it("decides at most 4 symbols at once, one symbol's models one after the other, and a failing symbol stops no other", async () => {
+		const symbols = ["A", "B", "C", "D", "E", "F"];
+		const promoted = [
+			...symbols.map((symbol) => ({ symbol, version: "v1" })),
+			{ symbol: "A", version: "v2" },
+		];
+		const { tick, trainer, risk } = build({ promoted });
+		trainer.manifest.mockImplementation(async (symbol, version) => ({
+			...(manifest() as object),
+			symbol,
+			version,
+		}));
+		const events: string[] = [];
+		let inFlight = 0;
+		let peak = 0;
+		trainer.weights.mockImplementation(async (symbol, version) => {
+			events.push(`start ${symbol}${version}`);
+			peak = Math.max(peak, ++inFlight);
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			inFlight--;
+			events.push(`end ${symbol}${version}`);
+			if (symbol === "B") {
+				throw new Error("trainer down");
+			}
+			return { bytes: WEIGHTS };
+		});
+		await tick();
+		expect(peak).toBe(4);
+		// A's second model runs after the first has loaded: it reuses the load, no second read.
+		expect(events.filter((e) => e.startsWith("start A"))).toEqual([
+			"start Av1",
+		]);
+		// B failed: the 5 other symbols still sent, once each.
+		expect(risk.send).toHaveBeenCalledTimes(5);
+	});
+
 	it.each([
 		["not-admissible", manifest(false)],
 		["unsupported-interval", manifest(true, 7)],
-		// Signal inputs: the decider feeds none.
 		["incompatible-features", manifest(true, 60_000, 2)],
 	])("refuses a %s manifest once, without throwing", async (reason, m) => {
 		const { tick, trainer, risk, audit } = build();
@@ -230,11 +338,11 @@ describe("decision tick", () => {
 			{ openBuy: 0.5, openSell: 0.2 },
 		],
 		[
-			"a buy under the cap net of an open sell",
+			"a buy under the cap counting an open sell as filled",
 			3,
 			0,
 			"buy",
-			1.43366336,
+			1.83366336,
 			{ openSell: 0.2 },
 		],
 		[

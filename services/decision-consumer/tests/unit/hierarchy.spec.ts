@@ -8,6 +8,7 @@ jest.mock("@trading-model/contracts/logger-registry", () => ({
 
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
+import { signalFieldNames } from "@trading-model/model-runtime/features/signal-features";
 import {
 	ActivationType,
 	NormalisationType,
@@ -25,6 +26,7 @@ import {
 	DECISION_TARGET_SHORTFALL_TOTAL,
 } from "../../src/config/metrics";
 
+const KEY = "A:social:pageviews";
 const T0 = 1_699_999_980_000;
 const MINUTE = 60_000;
 const BARS = 300;
@@ -85,6 +87,21 @@ const analysts = SYMBOLS.map((symbol, idx) => ({
 	version: `a${idx}`,
 	net: network(FEATURE_DIM, WIDTH, idx),
 }));
+const signalled = network(
+	FEATURE_DIM + signalFieldNames([KEY]).length,
+	WIDTH,
+	0
+);
+const SIGNALS = [250, 280, 295].map((at, idx) => ({
+	assetId: "A",
+	sector: null,
+	area: null,
+	dimension: "social",
+	id: `s${idx}`,
+	observedAt: new Date(T0 + at * MINUTE + MINUTE - 1).toISOString(),
+	confidenceScore: 0.8,
+	payload: { metric: "pageviews", value: 4 * idx - 3 },
+}));
 const manager = network(managerInputDim(WIDTH, "mean"), 2, 9);
 const allocator = network(allocatorInputDim([WIDTH]), 2, 5);
 
@@ -114,6 +131,7 @@ function store(
 		admissible?: boolean;
 		badAnalyst?: boolean;
 		noComponents?: boolean;
+		signalAnalyst?: boolean;
 	} = {}
 ) {
 	const entries = [
@@ -132,7 +150,22 @@ function store(
 			components: analysts.map(({ symbol, version }) => ({ symbol, version })),
 		}),
 		...analysts.map(({ symbol, version, net }) =>
-			entry(symbol, version, net, { role: "analyst" })
+			entry(
+				symbol,
+				version,
+				over.signalAnalyst && symbol === "analyst.A" ? signalled : net,
+				{
+					role: "analyst",
+					...(over.signalAnalyst &&
+						symbol === "analyst.A" && {
+							features: {
+								fields: signalFieldNames([KEY]),
+								signals: { assetId: "A", from: 0 },
+							},
+							normalization: { signals: { [KEY]: { mean: 0, std: 1 } } },
+						}),
+				}
+			)
 		),
 	];
 	if (over.badAnalyst) {
@@ -157,9 +190,11 @@ function store(
 function build(
 	over: {
 		trainer?: ReturnType<typeof store>;
+		loadWindow?: () => Promise<object[]>;
 		send?: () => Promise<object>;
 		peak?: { peak: number; equity: number; bar: number } | undefined;
 		promoted?: { symbol: string; version: string }[];
+		series?: Record<string, CandleData[]>;
 	} = {}
 ) {
 	const risk = {
@@ -178,6 +213,11 @@ function build(
 		),
 		update: jest.fn<(...args: any[]) => any>(async () => 1),
 	};
+	const signals = {
+		loadWindow: jest.fn<(...args: any[]) => any>(
+			over.loadWindow ?? (async () => [])
+		),
+	};
 	const tick = createDecisionTick({
 		promoted: over.promoted ?? [{ symbol: "allocator.default", version: "v1" }],
 		trainer: over.trainer ?? store(),
@@ -192,12 +232,13 @@ function build(
 					signal?: AbortSignal
 				) => {
 					signal?.throwIfAborted();
-					return CANDLES[symbol].filter(
+					return (over.series ?? CANDLES)[symbol].filter(
 						(c) => c.timestamp >= from && c.timestamp < to
 					);
 				}
 			),
 		},
+		signals,
 		risk,
 		audit: { promotionLoaded: jest.fn<(...args: any[]) => any>() },
 		windowBars: BARS,
@@ -206,11 +247,11 @@ function build(
 		highWater,
 		now: () => NOW,
 	});
-	return { tick, risk, highWater };
+	return { tick, risk, highWater, signals };
 }
 
-/** The target shares of `replaySectors` itself on the same series. */
-function replayed() {
+/** The target shares of `replaySectors` itself on the same series, analyst A optionally on `signals`. */
+function replayed(signals?: readonly object[]) {
 	let last: { symbol: string; share: number }[] = [];
 	replaySectors({
 		sectors: [
@@ -219,8 +260,16 @@ function replayed() {
 				pooling: "mean",
 				assets: analysts.map(({ symbol, net }, idx) => ({
 					symbol,
-					analyst: net,
+					analyst: signals && idx === 0 ? signalled : net,
 					candles: CANDLES[SYMBOLS[idx]],
+					signals:
+						signals && idx === 0
+							? {
+									keys: [KEY],
+									norms: { [KEY]: { mean: 0, std: 1 } },
+									signals: signals as never,
+								}
+							: undefined,
 				})),
 			},
 		],
@@ -285,6 +334,62 @@ describe("hierarchy decisions (ADR-0076 §8)", () => {
 		expect(stored.peak).toBeGreaterThanOrEqual(1.3);
 	});
 
+	it("skips a pass whose last bar replaySectors dropped: no order, no high-water update", async () => {
+		const bad = { ...CANDLES.A[BARS - 1], high: 1, low: 2 } as CandleData;
+		const { tick, risk, highWater } = build({
+			series: { ...CANDLES, A: [...CANDLES.A.slice(0, BARS - 1), bad] },
+		});
+		await tick();
+		expect(risk.send).not.toHaveBeenCalled();
+		expect(highWater.update).not.toHaveBeenCalled();
+		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
+			expect.objectContaining({ labels: { reason: "inconsistent-bar" } }),
+		]);
+	});
+
+	it("compounds the returns of the bars missed since the followed bar", async () => {
+		const equities: number[] = [];
+		replaySectors({
+			sectors: [
+				{
+					manager,
+					pooling: "mean",
+					assets: analysts.map(({ symbol, net }, idx) => ({
+						symbol,
+						analyst: net,
+						candles: CANDLES[SYMBOLS[idx]],
+					})),
+				},
+			],
+			allocator: { network: allocator, limits: LIMITS },
+			testFrom: 0,
+			simulator: { ...SIMULATOR, maxExposureFraction: 1 },
+			onBar: ({ equity }) => equities.push(equity),
+		});
+		const last = equities.length - 1;
+		const missed = build({
+			peak: { peak: 1, equity: 1, bar: BAR - 3 * MINUTE },
+		});
+		await missed.tick();
+		const [, stored] = missed.highWater.update.mock.calls[0];
+		expect(stored.equity).toBeCloseTo(equities[last] / equities[last - 3], 9);
+		const done = build({ peak: { peak: 1, equity: 1.2, bar: BAR } });
+		await done.tick();
+		expect(done.highWater.update.mock.calls[0][1].equity).toBe(1.2);
+	});
+
+	it("treats a window that starts after the followed bar as a lost high-water mark", async () => {
+		const { tick, risk, highWater } = build({
+			peak: { peak: 1, equity: 1, bar: 1 },
+		});
+		await tick();
+		expect(risk.send).not.toHaveBeenCalled();
+		expect(highWater.update).not.toHaveBeenCalled();
+		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
+			expect.objectContaining({ labels: { reason: "high-water-lost" } }),
+		]);
+	});
+
 	it("decides nothing for an allocator that is not admissible", async () => {
 		const { tick, risk } = build({ trainer: store({ admissible: false }) });
 		await tick();
@@ -315,6 +420,45 @@ describe("hierarchy decisions (ADR-0076 §8)", () => {
 				labels: { reason: "weights-refused" },
 				value: 1,
 			}),
+		]);
+	});
+
+	it("reads the signals of an analyst on its asset route to the bar's close (ADR-0081 §5)", async () => {
+		const { tick, risk, signals } = build({
+			trainer: store({ signalAnalyst: true }),
+			loadWindow: async () => SIGNALS,
+		});
+		await tick();
+		expect(signals.loadWindow).toHaveBeenCalledTimes(1);
+		expect(signals.loadWindow).toHaveBeenCalledWith(
+			"A",
+			BAR + MINUTE - 30 * 86_400_000,
+			BAR + MINUTE
+		);
+		const targets = replayed(SIGNALS);
+		expect(targets).not.toEqual(replayed([]));
+		const sent = risk.send.mock.calls.map(([intent]) => intent as any);
+		expect(sent).toHaveLength(targets.length);
+		for (const { symbol, share } of targets) {
+			const market = symbol.replace("analyst.", "");
+			const price = Number(CANDLES[market][BARS - 1].close);
+			const intent = sent.find((i) => i.symbol === market);
+			expect(intent.quantity).toBeCloseTo((share * CAPITAL) / price, 6);
+		}
+	});
+
+	it("decides nothing on the bar when a signal read fails, and counts why", async () => {
+		const { tick, risk, highWater } = build({
+			trainer: store({ signalAnalyst: true }),
+			loadWindow: async () => {
+				throw new Error("down");
+			},
+		});
+		await tick();
+		expect(risk.send).not.toHaveBeenCalled();
+		expect(highWater.update).not.toHaveBeenCalled();
+		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
+			expect.objectContaining({ labels: { reason: "signals-unavailable" } }),
 		]);
 	});
 
