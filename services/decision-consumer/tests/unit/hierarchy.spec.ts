@@ -87,6 +87,21 @@ const analysts = SYMBOLS.map((symbol, idx) => ({
 	version: `a${idx}`,
 	net: network(FEATURE_DIM, WIDTH, idx),
 }));
+const signalled = network(
+	FEATURE_DIM + signalFieldNames([KEY]).length,
+	WIDTH,
+	0
+);
+const SIGNALS = [250, 280, 295].map((at, idx) => ({
+	assetId: "A",
+	sector: null,
+	area: null,
+	dimension: "social",
+	id: `s${idx}`,
+	observedAt: new Date(T0 + at * MINUTE + MINUTE - 1).toISOString(),
+	confidenceScore: 0.8,
+	payload: { metric: "pageviews", value: 4 * idx - 3 },
+}));
 const manager = network(managerInputDim(WIDTH, "mean"), 2, 9);
 const allocator = network(allocatorInputDim([WIDTH]), 2, 5);
 
@@ -135,17 +150,22 @@ function store(
 			components: analysts.map(({ symbol, version }) => ({ symbol, version })),
 		}),
 		...analysts.map(({ symbol, version, net }) =>
-			entry(symbol, version, net, {
-				role: "analyst",
-				...(over.signalAnalyst &&
-					symbol === "analyst.A" && {
-						features: {
-							fields: signalFieldNames([KEY]),
-							signals: { assetId: "A", from: 0 },
-						},
-						normalization: { signals: { [KEY]: { mean: 0, std: 1 } } },
-					}),
-			})
+			entry(
+				symbol,
+				version,
+				over.signalAnalyst && symbol === "analyst.A" ? signalled : net,
+				{
+					role: "analyst",
+					...(over.signalAnalyst &&
+						symbol === "analyst.A" && {
+							features: {
+								fields: signalFieldNames([KEY]),
+								signals: { assetId: "A", from: 0 },
+							},
+							normalization: { signals: { [KEY]: { mean: 0, std: 1 } } },
+						}),
+				}
+			)
 		),
 	];
 	if (over.badAnalyst) {
@@ -230,8 +250,8 @@ function build(
 	return { tick, risk, highWater, signals };
 }
 
-/** The target shares of `replaySectors` itself on the same series. */
-function replayed() {
+/** The target shares of `replaySectors` itself on the same series, analyst A optionally on `signals`. */
+function replayed(signals?: readonly object[]) {
 	let last: { symbol: string; share: number }[] = [];
 	replaySectors({
 		sectors: [
@@ -240,8 +260,16 @@ function replayed() {
 				pooling: "mean",
 				assets: analysts.map(({ symbol, net }, idx) => ({
 					symbol,
-					analyst: net,
+					analyst: signals && idx === 0 ? signalled : net,
 					candles: CANDLES[SYMBOLS[idx]],
+					signals:
+						signals && idx === 0
+							? {
+									keys: [KEY],
+									norms: { [KEY]: { mean: 0, std: 1 } },
+									signals: signals as never,
+								}
+							: undefined,
 				})),
 			},
 		],
@@ -398,6 +426,7 @@ describe("hierarchy decisions (ADR-0076 §8)", () => {
 	it("reads the signals of an analyst on its asset route to the bar's close (ADR-0081 §5)", async () => {
 		const { tick, risk, signals } = build({
 			trainer: store({ signalAnalyst: true }),
+			loadWindow: async () => SIGNALS,
 		});
 		await tick();
 		expect(signals.loadWindow).toHaveBeenCalledTimes(1);
@@ -406,7 +435,16 @@ describe("hierarchy decisions (ADR-0076 §8)", () => {
 			BAR + MINUTE - 30 * 86_400_000,
 			BAR + MINUTE
 		);
-		expect(risk.send).toHaveBeenCalled();
+		const targets = replayed(SIGNALS);
+		expect(targets).not.toEqual(replayed([]));
+		const sent = risk.send.mock.calls.map(([intent]) => intent as any);
+		expect(sent).toHaveLength(targets.length);
+		for (const { symbol, share } of targets) {
+			const market = symbol.replace("analyst.", "");
+			const price = Number(CANDLES[market][BARS - 1].close);
+			const intent = sent.find((i) => i.symbol === market);
+			expect(intent.quantity).toBeCloseTo((share * CAPITAL) / price, 6);
+		}
 	});
 
 	it("decides nothing on the bar when a signal read fails, and counts why", async () => {

@@ -18,4 +18,4 @@
 - A signal older than the 30-day window the session reads (`TRAINER_SYMBOL_ASSETS`) counts as unknown.
 - A failed signal read trains the session with unknown signals (zeros, age 1), which the layout cannot tell from "no data yet".
 - A session whose signal read failed stores no `features.signals`: its model is refused by the replay, not replayed on signals it never saw.
-- Choosing the metrics by the genetic algorithm and text signals stay out of scope; live inference is issue #5008.
+- Choosing the metrics by the genetic algorithm and text signals stay out of scope.

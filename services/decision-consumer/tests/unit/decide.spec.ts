@@ -206,6 +206,16 @@ describe("decision tick", () => {
 				}),
 			]);
 		});
+
+		it("refuses a model without its signal normalization, the label without the key", async () => {
+			const { tick, trainer, risk } = build();
+			trainer.manifest.mockResolvedValue({ ...withSignals, normalization: {} });
+			await tick();
+			expect(risk.send).not.toHaveBeenCalled();
+			expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
+				expect.objectContaining({ labels: { reason: "signals-incomplete" } }),
+			]);
+		});
 	});
 
 	it("decides at most 4 symbols at once, one symbol's models one after the other, and a failing symbol stops no other", async () => {

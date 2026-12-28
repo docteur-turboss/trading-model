@@ -134,7 +134,8 @@ interface Ctx {
 
 /** Counts why a model did not decide; logs and answers true only when that changes. */
 function skip(ctx: Ctx, model: PromotedModel, reason: string): boolean {
-	DECISION_SKIPPED_TOTAL.inc({ reason });
+	// The label keeps the motive up to its `:` (`signals-incomplete`); the detail names a signal key, the log has it.
+	DECISION_SKIPPED_TOTAL.inc({ reason: reason.split(":")[0] });
 	// No error message in the key: it carries the candle window URL, new at every bar.
 	const state = `${model.version}:${reason}`;
 	if (ctx.skipped.get(model.symbol) === state) {
