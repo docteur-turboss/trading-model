@@ -1264,7 +1264,7 @@
 				{
 					"subject": { "area": "US" },
 					"dimension": "legal",
-					"url": "https://www.courtlistener.com/api/rest/v4/dockets/?fields=id,court_id,date_filed,nature_of_suit&nature_of_suit=850&order_by=-date_filed"
+					"url": "https://www.courtlistener.com/api/rest/v4/search/?type=d&q=suitNature:850%20AND%20dateFiled:[{date-14:iso}%20TO%20{date-0:iso}]&order_by=dateFiled%20desc"
 				}
 			]
 		},

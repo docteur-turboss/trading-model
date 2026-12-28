@@ -99,14 +99,18 @@ const QUARANTINE_AFTER = 3;
 const RESTATEMENT_TOLERANCE = 0.05;
 
 function _expandUrl(url: string, ingestedAt: number): string {
-	return url.replace(DATE_PLACEHOLDER, (_placeholder, days?: string) => {
-		const date = new Date(
-			ingestedAt - Number(days ?? 0) * DAY_MS
-		).toISOString();
-		return days === undefined
-			? date.slice(0, 4)
-			: date.slice(0, 10).replace(/-/g, "");
-	});
+	return url.replace(
+		DATE_PLACEHOLDER,
+		(_placeholder, days?: string, iso?: string) => {
+			const date = new Date(
+				ingestedAt - Number(days ?? 0) * DAY_MS
+			).toISOString();
+			if (days === undefined) {
+				return date.slice(0, 4);
+			}
+			return iso ? date.slice(0, 10) : date.slice(0, 10).replace(/-/g, "");
+		}
+	);
 }
 
 function _assertCovered(

@@ -618,14 +618,20 @@ describe("courtlistener-dockets", () => {
 		const payload = {
 			results: [
 				{
-					id: 71234567,
+					docket_id: 71234567,
 					court_id: "nysd",
-					date_filed: "2026-12-08",
-					nature_of_suit: "850 Securities/Commodities",
-					case_name: "Doe v. Acme Corp",
-					absolute_url: "/docket/71234567/doe-v-acme-corp/",
+					dateFiled: "2026-12-08",
+					suitNature: "850 Securities/Commodities",
+					caseName: "Doe v. Acme Corp",
+					party: ["John Doe", "Acme Corp"],
+					docket_absolute_url: "/docket/71234567/doe-v-acme-corp/",
 				},
-				{ id: 71234568, court_id: "dcd", date_filed: null, nature_of_suit: "" },
+				{
+					docket_id: 71234568,
+					court_id: "dcd",
+					dateFiled: null,
+					suitNature: "",
+				},
 			],
 		};
 		const documents = COURTLISTENER_DOCKETS.normalizeDocuments(payload);
