@@ -37,7 +37,7 @@ Secrets of the GitHub **environment** `staging`, never repository secrets:
 
 | Secret | Purpose |
 |--------|---------|
-| `KUBECONFIG_STAGING` | base64 kubeconfig, admin of the cluster (`bash deploy/staging-local/bootstrap.sh kubeconfig`): the deploy also applies CRDs, ClusterRoles and the node agents |
+| `KUBECONFIG_STAGING` | base64 kubeconfig, admin of the cluster acting as `trading-model-deployer`, the only account the admission policy lets write workloads (`bash deploy/staging-local/bootstrap.sh kubeconfig`, which also applies the policy): the deploy also applies CRDs, ClusterRoles and the node agents |
 | `SOPS_AGE_KEY` | age private key of the environment's secrets file ([secrets.md](secrets.md)) |
 | `ALERTMANAGER_SLACK_WEBHOOK_URL` | Slack webhook of the Alertmanager receiver ([ALERTING.md](../operations/ALERTING.md)) |
 | `ALERTMANAGER_DEADMAN_URL` | Dead man's switch URL that receives `Watchdog` |
@@ -83,7 +83,7 @@ lifecycle rules and read them back
 1. Configure kubectl (KUBECONFIG_STAGING)
 2. Resolve every image tag to a digest (fails if the release was not published), verify the signatures
 3. Check secrets (SOPS file decrypts with SOPS_AGE_KEY, every key, no CHANGE_ME), ingress hosts and edgeProxy.podCidr (warnings)
-4. Apply the application secrets, install the cluster prerequisites (`release.sh cluster-prereqs`: Prometheus Operator CRDs, cert-manager CSI driver) and check them, apply the node agents
+4. Apply the application secrets, install the cluster prerequisites (`release.sh cluster-prereqs`: Prometheus Operator CRDs, cert-manager CSI driver, admission policy of the SPIFFE identities) and check them, apply the node agents
 5. Apply overlay (deploy/k8s/overlays/<env>: namespace, ClusterRoles, databases, observability, SPIFFE CA Issuer, by digest; Redis held), wait for MySQL and Redis
 6. Deploy the services: `release.sh app`, helm upgrade --install --atomic of deploy/helm/trading-model
    (values.yaml + values-<env>.yaml [+ values-<K8S_OVERLAY>.yaml], digests); hooks run the migrations first
