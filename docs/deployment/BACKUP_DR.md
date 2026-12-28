@@ -387,11 +387,13 @@ restore it with `--components mysql,checkpoints`.
 
 Or inside the cluster: a `backup-tools` pod with the `backup-scripts` ConfigMap
 at `/scripts`, `backup-data` at `/backups` (the default `BACKUP_DIR`) and a
-service account with namespace admin rights (no manifest ships for this), the
-private key passed on stdin:
+service account with namespace admin rights and the right to impersonate the
+user `trading-model-deployer` (no manifest ships for this; `K8S_AS` makes every
+`kubectl` call act as it: the admission policy refuses the purge Job and the
+helper pods from any other account), the private key passed on stdin:
 
 ```bash
-kubectl exec -i -n "$NS" <restore-pod> -- env K8S_NAMESPACE="$NS" sh -c \
+kubectl exec -i -n "$NS" <restore-pod> -- env K8S_NAMESPACE="$NS" K8S_AS=trading-model-deployer sh -c \
   'umask 077 && cat > /tmp/id && BACKUP_AGE_IDENTITY=/tmp/id \
    bash /scripts/restore-k8s.sh; rc=$?; rm -f /tmp/id; exit $rc' < ~/backup-key.txt
 ```

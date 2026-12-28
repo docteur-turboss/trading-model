@@ -281,11 +281,13 @@ monitoring() {
 }
 
 # Helm never upgrades CRDs: the Prometheus Operator ones at the operator version of the chart
-# (server-side: too big for apply). The CSI driver issues the SPIFFE certificates of the pods (ADR-0011).
+# (server-side: too big for apply). The CSI driver issues the SPIFFE certificates of the pods and the
+# admission policy binds them to the pod's ServiceAccount (ADR-0011).
 cluster_prereqs() {
 	helm template prometheus-operator-crds "$ROOT/deploy/k8s/charts/prometheus-operator-crds-33.0.2.tgz" | kubectl apply --server-side --force-conflicts -f - || return 1
 	helm template cert-manager-csi-driver "$ROOT/deploy/k8s/charts/cert-manager-csi-driver-v0.16.1.tgz" \
-		-n cert-manager -f "$ROOT/deploy/k8s/csi-driver/values.yaml" | kubectl apply -f -
+		-n cert-manager -f "$ROOT/deploy/k8s/csi-driver/values.yaml" | kubectl apply -f - || return 1
+	kubectl apply -f "$ROOT/deploy/k8s/admission/policy.yaml"
 }
 
 # A destructive migration cannot be undone by migrate-down or the rollback: this dump is the restore point.
