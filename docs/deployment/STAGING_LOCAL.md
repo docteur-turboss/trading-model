@@ -131,8 +131,8 @@ runner for any other bucket.
 The staging overlay runs one pod per StatefulSet, so a rolling update would cut
 the database for the stop, image pull and start. The `staging-local` overlay holds
 `mysql` and `loki` with
-`updateStrategy.rollingUpdate.partition: 1` (issues #700, #709). Prometheus and Alertmanager (operator)
-reload their rules and scrape jobs in place (issue #2323). `redis` keeps partition 0: it must
+`updateStrategy.rollingUpdate.partition: 1` (issues #700, #709). Prometheus and Alertmanager roll on a rules or config change
+(checksum annotation, ALERTING.md). `redis` keeps partition 0: it must
 load the ACL users of each release (issue #2882): a deploy that changes its template restarts it
 (the bus pauses, the journal is reloaded from the AOF).
 
