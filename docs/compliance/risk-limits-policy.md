@@ -3,7 +3,7 @@
 > **Applies to:** any order flow, paper (simulated broker, no real order); live forbidden  
 > **Regulatory framework:** MiFID II Art. 17, RTS 6 Art. 12 (kill functionality) and Art. 15-17 (limits, monitoring)  
 > **Architecture:** [ADR-0064](../adr/0064-risk-and-execution-context-before-order-flow.md) (Accepted, option A, owner, 2026-11-20)  
-> **Last review:** 2026-11-20
+> **Last review:** 2026-12-29 (project owner)
 
 > **Status (§8): paper only, simulated broker.** The values below are the hard ceilings and defaults of `services/risk-execution/src/domain/limits.ts`; a configuration above them refuses to start. Live execution stays forbidden until every prerequisite of ADR-0064 §9 is met. `FEATURE_RISK_ADJUSTED_FITNESS` is not a kill switch.
 
@@ -93,7 +93,7 @@ The automatic triggers stop new orders and cancel open orders; only the `drawdow
 
 The stale data, reconciliation and reject triggers cover the cases where the loss cannot be measured. If the Risk/Execution service itself is down, no new order is sent (it is the only holder of the broker keys), but open positions stay exposed the same way: the service must therefore hold no resting order without an expiry, and its down alert pages an operator (§2).
 
-**Decision (project owner, 2026-11-23, issue #2194): option C, global exposure cap lowered to 10 % for the first live tier; its "no automatic reduction" is replaced below** (worst case about 2 000 USDT with the 10 000 of `RISK_ALLOCATED_CAPITAL`). Resting stop orders or a forced close were not chosen: they would change §4.1 and ADR-0064 §5. Raising the cap above 10 % is a limit change (§3) that must recompute this section.
+**Decision (project owner, 2026-11-23, issue #2194): option C, global exposure cap lowered to 10 % for the first live tier; its "no automatic reduction" is replaced below** (worst case with the 10 000 of `RISK_ALLOCATED_CAPITAL`: about 2 000 USDT at that date, about 1 300 USDT since the limits of 2026-12-09). Resting stop orders or a forced close were not chosen: they would change §4.1 and ADR-0064 §5. Raising the cap above 10 % is a limit change (§3) that must recompute this section.
 
 **Decision (project owner, 2026-12-09, issue #3780, [ADR-0095](../adr/0095-portfolio-loss-limit-five-percent.md)): the owner accepts at most 5 % of loss of the total capital per year.** First step, applied: drawdown stop 3 %, cumulative loss floor 5 %, daily loss 1 % (defaults of the service). Second step, implemented in #3799: automatic reduction after a `drawdown` or `cumulative_loss` stop, hard ceilings at these values, re-arming refused while the losses of the last 365 days reach 5 %. The exit loss per stop is to be measured by the paper drill (abandon criterion of the ADR: above 0.5 % of capital on 2027-02-28).
 
@@ -116,5 +116,5 @@ Runbook: [runbook-risk-execution](../operations/runbooks/runbook-risk-execution.
 |---|---|
 | Loss limits and global exposure cap (§3) | ✅ Implemented and specified in `risk-execution` (paper); live still forbidden |
 | Kill switch, manual and automatic (§4) | ✅ Implemented and specified in `risk-execution` (paper); live still forbidden. Engagements and re-arming go to the audit trail; a refused publish is kept in `risk-event-outbox.json` (`RISK_STATE_DIR`) and replayed (#2133); the owner-only re-arming after the drawdown stop compares the API key name (`risk:rearm` scope, set by the gateway in `x-actor`), not a declared actor |
-| Drill (§7) | ✅ Passed 2026-11-20 in-process ([risk-drill-log](risk-drill-log.md)); to repeat on the deployed paper environment before the 30 days start (#1733) |
-| Values | ✅ Validated by the project owner, 2026-11-20 (issue #1652) |
+| Drill (§7) | ⚠️ Passed in process, last on 2026-12-22 ([risk-drill-log](risk-drill-log.md)); partial on the deployed paper environment (2026-11-22, #1733): the reconciliation and stale-data steps (#5136) and the two-symbol order flow (#2809) remain to run there before the 30 days start |
+| Values | ✅ Validated by the project owner, 2026-11-20 (issue #1652); global exposure cap lowered 2026-11-23 (issue #2194), loss limits lowered 2026-12-09 (issue #3780); reviewed 2026-12-29 |
