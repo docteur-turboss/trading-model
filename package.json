@@ -18,7 +18,7 @@
     "lint:fix": "bunx @biomejs/biome check . --write",
     "deps:check": "KNIP_DISABLE_RAW_TRANSFER=1 knip --include dependencies,unlisted,exports,types && KNIP_DISABLE_RAW_TRANSFER=1 knip --strict --include dependencies,unlisted",
     "typecheck:tests": "node scripts/typecheck-tests.mjs",
-    "api:check": "bun --tsconfig-override=scripts/api-contract.tsconfig.json scripts/api-contract.mjs",
+    "api:check": "bun --tsconfig-override=scripts/api-contract.tsconfig.json scripts/api-contract.mjs && node --test scripts/admin-calls.test.mjs",
     "contracts:check": "bun --tsconfig-override=scripts/api-contract.tsconfig.json scripts/message-schemas.mjs && node --test scripts/schema-compat.test.mjs",
     "contracts:write": "bun --tsconfig-override=scripts/api-contract.tsconfig.json scripts/message-schemas.mjs --write",
     "contracts:compat": "bun --tsconfig-override=scripts/api-contract.tsconfig.json scripts/message-schemas.mjs --compat",
