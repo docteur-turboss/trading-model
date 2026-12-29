@@ -135,8 +135,14 @@ describe("S3AnchorStore", () => {
 			}
 			return {
 				Contents: [
-					...Object.keys(bodies).map((Key) => ({ Key, LastModified: modified })),
-					{ Key: "audit-chain/acknowledgements/README", LastModified: modified },
+					...Object.keys(bodies).map((Key) => ({
+						Key,
+						LastModified: modified,
+					})),
+					{
+						Key: "audit-chain/acknowledgements/README",
+						LastModified: modified,
+					},
 				],
 			};
 		});
@@ -149,8 +155,8 @@ describe("S3AnchorStore", () => {
 			{ fromSequence: 11, reason: "", acknowledgedAt: modified },
 		]);
 		expect(send).toHaveBeenCalledTimes(4);
-		expect(
-			(send.mock.calls[0][0] as ListObjectsV2Command).input.Prefix
-		).toBe("audit-chain/acknowledgements/");
+		expect((send.mock.calls[0][0] as ListObjectsV2Command).input.Prefix).toBe(
+			"audit-chain/acknowledgements/"
+		);
 	});
 });
