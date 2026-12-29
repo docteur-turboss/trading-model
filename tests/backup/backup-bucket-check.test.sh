@@ -120,6 +120,10 @@ STUB_STDOUT="$OK_LOCK" STUB_LOC_STDOUT='{"LocationConstraint":"EU"}' \
 	expect "legacy EU location (eu-west-1), production: passes" 0 none production "${BUCKET[@]}"
 STUB_STDOUT="$OK_LOCK" STUB_LOC_STDOUT='{"LocationConstraint":"fr-par"}' \
 	expect "Scaleway fr-par, production: passes" 0 none production "${BUCKET[@]}" --endpoint https://s3.fr-par.scw.cloud
+STUB_STDOUT="$OK_LOCK" STUB_LOC_STDOUT='{"LocationConstraint":"eu-central-003"}' \
+	expect "Backblaze eu-central-003, scheme-less endpoint, production: passes" 0 none production "${BUCKET[@]}" --endpoint s3.eu-central-003.backblazeb2.com
+check "prefixes a scheme-less endpoint with https://" \
+	grep -q -- '--endpoint-url https://s3.eu-central-003.backblazeb2.com ' "$STUB_LOG"
 STUB_STDOUT="$OK_LOCK" STUB_LOC_EXIT=254 STUB_LOC_STDERR='NotImplemented' \
 	expect "region unknown (store does not answer), production: error" 1 error production "${BUCKET[@]}"
 STUB_STDOUT="$OK_LOCK" STUB_LOC_EXIT=254 STUB_LOC_STDERR='NotImplemented' \
