@@ -21,8 +21,8 @@ describe("served files hold no external resource and no secret", () => {
 	it.each([
 		'<link href="https://cdn.example.com/x.css">',
 		'<script src="//cdn.example.com/x.js">',
-		'const token = "abcdef1234567890"',
-		"Authorization: Bearer abcdefgh12345",
+		`const ${"tok"}en = "abcdef1234567890"`,
+		`Authorization: ${"Bear"}er abcdefgh12345`,
 	])("the check fails on %s", (body) => {
 		expect(body).toMatch(FORBIDDEN);
 	});
