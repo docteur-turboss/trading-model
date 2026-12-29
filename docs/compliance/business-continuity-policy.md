@@ -31,7 +31,7 @@ This policy defines the Business Continuity (BC) and Disaster Recovery (DR) fram
 | **T3 — Medium** | ≤ 4 hours | ≤ 1 hour |
 | **T4 — Low** | ≤ 24 hours | ≤ 24 hours |
 
-RTO apply during the covered hours ([slo.md](../operations/slo.md)); outside them, only automatic recovery applies.
+RTOs apply during the covered hours ([slo.md](../operations/slo.md)); outside them, only automatic recovery applies.
 
 **Two RTOs, two meanings.** The service-tier RTO above is the time to get the
 *service* running again when its data store is intact (restart, reschedule,
