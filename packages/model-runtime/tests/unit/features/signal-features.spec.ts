@@ -6,6 +6,7 @@ import {
 	applySignalNorms,
 	asOfSignalInputs,
 	signalNorms,
+	unfedInputs,
 } from "../../../src/features/signal-features";
 
 const HOUR = 3_600_000;
@@ -20,6 +21,14 @@ const signal = (at: number, value: number, confidenceScore = 0.5) =>
 	}) as unknown as Signal;
 const KEY = "BTC:social:views";
 const age = (hours: number) => Math.log1p(hours) / Math.log1p(365 * 24);
+
+it("unfedInputs refuses a network reading more or fewer inputs than described", () => {
+	expect(unfedInputs(FEATURE_DIM + 3, FEATURE_DIM, ["A:b:c"])).toBeUndefined();
+	expect(unfedInputs(FEATURE_DIM + 2, FEATURE_DIM, ["A:b:c"])).toBe(
+		`${FEATURE_DIM + 2} inputs, ${FEATURE_DIM + 3} described`
+	);
+	expect(unfedInputs(FEATURE_DIM + 1, FEATURE_DIM)).toBeDefined();
+});
 
 describe("asOfSignalInputs (ADR-0081)", () => {
 	it("never reads a later signal, and the last listed wins an equal observedAt", () => {

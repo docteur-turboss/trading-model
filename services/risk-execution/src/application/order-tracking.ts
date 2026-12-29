@@ -59,7 +59,13 @@ export class OrderTracking {
 
 	async submit(order: Order): Promise<void> {
 		this._ctx.move(order, "submitted");
-		await this._ctx.save();
+		try {
+			await this._ctx.save();
+		} catch (error) {
+			// Never sent: a retry of the decision is a new order, not a duplicate.
+			this._ctx.forget(order);
+			throw error;
+		}
 		try {
 			const view = await this._ctx.bounded(
 				this._ctx.deps.broker.submit({
