@@ -42,7 +42,7 @@ Window "none": no rule measures the target over a period; only the alert thresho
 
 The Message Delivery and Training SLOs have no slow-burn alert: their traffic is low and bursty, so a 1h ratio flaps (a slow burn needs a minimum-volume guard first).
 
-The burn-rate rules and the budget read the recording rules `slo:sli_error:ratio_rate{5m,30m,1h,6h,30d}`, which fall back to the blackbox probe failure rate of the same `job` when a service receives no requests (full outage); `ratio_rate30d` is the 30-day mean of `ratio_rate1h`, not weighted by traffic.
+The burn-rate rules and the budget read the recording rules `slo:sli_error:ratio_rate{5m,30m,1h,6h,30d}`, which fall back to the blackbox probe failure rate of the same `job` when a service receives no requests (full outage); `ratio_rate30d` is the 5xx summed over the requests summed on 30 days (`source="http"`), and the 30-day probe failure rate of a service that went down (`source="probe"`), so the alert tells which one drains the budget.
 
 Availability alerts are multi-window: the long and the short window must both exceed the burn rate times the 1% budget (about 7 h 12 min over 30 days). A quantile has no budget to burn, so latency alerts are single-window.
 

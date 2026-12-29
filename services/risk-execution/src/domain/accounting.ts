@@ -179,10 +179,7 @@ export function reconciliationDiffs(
 			diffs.push(`position:${sym}`);
 		}
 	}
-	// Open and handed to the broker: an accepted order was never sent.
-	const ours = Object.values(state.orders).filter(
-		(order) => isOpen(order) && order.status !== "accepted"
-	);
+	const ours = Object.values(state.orders).filter(isOpen);
 	const brokerOpen = new Set(account.openOrders);
 	if (
 		ours.length !== brokerOpen.size ||

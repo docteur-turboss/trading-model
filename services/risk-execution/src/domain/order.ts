@@ -3,7 +3,7 @@ import type { Order, OrderStatus } from "@trading-model/contracts/order-intent";
 /** Closed table of ADR-0064 §3: any other transition is an error. */
 const TRANSITIONS: Record<OrderStatus, readonly OrderStatus[]> = {
 	received: ["rejected", "accepted"],
-	accepted: ["submitted", "unknown", "cancel_requested", "expired"],
+	accepted: ["submitted"],
 	submitted: [
 		"acknowledged",
 		"broker_rejected",

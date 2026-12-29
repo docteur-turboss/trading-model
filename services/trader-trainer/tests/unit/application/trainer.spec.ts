@@ -446,7 +446,7 @@ describe("model artifacts (ADR-0022)", () => {
 		expect(trainer.getCurrentSymbol()).toBe("BTCUSDT");
 	});
 
-	it("FEATURE_SHARED_ENCODERS: each encoder is stored as encoder.<group> and named in the asset model components; flag off adds none (ADR-0076 ง7)", async () => {
+	it("FEATURE_SHARED_ENCODERS: each encoder is stored as encoder.<group> and named in the asset model components; flag off adds none (ADR-0076 ยง7)", async () => {
 		const genome = await trainedGenome();
 		const layer = genome.network.hiddenLayers[0];
 		mockRunImpl = () =>
