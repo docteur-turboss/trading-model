@@ -52,7 +52,7 @@ See [`docs/architecture/databases.md`](../architecture/databases.md#mysql--finan
 
 ## Background Jobs (Scheduled Tasks)
 
-A `node-cron` cycle (`ScrapeCronOrchestrator`) fetches a snapshot of each symbol from `MarketDataSourcePort` (Binance, ADR-0026) and persists it. Nothing is published on the bus (ADR-0078). A snapshot holds 4 data types:
+A `node-cron` cycle (`ScrapeCronOrchestrator`) fetches a snapshot of each symbol from `MarketDataSourcePort` (Binance, ADR-0026) and persists it. Nothing is published on the bus. A snapshot holds 4 data types:
 
 1. **Candlesticks** (OHLCV candles)
 2. **Order Book Snapshot** (order book depth)

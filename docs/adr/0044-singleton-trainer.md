@@ -19,14 +19,14 @@ The training state, data buffer and loop live in the pod's memory. Under an HPA 
 ## Consequences
 
 - No horizontal scaling: one trainer's CPU bounds training throughput.
-- Each release and each pod loss stops training and collection and empties the read routes of both services until the new pod is ready (about a minute; candles are backfilled from the last stored one, order books of the gap are lost); the training state starts over, but at startup the trainer rehydrates each symbol's best-agent summary from its newest model manifest (issue #533), so the read routes answer with the last published agent (`model` carries its version) until a new training replaces it. The candle window is read from the stored candles (`GET /candles/symbols/:symbol` of financial-scraper, newest `TRAINER_DATA_WINDOW` one-minute candles closed by the start of each session, issue #1209): a new pod trains on the same window as an old one; the bus candle topic is only a notification. The other market data (trades, books, tickers, prices) is no longer a feature source (ADR-0078). Published model artifacts stay on the checkpoint volume.
+- Each release and each pod loss stops training and collection and empties the read routes of both services until the new pod is ready (about a minute; candles are backfilled from the last stored one, order books of the gap are lost); the training state starts over, but at startup the trainer rehydrates each symbol's best-agent summary from its newest model manifest (issue #533), so the read routes answer with the last published agent (`model` carries its version) until a new training replaces it. The candle window is read from the stored candles (`GET /candles/symbols/:symbol` of financial-scraper, newest `TRAINER_DATA_WINDOW` one-minute candles closed by the start of each session, issue #1209): a new pod trains on the same window as an old one; no `market.*` topic exists. With the market input flags the trainer also reads order books and trade bars through the scraper (ADR-0099), and `decision-consumer` and `risk-execution` read candles from it too (ADR-0087), so a scraper outage reaches all three. Published model artifacts stay on the checkpoint volume.
 - The read routes answer the same state whatever the call.
 
 ## Alternatives Considered
 
 | Alternative | Reason for Rejection |
 | --- | --- |
-| Partition symbols across pods (StatefulSet or lease) plus a shared state store | Changes the read API and the training loop; not needed at two symbols |
+| Partition symbols across pods (StatefulSet or lease) plus a shared state store | Changes the read API and the training loop; not needed at the few symbols and assets of `TRAINER_SYMBOL_ASSETS` / `TRAINER_ASSETS` |
 | Keep the HPA, pin `minReplicas`/`maxReplicas` to 1 | Leaves a scaling object that one edit turns back on; nothing to guard against |
 | `RollingUpdate` with `maxSurge: 1` | Runs two trainers or two collectors during each rollout |
 | `RollingUpdate` and a Kubernetes Lease held by the working pod | Election code, RBAC, an API server NetworkPolicy and alerts to avoid a one-minute pause nobody needs |
