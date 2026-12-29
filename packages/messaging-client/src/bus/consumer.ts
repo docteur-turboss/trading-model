@@ -11,6 +11,7 @@ import type {
 	Topic,
 } from "@trading-model/primitives/primitives";
 import { DurationMs } from "@trading-model/primitives/primitives";
+import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 import { sleep } from "@trading-model/primitives/sleep";
 import { isUnavailableError } from "../shared/errors";
 import { runInMessageTraceContext } from "../shared/trace-context";
@@ -287,7 +288,15 @@ export class BusConsumer {
 				return;
 			}
 			if (!isExpectedPublisher(group.topic, publisher)) {
-				PUBLISHER_REJECTED_TOTAL.inc({ topic: group.topic, publisher });
+				// A sender-supplied name would make the label unbounded.
+				PUBLISHER_REJECTED_TOTAL.inc({
+					topic: group.topic,
+					publisher: Object.values<string>(ServiceInstanceName).includes(
+						publisher
+					)
+						? publisher
+						: "unknown",
+				});
 				getLogger().error(
 					"Bus entry rejected: publisher not allowed on topic",
 					{
@@ -315,6 +324,10 @@ export class BusConsumer {
 					err,
 					entry.deliveries as SequenceNumber
 				);
+				getLogger().warn("Bus handler failed", {
+					context: { ...context, deliveries: entry.deliveries, reason },
+					error: normalizeError(err),
+				});
 				// No reason: left pending, due again after the backoff.
 				if (reason) {
 					await deadLetter(reason);
