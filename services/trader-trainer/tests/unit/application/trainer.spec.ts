@@ -675,7 +675,7 @@ describe("model artifacts (ADR-0022)", () => {
 
 		it.each([
 			[
-				"a model published with another feature layout (ADR-0078)",
+				"a model published with another feature layout",
 				async () => ({
 					...(await storedManifest()),
 					features: { dim: 33, fields: [] },
