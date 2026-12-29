@@ -46,7 +46,6 @@ interface TrainingLoopDeps {
 	signals?: {
 		history: SignalHistoryPort;
 		assets: ReadonlyMap<TradingSymbol, string>;
-		windowMs: number;
 	};
 	/** Symbols on daily bars: their freshness and cadence follow the series (ADR-0083). */
 	daily?: ReadonlySet<TradingSymbol>;
