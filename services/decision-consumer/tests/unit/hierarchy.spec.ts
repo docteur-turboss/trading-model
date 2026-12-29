@@ -484,28 +484,39 @@ describe("hierarchy decisions (ADR-0076 §8)", () => {
 		timeout.mockRestore();
 	});
 
-	it("never decides an asset twice on a bar: its own model stays out", async () => {
-		const trainer = store();
-		const { tick, risk } = build({
-			trainer,
-			promoted: [
-				{ symbol: "A", version: "v9" },
-				{ symbol: "allocator.default", version: "v1" },
-			],
-		});
-		await tick();
-		expect(trainer.manifest).not.toHaveBeenCalledWith("A", "v9");
-		const ids = risk.send.mock.calls.map(
-			([intent]) => (intent as any).decisionId
-		);
-		expect(new Set(ids).size).toBe(ids.length);
-		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
-			expect.objectContaining({
-				labels: { reason: "covered-by-hierarchy" },
-				value: 1,
-			}),
-		]);
-	});
+	it.each([
+		["decides", false],
+		["throws", true],
+	])(
+		"never decides an asset twice on a bar: its own model stays out when the allocator %s",
+		async (_, throws) => {
+			const trainer = store();
+			const { tick, risk, highWater } = build({
+				trainer,
+				promoted: [
+					{ symbol: "A", version: "v9" },
+					{ symbol: "allocator.default", version: "v1" },
+				],
+			});
+			if (throws) {
+				highWater.read.mockRejectedValue(new Error("down"));
+			}
+			await tick();
+			expect(trainer.manifest).not.toHaveBeenCalledWith("A", "v9");
+			const ids = risk.send.mock.calls.map(
+				([intent]) => (intent as any).decisionId
+			);
+			expect(new Set(ids).size).toBe(ids.length);
+			expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						labels: { reason: "covered-by-hierarchy" },
+						value: 1,
+					}),
+				])
+			);
+		}
+	);
 
 	it("counts and logs the target risk-execution did not let through", async () => {
 		const { tick } = build({
