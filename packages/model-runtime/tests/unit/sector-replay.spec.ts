@@ -13,9 +13,11 @@ import {
 	type PoolingMode,
 	poolSignals,
 	replaySectors,
+	replaySectorsSliced,
 	sectorDecision,
 	toAssetSignal,
 } from "../../src/sector-replay";
+import { SLICE_BARS, yielding } from "../../src/sliced";
 import { candle, mlp, SIMULATOR, T0, waveCandles } from "./fixtures";
 
 const WIDTH = 5;
@@ -91,6 +93,30 @@ describe("sector replay (ADR-0076 step 4)", () => {
 			expect(run(pooling)).toEqual(ratios);
 		}
 	);
+
+	it("cedes after each asset, the prelude and every slice of bars, with the same result", async () => {
+		const input = {
+			sectors: [
+				{
+					assets: [0, 1, 2].map((idx) => ({
+						...asset(`A${idx}`, idx),
+						candles: waveCandles(600, idx),
+					})),
+					manager: network(managerInputDim(WIDTH, "mean"), 2, 9),
+					pooling: "mean" as const,
+				},
+			],
+			testFrom,
+			simulator,
+		};
+		expect(await yielding(replaySectorsSliced(input))).toEqual(
+			replaySectors(input)
+		);
+		// 3 assets + the prelude + 540 test bars in slices of 256.
+		expect([...replaySectorsSliced(input)].length).toBe(
+			3 + 1 + Math.floor(540 / SLICE_BARS)
+		);
+	});
 
 	it("computes the ratios on the bar-by-bar PnL changes, costs included", () => {
 		const bars = [

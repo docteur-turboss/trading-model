@@ -96,6 +96,9 @@ updates:
       # (#1751); MySQL stays on 8.4 LTS, later majors are innovation releases (#1767).
       - dependency-name: "mysql"
         update-types: ["version-update:semver-major"]
+    groups:
+      docker-compose:
+        patterns: ["*"]
 
   - package-ecosystem: "docker"
     directory: "/deploy/k8s/infra"
@@ -141,3 +144,6 @@ updates:
       prefix: ":arrow_up:(deps)"
     schedule:
       interval: "weekly"
+    groups:
+      docker-compose:
+        patterns: ["*"]
