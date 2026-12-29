@@ -94,10 +94,11 @@ async function loadSector(
 	}
 	const assets = await Promise.all(
 		components.map(async ({ symbol, version }) => {
+			const market = symbol.replace(/^analyst\./, "");
 			const [analyst, candles] = await Promise.all([
 				loadVerified(deps.trainer, { symbol, version }),
 				deps.scraper.candles(
-					symbol.replace(/^analyst\./, ""),
+					market,
 					window.from,
 					window.to,
 					window.intervalMs,
@@ -112,7 +113,7 @@ async function loadSector(
 			const records = expectedInputDim(genome.rl.horizon, features?.fields)
 				.marketGroups
 				? await deps.scraper.marketRecords(
-						symbol.replace(/^analyst\./, ""),
+						market,
 						window.from,
 						window.to,
 						signal
