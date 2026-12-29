@@ -34,7 +34,7 @@
     "@trading-model/runtime-http": "*",
     "axios": "^1.23.0",
     "express": "^5.3.0",
-    "fast-xml-parser": "^5.12.1",
+    "fast-xml-parser": "^5.12.2",
     "mysql2": "^3.27.0",
     "node-cron": "^4.6.0",
     "prom-client": "^15.1.3",
