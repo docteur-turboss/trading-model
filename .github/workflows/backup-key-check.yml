@@ -74,6 +74,13 @@ jobs:
     runs-on: ${{ vars.BACKUP_KEY_CHECK_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 60
     environment: backup-key-check
+    # One pass per off-site bucket: only a read of the secondary B2 copy shows
+    # it survives the loss of the host (issue #5193).
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [primary, secondary]
+    name: verify-escrow-key (${{ matrix.target }})
     env:
       SELF_HOSTED: ${{ vars.BACKUP_KEY_CHECK_RUNNER != '' }}
     steps:
@@ -104,14 +111,33 @@ jobs:
           RCLONE_S3_PROVIDER: ${{ vars.BACKUP_S3_PROVIDER }}
           AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_READ_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_READ_SECRET_ACCESS_KEY }}
+          BACKUP_S3_SECONDARY_BUCKET: ${{ vars.BACKUP_S3_SECONDARY_BUCKET }}
+          BACKUP_S3_SECONDARY_REGION: ${{ vars.BACKUP_S3_SECONDARY_REGION }}
+          BACKUP_S3_SECONDARY_ENDPOINT: ${{ vars.BACKUP_S3_SECONDARY_ENDPOINT }}
+          BACKUP_S3_SECONDARY_PROVIDER: ${{ vars.BACKUP_S3_SECONDARY_PROVIDER }}
+          BACKUP_S3_SECONDARY_READ_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_SECONDARY_READ_ACCESS_KEY_ID }}
+          BACKUP_S3_SECONDARY_READ_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECONDARY_READ_SECRET_ACCESS_KEY }}
+          TARGET: ${{ matrix.target }}
           TIER: ${{ inputs.tier }}
           COMPONENTS: ${{ inputs.components || 'mysql,checkpoints,risk' }}
         run: |
+          if [ "$TARGET" = secondary ]; then
+            BACKUP_S3_BUCKET="$BACKUP_S3_SECONDARY_BUCKET" AWS_REGION="$BACKUP_S3_SECONDARY_REGION"
+            RCLONE_S3_ENDPOINT="$BACKUP_S3_SECONDARY_ENDPOINT" RCLONE_S3_PROVIDER="$BACKUP_S3_SECONDARY_PROVIDER"
+            AWS_ACCESS_KEY_ID="$BACKUP_S3_SECONDARY_READ_ACCESS_KEY_ID"
+            AWS_SECRET_ACCESS_KEY="$BACKUP_S3_SECONDARY_READ_SECRET_ACCESS_KEY"
+            if [ -z "$BACKUP_S3_BUCKET" ]; then
+              msg="Secondary off-site bucket not read: variable BACKUP_S3_SECONDARY_BUCKET is not set in environment backup-key-check, so restore from the copy that survives the loss of the host is not proven"
+              echo "::warning::$msg"
+              echo "Skipped: $msg" > "$RUNNER_TEMP/backup-key-check.txt"
+              exit 0
+            fi
+          fi
           missing=()
           [ -n "$BACKUP_ESCROW_AGE_IDENTITY" ] || missing+=(secret BACKUP_ESCROW_AGE_IDENTITY)
           [ -n "$BACKUP_S3_BUCKET" ] || missing+=(variable BACKUP_S3_BUCKET)
-          [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=(secret BACKUP_S3_READ_ACCESS_KEY_ID)
-          [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=(secret BACKUP_S3_READ_SECRET_ACCESS_KEY)
+          [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("read access key id secret ($TARGET)")
+          [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("read secret access key secret ($TARGET)")
           [ -n "$AWS_REGION" ] || [ -n "$RCLONE_S3_ENDPOINT" ] || missing+=(variable BACKUP_S3_REGION)
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "::error::Environment backup-key-check is incomplete (${missing[*]}): the escrow key is not verified (ADR-0034)"
@@ -149,14 +175,16 @@ jobs:
       # summary keeps the report next to the run, with its date and result.
       - name: Publish the report
         if: always()
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
           report="$RUNNER_TEMP/backup-key-check.txt"
           {
-            echo '## Backup key check (escrow key)'
+            echo "## Backup key check (escrow key), $TARGET off-site bucket"
             echo
             if [ -s "$report" ]; then
               echo '```'
-              sed -n '/Verified at:/,$p' "$report"
+              sed -n '/Verified at:\|Skipped:/,$p' "$report"
               echo '```'
             else
               echo 'No report: the check did not run (see the step log).'
