@@ -6,7 +6,7 @@
 # Rotation: cert-manager renews the leaf 30 days before its 90-day end and the
 # CA 90 days before its 5-year end; the kubelet refreshes the mounted Secret,
 # but Redis reads the files at start only: restart it inside that
-# window (docs/deployment/REDIS_TLS.md). Clients read the CA when they start.
+# window (docs/deployment/REDIS_TLS.md); CertificateExpiry probes the served leaf (under 14 days). Clients read the CA when they start.
 apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
