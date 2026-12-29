@@ -426,6 +426,7 @@ async function decide(
 		candles,
 		records,
 		signals,
+		normalization: manifest.normalization,
 	});
 	// Too few bars after the last gap, or the bar is not usable: try again on the next pass.
 	if (!decision || decision.barTimestamp !== bar) {

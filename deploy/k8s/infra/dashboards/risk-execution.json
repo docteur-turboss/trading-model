@@ -45,9 +45,45 @@
       "gridPos": { "h": 8, "w": 24, "x": 0, "y": 8 },
       "targets": [
         {
-          "expr": "sum by (outcome) (rate(risk_orders_total{outcome=~\"rejected:.*\"}[15m]))",
+          "expr": "sum by (outcome) (rate(risk_orders_total{outcome=~\"rejected:.*|broker_rejected\"}[15m]))",
           "legendFormat": "{{outcome}}"
         }
+      ]
+    },
+    {
+      "title": "Equity and Drawdown",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "targets": [
+        { "expr": "max by (mode) (risk_equity)", "legendFormat": "equity {{mode}}" },
+        { "expr": "max by (mode) (risk_drawdown_ratio)", "legendFormat": "drawdown/limit {{mode}}" }
+      ],
+      "fieldConfig": { "defaults": {}, "overrides": [{ "matcher": { "id": "byRegexp", "options": ".*drawdown.*" }, "properties": [{ "id": "custom.axisPlacement", "value": "right" }, { "id": "unit", "value": "percentunit" }] }] }
+    },
+    {
+      "title": "Model P&L and Drawdown vs Test",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "targets": [
+        { "expr": "max by (mode, symbol, model_version) (risk_model_pnl)", "legendFormat": "P&L {{symbol}} {{model_version}}" },
+        { "expr": "max by (mode, symbol, model_version) (risk_model_drawdown_ratio)", "legendFormat": "drawdown {{symbol}} {{model_version}}" },
+        { "expr": "max by (mode, symbol, model_version) (risk_model_test_drawdown_ratio)", "legendFormat": "test drawdown {{symbol}} {{model_version}}" }
+      ],
+      "fieldConfig": { "defaults": {}, "overrides": [{ "matcher": { "id": "byRegexp", "options": ".*drawdown.*" }, "properties": [{ "id": "custom.axisPlacement", "value": "right" }, { "id": "unit", "value": "percentunit" }] }] }
+    },
+    {
+      "title": "Decision Intents (1d)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+      "targets": [{ "expr": "sum by (outcome, reason) (increase(decision_intents_total[1d]))", "legendFormat": "{{outcome}} {{reason}}" }]
+    },
+    {
+      "title": "Skipped Decisions and Target Shortfall (1h)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
+      "targets": [
+        { "expr": "sum by (reason) (increase(decision_skipped_total[1h]))", "legendFormat": "skipped {{reason}}" },
+        { "expr": "sum by (reason) (increase(decision_target_shortfall_total[1h]))", "legendFormat": "shortfall {{reason}}" }
       ]
     }
   ]
