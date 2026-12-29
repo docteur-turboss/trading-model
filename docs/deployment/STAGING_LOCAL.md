@@ -66,7 +66,8 @@ Second off-site bucket (`BACKUP_S3_SECONDARY_*`): Backblaze B2, `eu-central-003`
 ([sheet](../compliance/third-party-dpas.md#backblaze-b2-second-off-site-backup-bucket)),
 with a key that cannot delete files. Its lifecycle rules keep `staging/daily/` 7 days,
 not 30, to stay within the 10 GB free tier (about 0.8 GB of backups a day on 2026-12-28),
-and it has no default Object Lock retention: `backup-bucket-check.sh` warns, which does
+and its default Object Lock retention is 7 days too (read in the Backblaze console on
+2026-12-30, #5196). `backup-bucket-check.sh` expects 30 days, so it warns, which does
 not block a staging deploy. `BACKUP_S3_ALLOWED_REGIONS` lists `eu-west-3 eu-central-003`.
 
 MinIO's region is `eu-west-3` (`MINIO_SITE_REGION` in the compose file), so
