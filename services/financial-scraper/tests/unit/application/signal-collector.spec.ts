@@ -210,6 +210,25 @@ beforeEach(() => {
 });
 
 describe("SignalCollector", () => {
+	it("keeps a revised value as a second signal only for a source that appends revisions", async () => {
+		const savedId = async (source: Source, value: number) => {
+			normalize.mockReturnValue([
+				{ ...OBSERVATION, payload: { ...PAYLOAD, value } },
+			]);
+			await collector().collect(source);
+			return (save.mock.calls[save.mock.calls.length - 1][0] as Signal[])[0].id;
+		};
+		for (const [revisions, same] of [
+			[undefined, true],
+			["append", false],
+		] as const) {
+			const source = { ...ONE_REQUEST, revisions };
+			expect((await savedId(source, 67)) === (await savedId(source, 68))).toBe(
+				same
+			);
+		}
+	});
+
 	it("wraps each canonical payload in a signal of the request's dimension and stores it", async () => {
 		await collector().collect(SOURCE);
 
