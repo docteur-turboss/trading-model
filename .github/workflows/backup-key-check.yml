@@ -123,7 +123,7 @@ jobs:
         run: |
           if [ "$TARGET" = secondary ]; then
             BACKUP_S3_BUCKET="$BACKUP_S3_SECONDARY_BUCKET" AWS_REGION="$BACKUP_S3_SECONDARY_REGION"
-            RCLONE_S3_ENDPOINT="$BACKUP_S3_SECONDARY_ENDPOINT" RCLONE_S3_PROVIDER="$BACKUP_S3_SECONDARY_PROVIDER"
+            RCLONE_S3_ENDPOINT="$BACKUP_S3_SECONDARY_ENDPOINT" RCLONE_S3_PROVIDER="${BACKUP_S3_SECONDARY_PROVIDER:-Other}"
             AWS_ACCESS_KEY_ID="$BACKUP_S3_SECONDARY_READ_ACCESS_KEY_ID"
             AWS_SECRET_ACCESS_KEY="$BACKUP_S3_SECONDARY_READ_SECRET_ACCESS_KEY"
             if [ -z "$BACKUP_S3_BUCKET" ]; then
@@ -138,7 +138,7 @@ jobs:
           [ -n "$BACKUP_S3_BUCKET" ] || missing+=(variable BACKUP_S3_BUCKET)
           [ -n "$AWS_ACCESS_KEY_ID" ] || missing+=("read access key id secret ($TARGET)")
           [ -n "$AWS_SECRET_ACCESS_KEY" ] || missing+=("read secret access key secret ($TARGET)")
-          [ -n "$AWS_REGION" ] || [ -n "$RCLONE_S3_ENDPOINT" ] || missing+=(variable BACKUP_S3_REGION)
+          [ -n "$AWS_REGION" ] || [ -n "$RCLONE_S3_ENDPOINT" ] || missing+=("region variable ($TARGET)")
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "::error::Environment backup-key-check is incomplete (${missing[*]}): the escrow key is not verified (ADR-0034)"
             exit 1
