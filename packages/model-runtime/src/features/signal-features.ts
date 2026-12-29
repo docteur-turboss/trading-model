@@ -25,6 +25,21 @@ export function signalFieldNames(keys: readonly string[]): string[] {
 	);
 }
 
+/**
+ * Why a network cannot be fed, or undefined: the forward pass takes exactly
+ * `inputDim` inputs, the `market` inputs the caller builds (`expectedInputDim`
+ * for a policy, FEATURE_DIM for a sector analyst, which observes no position)
+ * followed by those of the signal `keys`.
+ */
+export function unfedInputs(
+	inputDim: number,
+	market: number,
+	keys: readonly string[] = []
+): string | undefined {
+	const dim = market + signalFieldNames(keys).length;
+	return inputDim === dim ? undefined : `${inputDim} inputs, ${dim} described`;
+}
+
 /** The signals of `keys`, by key, in list order. */
 export function signalsByKey(
 	signals: readonly Signal[],
