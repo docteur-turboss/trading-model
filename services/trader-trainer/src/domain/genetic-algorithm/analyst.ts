@@ -11,6 +11,7 @@ import { sequentialEval } from "./evaluation-pipeline";
 import { createDefaultGenome } from "./factory";
 import type { WindowSet } from "./generation-types";
 import type { GenomeFitnessMeta, LamarckGenome, MarketStep } from "./genome";
+import { encoded } from "./rl-backend";
 import { clamp } from "./utils";
 
 /** GA bounds of the analyst genes (ADR-0076 §3, owner decision B.3 on #3171). */
@@ -173,7 +174,7 @@ export function trainAnalyst(
 	const pool = new AgentExperienceHandler(config);
 	let epsilon: number = rl.discretePolicy.epsilonStart;
 	returns.forEach((ret, idx) => {
-		const input = steps[idx].features.toFloat32Array();
+		const input = encoded(steps[idx].features);
 		const qValues = nn.forward(input, 0).output.slice(0, classes);
 		const action =
 			rng() < epsilon
@@ -217,7 +218,7 @@ export function analystFitness(
 	const returns = futureReturns(steps, horizon);
 	const signals = returns.map((_, idx) =>
 		toAssetSignal(
-			nn.forward(steps[idx].features.toFloat32Array(), 0).output,
+			nn.forward(encoded(steps[idx].features), 0).output,
 			undefined,
 			genome.analyst
 		)
@@ -316,7 +317,7 @@ export async function runAnalystSession(
 	const pick = ({ min, max }: { min: number; max: number }) =>
 		min + Math.floor(rng() * (max - min + 1));
 	const last = windowSets[windowSets.length - 1];
-	const inputDim = last.train[0].features.toFloat32Array().length;
+	const inputDim = encoded(last.train[0].features).length;
 	// shortcut: newest fold only, not every walk-forward fold; upgrade with the sector manager measure (#3856).
 	const { train, validation } = last;
 	const vector = settings.signalVector === true;
