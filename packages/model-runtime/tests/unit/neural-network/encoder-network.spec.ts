@@ -112,4 +112,22 @@ describe("EncoderNetwork", () => {
 			expect(c.output).toEqual(refEncoders[i].output);
 		}
 	});
+
+	it("overwrites the arrays of a reused context with the same outputs", () => {
+		const encoders: GroupEncoder[] = [
+			{ inputs: [3, 1, 4], ...part([3, 4, 2], ConnectionType.FullyConnected) },
+		];
+		const head = part([4, 5, 2], ConnectionType.FullyConnected);
+		const network = new EncoderNetwork(6, encoders, head);
+		const first = network.forward(random(8));
+		const input = random(8);
+		const expected = network.forward(input).output.slice();
+
+		const got = network.forward(input, first);
+
+		expect(got.output).toBe(first.output);
+		expect(got.head.input).toBe(first.head.input);
+		expect(got.encoders[0].input).toBe(first.encoders[0].input);
+		expect(got.output).toEqual(expected);
+	});
 });
