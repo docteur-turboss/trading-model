@@ -46,7 +46,6 @@ interface TrainingLoopDeps {
 	signals?: {
 		history: SignalHistoryPort;
 		assets: ReadonlyMap<TradingSymbol, string>;
-		windowMs: number;
 	};
 	/** Symbols on daily bars: their freshness and cadence follow the series (ADR-0083). */
 	daily?: ReadonlySet<TradingSymbol>;
@@ -164,7 +163,10 @@ export class TrainingLoop {
 		}
 		const now = Date.now();
 		try {
-			const from = now - this._deps.signals.windowMs;
+			// The signal range starts at the first loaded candle: no bar of the session is left without signals.
+			const from =
+				this._deps.dataBuffer.getSymbolState(symbol)?.candles[0]?.timestamp ??
+				now;
 			const signals = await this._deps.signals.history.loadWindow(
 				assetId,
 				from,
