@@ -565,12 +565,6 @@ credentials of the cloud account (not the ones stored in the cluster);
    variables of `scripts/fetch-offsite.sh` to its values. The anchor bucket has
    no replica.
 
-   > **Accepted risk (2026-11-22, issue #1943):** no second provider is
-   > configured; losing the only off-site store together with the cluster loses
-   > every restorable backup. Postponed to the production launch (issue #1148):
-   > fill `BACKUP_S3_SECONDARY_*` before the first production deploy
-   > (enforced by `scripts/backup-config-check.sh`, issue #2599).
-
    If reachable:
    - keep the **same buckets**: Object Lock (compliance mode; 30 days
      default for backups, `AUDIT_RETENTION_DAYS` for anchors) and the

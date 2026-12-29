@@ -160,6 +160,8 @@ export function createRestApiWorker(
 		for (let attempt = 1; !response; attempt++) {
 			response = await fetch(url, {
 				headers,
+				// A redirect would forward a header key to another host.
+				redirect: "error",
 				signal: AbortSignal.any([
 					...(signal ? [signal] : []),
 					AbortSignal.timeout(TIMEOUT_MS),

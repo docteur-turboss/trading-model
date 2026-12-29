@@ -197,6 +197,7 @@ describe("rest_api worker", () => {
 			answer("{}");
 			await fetchUrl({ ...QUERY_AUTH, in: "header", name: "x-key" });
 			expect(sentHeaders()["x-key"]).toBe(KEY);
+			expect(fetchMock.mock.calls[0]?.[1]?.redirect).toBe("error");
 		});
 
 		it("is in no error: a 401 and a network failure name the host only", async () => {
