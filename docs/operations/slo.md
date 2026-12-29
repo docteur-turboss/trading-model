@@ -61,7 +61,7 @@ escalation; the losses below are accepted.
   Monday 09:00).
 - **Error budget:** time lost outside covered hours counts against the SLOs
   above like any other time. A night incident that burns more than the budget
-  policy allows triggers the same freeze and postmortem. Hence the 99%
+  policy allows triggers the same steps (no freeze on staging). Hence the 99%
   target (issue #2735).
 
 ### Losses accepted while nobody reacts
@@ -92,6 +92,11 @@ block: `signal-backfill` cannot recover a gap of another source.
 ## Error Budget Policy
 
 Availability only: it is the one SLO with a measured budget.
+
+**Staging** (paper, no real capital; owner decision, issue #5139): no freeze.
+`SLOErrorBudgetLow` asks for a review of the cause, releases go on.
+
+**Production, or real capital** (none today, ADR-0098):
 
 1. **Budget remaining > 50%:** Proceed with normal deployments.
 2. **Budget 20–50%:** Freeze non-critical features; prioritise reliability work.
