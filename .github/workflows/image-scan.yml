@@ -98,10 +98,24 @@ jobs:
           tags: image-scan/${{ matrix.image }}:${{ github.sha }}
           # No GHA cache, as in release.yml: a cached layer would hide distro fixes published since.
 
+      # On a PR the exceptions come from the base branch, never from the PR head: a PR cannot
+      # excuse its own CVEs. A PR that edits .trivyignore.yaml is judged with the old file until it is merged.
+      - name: Read Trivy exceptions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/.trivyignore.yaml?ref=$BASE_REF" > "$RUNNER_TEMP/trivyignore.yaml"
+          else
+            cp .trivyignore.yaml "$RUNNER_TEMP/trivyignore.yaml"
+          fi
+
       - name: Scan image (Trivy)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         env:
-          TRIVY_IGNOREFILE: .trivyignore.yaml
+          TRIVY_IGNOREFILE: ${{ runner.temp }}/trivyignore.yaml
         with:
           image-ref: image-scan/${{ matrix.image }}:${{ github.sha }}
           severity: CRITICAL,HIGH
