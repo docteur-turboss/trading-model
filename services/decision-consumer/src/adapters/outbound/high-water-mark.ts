@@ -1,3 +1,5 @@
+import type { HighWater } from "../../domain/decision";
+
 /** The two commands used; an ioredis client fits. */
 interface RedisPort {
 	mget(...keys: string[]): Promise<(string | null)[]>;
@@ -23,13 +25,6 @@ if tonumber(ARGV[2]) > stored then redis.call('SET', KEYS[3], ARGV[2] .. ' ' .. 
 if not known then redis.call('SET', KEYS[2], ARGV[1]) end
 return peak`;
 
-/** Followed state of an allocator version: equity after `bar` and its high-water mark, multiples of the allocated capital. */
-export interface HighWaterState {
-	peak: number;
-	equity: number;
-	bar: number;
-}
-
 /** Equity and high-water mark of an allocator version, shared by every replica (ADR-0076 §8). */
 export class HighWaterMark {
 	constructor(private readonly _redis: RedisPort) {}
@@ -43,7 +38,7 @@ export class HighWaterMark {
 	}
 
 	/** Start (1, 1) for a version never started; `undefined` when it was started and its state is gone (no fallback on a lower value). */
-	async read(version: string): Promise<HighWaterState | undefined> {
+	async read(version: string): Promise<HighWater | undefined> {
 		const [peak, current, equity] = await this._redis.mget(
 			...this._keys(version)
 		);
@@ -58,7 +53,7 @@ export class HighWaterMark {
 	}
 
 	/** Atomic max of the peak; the equity is kept only when `bar` is newer. Throws when the version was started and its peak is gone. */
-	async update(version: string, state: HighWaterState): Promise<number> {
+	async update(version: string, state: HighWater): Promise<number> {
 		const stored = await this._redis.eval(
 			RAISE,
 			3,
