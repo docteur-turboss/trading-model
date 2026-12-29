@@ -624,6 +624,7 @@ stop_watch() {
 # whole with no migration (helm --no-hooks), and NetworkPolicies and CronJobs are N-1's. Ends back on N.
 # wait-infra and smoke-test come from N-1's checkout, as deploy.yml runs them from the N-1 tag:
 # N's smoke-test probes from api-gateway, which N-1's NetworkPolicies may refuse (issue #3070).
+# verify-release comes from N: N-1's queries a Prometheus the admission policy stops its operator creating (issue #5062).
 full_rollback() {
 	local unknown migrations_before out drift
 	log "full rollback N → N-1 (deploy.yml rollback=true)"
@@ -647,7 +648,8 @@ full_rollback() {
 			RELEASE_DIR="$PREVIOUS" release_script wait-infra "$NS" &&
 			chart app "$PREVIOUS" "$WORK/digests-previous" --no-hooks &&
 			release_script redis-last "$NS" <"$WORK/app.yaml" &&
-			RELEASE_DIR="$PREVIOUS" release_check smoke-test
+			RELEASE_DIR="$PREVIOUS" release_check smoke-test &&
+			verify_release
 	} 2>&1 | tee "$out"
 	local rc=${PIPESTATUS[0]}
 	stop_watch "$watcher" || return 1
