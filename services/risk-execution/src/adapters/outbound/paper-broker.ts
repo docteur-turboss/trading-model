@@ -96,7 +96,17 @@ export class PaperBroker implements BrokerPort {
 				(ledger.positions[order.symbol] ?? 0) + sign * order.quantity;
 		}
 		ledger.orders[order.clientOrderId] = view;
-		await this._save(ledger);
+		try {
+			await this._save(ledger);
+		} catch (error) {
+			// Not written: undo this fill only, a concurrent call may have changed the ledger.
+			if (marketable) {
+				ledger.cash += sign * view.quoteQty + view.fee;
+				ledger.positions[order.symbol] -= sign * order.quantity;
+			}
+			delete ledger.orders[order.clientOrderId];
+			throw error;
+		}
 		return view;
 	}
 

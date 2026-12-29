@@ -319,12 +319,15 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(ctx.events.join()).not.toContain("kill_switch.rearmed");
 	});
 
-	it("emits a transition only once the state holding it is saved", async () => {
+	it("drops an order whose first save fails: no transition, its retry is accepted", async () => {
 		const ctx = await started();
 		jest.spyOn(ctx.store, "save").mockRejectedValueOnce(new Error("disk full"));
-		await expect(ctx.submit()).rejects.toThrow("disk full");
-		expect(ctx.events.join()).not.toContain("order.transition");
+		const decision = { decisionId: "retried" };
+		await expect(ctx.submit(decision)).rejects.toThrow("disk full");
+		expect(ctx.state().orders).toEqual({});
 		await ctx.svc.tick();
+		expect(ctx.events.join()).not.toContain("order.transition");
+		expect((await ctx.submit(decision)).status).toBe("filled");
 		expect(ctx.events).toContain("order.transition:accepted");
 	});
 
