@@ -63,10 +63,12 @@ function makeTrainer(runner: typeof runInProcess, telemetry?: object): Trainer {
 describe("worker training runner", () => {
 	it("gives the same result as in-process with a fixed seed, and relays telemetry", async () => {
 		const evaluated = jest.fn<(...args: any[]) => any>();
+		const workerHeapUsed = jest.fn<(...args: any[]) => any>();
 		const inProcess = await makeTrainer(runInProcess).train(SYMBOL);
 		const inWorker = await makeTrainer(workerRunner, {
 			...NoopGaTelemetry,
 			genomeEvaluated: evaluated,
+			workerHeapUsed,
 		}).train(SYMBOL);
 
 		expect(inProcess.success).toBe(true);
@@ -80,6 +82,7 @@ describe("worker training runner", () => {
 			inProcess.bestGenome.trainedWeights
 		);
 		expect(evaluated).toHaveBeenCalled();
+		expect(workerHeapUsed.mock.calls[0][0]).toBeGreaterThan(0);
 		// Structured clone drops methods: the summary needs them (E2E regression).
 		expect(inWorker.bestFitnessMeta?.pnlCurve?.sharpe()).toBe(
 			inProcess.bestFitnessMeta?.pnlCurve?.sharpe()

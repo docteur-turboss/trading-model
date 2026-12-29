@@ -35,6 +35,7 @@ import {
 	QLEARNING_TRAIN_ERRORS,
 	STAGNATION_GENERATIONS,
 	TIME_BUDGET_STOPS_TOTAL,
+	WORKER_HEAP_USED_BYTES,
 } from "./metrics";
 
 const PROMETHEUS_GA_TELEMETRY: GaTelemetry = {
@@ -52,6 +53,9 @@ const PROMETHEUS_GA_TELEMETRY: GaTelemetry = {
 	},
 	timeBudgetExceeded() {
 		TIME_BUDGET_STOPS_TOTAL.inc();
+	},
+	workerHeapUsed(bytes) {
+		WORKER_HEAP_USED_BYTES.set(bytes);
 	},
 };
 
