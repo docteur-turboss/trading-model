@@ -900,6 +900,36 @@ tests:
         alertname: SLOErrorBudgetLow
         exp_alerts: []
 
+  - name: error budget probe fallback only for a service without requests
+    interval: 5m
+    input_series:
+      # api-gateway: down 4h, no request, probes fail -> source="probe". audit-logger: one restart (up 0) but traffic keeps flowing -> no probe series.
+      - series: 'up{job="api-gateway",instance="a"}'
+        values: '1x12 0x60'
+      - series: 'probe_success{job="blackbox-exporter",service="api-gateway",instance="a"}'
+        values: '0x72'
+      - series: 'up{job="audit-logger",instance="a"}'
+        values: '1x12 0 1x59'
+      - series: 'probe_success{job="blackbox-exporter",service="audit-logger",instance="a"}'
+        values: '0x72'
+      - series: 'http_requests_total{job="audit-logger",instance="a",path="/c",status="200"}'
+        values: '0+100x72'
+    alert_rule_test:
+      - eval_time: 6h
+        alertname: SLOErrorBudgetLow
+        exp_alerts:
+          - exp_labels: {severity: warning, slo: availability, job: api-gateway, source: probe}
+            exp_annotations:
+              summary: 'Error budget of api-gateway below 20%'
+              description: 'Less than 20% of the 30d availability error budget (99%) remains: full change freeze except critical fixes and rollbacks (slo.md, Error Budget Policy).'
+              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#slo-error-budget-low'
+    promql_expr_test:
+      - expr: slo:sli_error:ratio_rate30d{source="probe"}
+        eval_time: 6h
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate30d{job="api-gateway",source="probe"}'
+            value: 1
+
   - name: scenarios on disjoint metrics (11)
     interval: 5m
     input_series:
