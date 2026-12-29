@@ -97,7 +97,7 @@ export class ModelArtifactService {
 					continue;
 				}
 				if (!layouts.includes(JSON.stringify(manifest.features))) {
-					// Published before the 18-input layout (ADR-0078): retrained, not served.
+					// Published before the 18-input layout: retrained, not served.
 					getLogger().warn("Stored model has another feature layout, skipped", {
 						context: { symbol, version: manifest.version },
 					});

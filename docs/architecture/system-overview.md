@@ -52,6 +52,7 @@ flowchart TB
   ckpt -->|"models, read-only"| re
   ckpt -->|"models, read-only"| dc
   dc -->|"candles"| fs
+  re -->|"last closed candle (stale_data kill switch)"| fs
   dc -->|"POST /intents"| re
   re --> rpvc[("risk-execution volume<br/>state, paper ledger")]
 

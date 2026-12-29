@@ -157,7 +157,7 @@ export function updateCandleNorms(
  * One step per candle after the first, each normalised with the statistics of
  * the candles known at its close, oldest first (ADR-0030): statistics of the
  * whole window would leak the future. The window is the only input, so the
- * trainer and a replay build the same steps (ADR-0078, ADR-0079). Bars before
+ * trainer and a replay build the same steps (ADR-0079). Bars before
  * `from` feed the statistics but get no step. `norms` (updated in place) are
  * the statistics before the first candle: those of the training window for a
  * decision ({@link savedCandleNorms}).
