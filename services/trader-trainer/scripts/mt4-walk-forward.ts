@@ -16,8 +16,8 @@
  *
  * Variants: `shown` / `hidden` = the agent sees its position or a constant
  * (ADR-0025); `events` / `anchored` = decisions on market events, without or
- * with the anchored chain (ADR-0076 §5). The only features are the candles'
- * (ADR-0078).
+ * with the anchored chain (ADR-0076 §5). The features are the stored market data's
+ * (ADR-0099).
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
