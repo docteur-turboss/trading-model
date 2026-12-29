@@ -12,10 +12,7 @@ import {
 	KEY_PART,
 	type ModelManifest,
 } from "@trading-model/model-runtime/model-manifest";
-import {
-	type PolicyGenome,
-	replayModelSliced,
-} from "@trading-model/model-runtime/replay";
+import { replayModelSliced } from "@trading-model/model-runtime/replay";
 import type { SegmentRatios } from "@trading-model/model-runtime/replay-metrics";
 import { replaySectorsSliced } from "@trading-model/model-runtime/sector-replay";
 import { type Sliced, yielding } from "@trading-model/model-runtime/sliced";
@@ -62,12 +59,12 @@ export type EvaluationRecord = {
  */
 function windowBars(
 	window: ReplayWindow,
-	{ network }: PolicyGenome,
+	inputDim: number,
 	candles: readonly CandleData[],
 	market: number,
 	signals?: SignalSeries
 ): CandleData[] | string {
-	const unfed = unfedInputs(network.inputDim, market, signals?.keys);
+	const unfed = unfedInputs(inputDim, market, signals?.keys);
 	if (unfed) {
 		return `signals-incomplete: ${unfed}`;
 	}
@@ -106,7 +103,7 @@ export async function compositionOutcome(
 		for (const asset of sector.assets) {
 			const bars = windowBars(
 				window,
-				asset.analyst.genome,
+				asset.analyst.genome.network.inputDim,
 				asset.candles,
 				FEATURE_DIM,
 				asset.signals
@@ -186,7 +183,7 @@ export async function replayOutcome(
 ): Promise<ReplayOutcome> {
 	const bars = windowBars(
 		window,
-		genome,
+		genome.network.inputDim,
 		candles,
 		expectedInputDim(genome.rl.horizon, features?.fields).dim,
 		signals
