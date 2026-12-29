@@ -9,7 +9,7 @@ const TRAINER = ServiceInstanceName.TraderTrainerService;
 const AUDIT = ServiceInstanceName.AuditLoggerService;
 const RISK = ServiceInstanceName.RiskExecutionService;
 
-/** Services allowed to publish each topic (ADR-0073 §5). `market.*` topics have no publisher since ADR-0078. `dlq.entry.added` comes from any subscriber that dead-letters. */
+/** Services allowed to publish each topic (ADR-0073 §5). `dlq.entry.added` comes from any subscriber that dead-letters. */
 export const EVENT_PUBLISHERS: Partial<
 	Record<EventEnumMap, readonly ServiceInstanceName[]>
 > = {
