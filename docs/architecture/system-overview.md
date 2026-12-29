@@ -98,11 +98,11 @@ flowchart TB
     al & fs --> mysql["StatefulSet mysql"]
     al & me & tt & re & dc --> rd["StatefulSet redis (1 pod)"]
     ca["Issuer spiffe-ca (cert-manager)"]
-    obs["Prometheus, Alertmanager, Grafana (charts, Prometheus Operator)<br/>StatefulSet loki; Deployments jaeger, otel-collector, blackbox-exporter"]
-    jobs["CronJobs db-backup, db-backup-incremental; Job db-migrate"]
+    obs["Prometheus, Alertmanager, kube-state-metrics (chart prometheus), Grafana<br/>StatefulSet loki; Deployments jaeger, otel-collector, blackbox-exporter"]
+    jobs["CronJobs db-backup, db-backup-incremental, db-retention; Job db-migrate"]
   end
   subgraph node["namespace trading-model-node (privileged)"]
-    pt["DaemonSet alloy"]
+    pt["DaemonSets alloy, node-exporter"]
   end
   subgraph cm["namespace cert-manager"]
     csi["DaemonSet cert-manager-csi-driver"]

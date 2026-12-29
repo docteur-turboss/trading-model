@@ -10,6 +10,7 @@ import {
 	barsSinceInput,
 	type HorizonGenome,
 	playEpisode,
+	playEpisodeSliced,
 } from "./agent/decision-events";
 import {
 	type PolicyNetwork,
@@ -29,6 +30,10 @@ import {
 } from "./features/feature-builder";
 import { addMarketGroups, type MarketRecords } from "./features/market-groups";
 import {
+	type SignalSeries,
+	withSignalInputs,
+} from "./features/signal-features";
+import {
 	encoderInference,
 	encoderLayout,
 	zeroLayers,
@@ -47,6 +52,7 @@ import {
 	type SegmentRatios,
 	segmentRatios,
 } from "./replay-metrics";
+import { drain, type Sliced } from "./sliced";
 
 /** The `genome.analyst` genes the signal depends on; `output` absent: `distribution`. */
 export interface AnalystOutput {
@@ -223,7 +229,19 @@ const player = (agent: TradingAgent) => ({
  * the ADR-0069 admission, plus the fees and execution cost paid over the
  * replay. Throws when the weights do not fit the network.
  */
-export function replayModel(input: {
+export function replayModel(
+	input: Parameters<typeof replayModelSliced>[0]
+): ReplayRatios {
+	return drain(replayModelSliced(input));
+}
+
+type ReplayRatios = SegmentRatios & {
+	feesPaid: number;
+	executionCostPaid: number;
+};
+
+/** {@link replayModel} paused every {@link SLICE_BARS} bars, to run it with `yielding`. */
+export function* replayModelSliced(input: {
 	genome: PolicyGenome;
 	weights: Float32Array;
 	testFrom: number;
@@ -231,18 +249,26 @@ export function replayModel(input: {
 	candles: CandleData[];
 	/** Set for a model that reads the market groups (ADR-0099), with the records of the window. */
 	records?: MarketRecords;
-}): SegmentRatios & { feesPaid: number; executionCostPaid: number } {
+	/** Set for a model with signal inputs (ADR-0081 §5). */
+	signals?: SignalSeries;
+}): Sliced<ReplayRatios> {
 	const { genome } = input;
 	const cleaned = cleanCandles(input.candles);
-	let test = candleSteps(cleaned, input.records ? undefined : input.testFrom);
+	let test = withSignalInputs(
+		candleSteps(cleaned, input.records ? undefined : input.testFrom),
+		cleaned,
+		input.signals
+	);
 	if (input.records) {
 		// The groups read the steps of the whole window (step i is candle i + 1): cut after.
 		addMarketGroups(test, cleaned, input.records);
 		test = test.filter((step) => step.timestamp >= input.testFrom);
 	}
+	// shortcut: the prelude above (~0.3 s at full CPU on 145k bars) runs unsliced, slice candleSteps if it nears the liveness.
+	yield;
 	const agent = greedyAgent(genome, input.weights, input.simulator);
 	const curve: number[] = [];
-	playEpisode(
+	yield* playEpisodeSliced(
 		test,
 		genome.rl.horizon,
 		player(agent),
@@ -284,12 +310,14 @@ export function decideOnLastBar(input: {
 	candles: CandleData[];
 	/** Set for a model that reads the market groups (ADR-0099), with the records of the window. */
 	records?: MarketRecords;
+	/** Set for a model with signal inputs (ADR-0081 §5): read up to the close of the last bar. */
+	signals?: SignalSeries;
 }): LastBarDecision | undefined {
 	const window = cleanCandles(input.candles);
 	if (window.length < MIN_DECISION_BARS) {
 		return undefined;
 	}
-	const steps = candleSteps(window);
+	const steps = withSignalInputs(candleSteps(window), window, input.signals);
 	if (input.records) {
 		addMarketGroups(steps, window, input.records);
 	}

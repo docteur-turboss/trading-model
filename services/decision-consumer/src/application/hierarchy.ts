@@ -1,6 +1,11 @@
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { marketInputDim } from "@trading-model/model-runtime/agent/decision-events";
 import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
+import {
+	manifestSignals,
+	type SignalSeries,
+	signalFieldNames,
+} from "@trading-model/model-runtime/features/signal-features";
 import type { ModelArtifactReader } from "@trading-model/model-runtime/model-artifact-reader";
 import {
 	isSupportedInterval,
@@ -16,6 +21,12 @@ import {
 type Trainer = Pick<ModelArtifactReader<ModelManifest>, "manifest" | "weights">;
 type Sectors = Parameters<typeof replaySectors>[0]["sectors"];
 
+/** Signal inputs of a manifest: keys, statistics and the asset route to read (ADR-0081 §5). */
+export type SignalSpec = Exclude<
+	ReturnType<typeof manifestSignals>,
+	string | undefined
+>;
+
 /** The allocator, its managers and its analysts as loaded once, without candles (ADR-0076 §7). */
 export interface Hierarchy {
 	manifest: ModelManifest;
@@ -24,7 +35,12 @@ export interface Hierarchy {
 	sectors: {
 		manager: SectorNetwork;
 		pooling: NonNullable<ModelManifest["pooling"]>;
-		assets: { symbol: string; analyst: SectorNetwork }[];
+		assets: {
+			symbol: string;
+			analyst: SectorNetwork;
+			/** Signal inputs of the analyst and where to read them (ADR-0081 §5). */
+			signals?: SignalSpec;
+		}[];
 	}[];
 }
 
@@ -107,14 +123,22 @@ export async function loadHierarchy(
 		const assets = [];
 		for (const analystRef of analysts) {
 			const analyst = await read(trainer, analystRef);
-			// The decider feeds market features only: a signal-trained analyst has more inputs.
+			const signals = manifestSignals(analyst.manifest);
+			if (typeof signals === "string") {
+				return signals;
+			}
 			if (
 				analyst.network.genome.network.inputDim >
-				marketInputDim(analyst.network.genome.rl.horizon)
+				marketInputDim(analyst.network.genome.rl.horizon) +
+					signalFieldNames(signals?.keys ?? []).length
 			) {
 				return "incompatible-features";
 			}
-			assets.push({ symbol: analystRef.symbol, analyst: analyst.network });
+			assets.push({
+				symbol: analystRef.symbol,
+				analyst: analyst.network,
+				signals,
+			});
 		}
 		sectors.push({
 			manager: sector.network,
@@ -131,6 +155,14 @@ export const hierarchySymbols = (hierarchy: Hierarchy): string[] =>
 		sector.assets.map((asset) => marketSymbol(asset.symbol))
 	);
 
+/** The assets of the hierarchy with signal inputs, by market symbol. */
+export const hierarchySignals = (hierarchy: Hierarchy) =>
+	hierarchy.sectors.flatMap((sector) =>
+		sector.assets.flatMap(({ symbol, signals }) =>
+			signals ? [{ symbol: marketSymbol(symbol), spec: signals }] : []
+		)
+	);
+
 /**
  * Target shares of the last bar played, from `replaySectors` itself (same networks, same
  * limits, drawdown from `peak`): the weights of the replay, by construction.
@@ -142,6 +174,8 @@ export function targetShares(input: {
 	hierarchy: Hierarchy;
 	candles: ReadonlyMap<string, CandleData[]>;
 	capital: number;
+	/** Signals read for the assets with signal inputs, by market symbol. */
+	signals?: ReadonlyMap<string, SignalSeries>;
 	/** Followed equity and its high-water mark, multiples of `capital`. */
 	equity: number;
 	peak: number;
@@ -160,6 +194,7 @@ export function targetShares(input: {
 		assets: sector.assets.map((asset) => ({
 			...asset,
 			candles: input.candles.get(marketSymbol(asset.symbol)) ?? [],
+			signals: input.signals?.get(marketSymbol(asset.symbol)),
 		})),
 	}));
 	let last = {

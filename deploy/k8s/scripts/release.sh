@@ -15,9 +15,11 @@
 #   release.sh wait-infra <ns>
 #       Waits for MySQL and Redis and the client certificates the migration hooks mount.
 #   release.sh app <ns> <registry> <digests-file> <env>... [-- <helm args>]
-#       helm upgrade --install --atomic --wait of the chart with values.yaml, then values-<env>.yaml
+#       helm upgrade --install --wait of the chart with values.yaml, then values-<env>.yaml
 #       of each <env>, the release digests and the signal registry. The hooks run the migrations.
 #       Its images are pulled on every node first (DaemonSet image-prepull, deleted after).
+#   release.sh stop-statefulsets <ns>
+#       Deletes the trader-trainer and risk-execution StatefulSets before a return to a revision with Deployments.
 #   release.sh template <registry> <digests-file> <env>... [-- <helm args>]
 #       The same chart, rendered (cluster prerequisites check).
 #   release.sh mysql-users <ns> <registry> <digests-file> <env>... [-- <helm args>]
@@ -35,8 +37,9 @@
 #       Applies the cert-manager CSI driver, pinned (cluster admin).
 #   release.sh pre-migrate-backup <ns> <job> <environment>
 #       MySQL dump from the db-backup CronJob before the migrations, waited for.
-#   release.sh schema-check <ns> <migrations-dir>
-#       Rollback input of deploy.yml: fails when the live schema has migrations the checkout lacks.
+#   release.sh schema-check <ns> <migrations-dir> <release-migrations-dir>
+#       Rollback input of deploy.yml: fails when the live schema has migrations the checkout lacks and the
+#       release's file of one has a `-- contract:` line or is missing (ADR-0040: N-1 runs on an expanded schema).
 #   release.sh prune-network-policies <ns> < app-scope.yaml
 #       Rollback input of deploy.yml: deletes the overlay NetworkPolicies the render lacks.
 #   release.sh prune-promtail
@@ -157,7 +160,15 @@ prepull() {
 	[ -n "$ok" ] || echo "::warning::release.sh: images not all pulled before the rollout: the Recreate pods wait for them"
 }
 
-# A failed upgrade (hook, rollout, timeout) is rolled back by --atomic to the previous revision.
+# Stops the StatefulSets of trader-trainer and risk-execution before a return to a revision that renders them as
+# Deployments: Helm creates the Deployment before it removes the StatefulSet, and both would write the same
+# ReadWriteOnce PVC during the graceful stop (issue #5025).
+stop_statefulsets() {
+	kubectl delete statefulset trader-trainer risk-execution -n "$1" --ignore-not-found --cascade=foreground --wait
+}
+
+# A failed upgrade (hook, rollout, timeout) goes back to the previous revision, after
+# stop_statefulsets; a first install is uninstalled.
 app() {
 	local ns="$1"
 	shift
@@ -165,7 +176,20 @@ app() {
 	# N-1 ran these two as Deployments on the same ReadWriteOnce PVC: Helm creates the StatefulSet before it
 	# removes the Deployment, so stop the Deployment first (ADR-0094).
 	kubectl delete deployment trader-trainer risk-execution -n "$ns" --ignore-not-found --cascade=foreground --wait || return 1
-	helm upgrade --install trading-model "$CHART" -n "$ns" --wait --atomic "${HELM_ARGS[@]}"
+	helm upgrade --install trading-model "$CHART" -n "$ns" --wait "${HELM_ARGS[@]}" && return 0
+	# Only a revision left failed or pending is rolled back: a failure before any revision (render error) leaves N-1 intact.
+	case "$(helm status trading-model -n "$ns" -o json 2>/dev/null | jq -r '.info.status // empty')" in
+	failed | pending-*)
+		if [ "$(helm history trading-model -n "$ns" -o json | jq length)" -lt 2 ]; then
+			helm uninstall trading-model -n "$ns" --wait
+		else
+			local rb=()
+			[[ " $* " == *" --no-hooks "* ]] && rb=(--no-hooks)
+			stop_statefulsets "$ns" && helm rollback trading-model -n "$ns" --wait --timeout "$((15 * FACTOR))m" "${rb[@]}"
+		fi
+		;;
+	esac
+	return 1
 }
 
 template() {
@@ -319,10 +343,14 @@ pre_migrate_backup() {
 }
 
 schema_check() {
-	local ns="$1" dir="$2" applied unknown
+	local ns="$1" dir="$2" rdir="$3" applied unknown id
 	kubectl get statefulset mysql -n "$ns" >/dev/null 2>&1 || return 0
 	applied=$(kubectl exec mysql-0 -n "$ns" -c mysql -- sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "SELECT id FROM financial_scraper._migrations"') || return 1
 	unknown=$(comm -23 <(tr -d '\r' <<<"$applied" | sort) <(cd "$dir" && ls | sed -n 's/\.up\.sql$//p' | sort))
+	# A missing file is a refusal too: nothing proves the migration additive.
+	unknown=$(for id in $unknown; do
+		grep -qE '^\s*-- contract: \S' "$rdir/$id.up.sql" 2>/dev/null || [ ! -f "$rdir/$id.up.sql" ] && echo "$id"
+	done || true)
 	[ -z "$unknown" ] || {
 		echo "::error::rollback refused: the live schema is newer than this release, it does not know: $(tr '\n' ' ' <<<"$unknown")(migrations are never undone automatically)" >&2
 		return 1
@@ -692,6 +720,7 @@ render) [ $# -ge 3 ] || usage; render "$@" ;;
 apply) [ $# -eq 1 ] || usage; apply_infra "$1" ;;
 wait-infra) [ $# -eq 1 ] || usage; wait_infra "$1" ;;
 app) [ $# -ge 4 ] || usage; app "$@" ;;
+stop-statefulsets) [ $# -eq 1 ] || usage; stop_statefulsets "$1" ;;
 template) [ $# -ge 3 ] || usage; template "$@" ;;
 mysql-users) [ $# -ge 4 ] || usage; mysql_users "$@" ;;
 redis-last) [ $# -eq 1 ] || usage; redis_last "$1" ;;
@@ -701,7 +730,7 @@ index-build) [ $# -eq 2 ] || usage; index_build "$1" "$2" ;;
 apply-secrets) [ $# -eq 1 ] || usage; apply_secrets "$1" ;;
 cluster-prereqs) [ $# -eq 0 ] || usage; cluster_prereqs ;;
 pre-migrate-backup) [ $# -eq 3 ] || usage; pre_migrate_backup "$@" ;;
-schema-check) [ $# -eq 2 ] || usage; schema_check "$1" "$2" ;;
+schema-check) [ $# -eq 3 ] || usage; schema_check "$1" "$2" "$3" ;;
 prune-network-policies) [ $# -eq 1 ] || usage; prune_network_policies "$1" ;;
 prune-promtail) [ $# -eq 0 ] || usage; prune_promtail ;;
 prune-prometheus-operator) [ $# -eq 1 ] || usage; prune_prometheus_operator "$1" ;;

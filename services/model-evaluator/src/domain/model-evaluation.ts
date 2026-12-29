@@ -4,15 +4,20 @@ import { expectedInputDim } from "@trading-model/model-runtime/agent/decision-ev
 import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
 import type { MarketRecords } from "@trading-model/model-runtime/features/market-groups";
 import {
+	type SignalSeries,
+	signalFieldNames,
+} from "@trading-model/model-runtime/features/signal-features";
+import {
 	KEY_PART,
 	type ModelManifest,
 } from "@trading-model/model-runtime/model-manifest";
 import {
 	type PolicyGenome,
-	replayModel,
+	replayModelSliced,
 } from "@trading-model/model-runtime/replay";
 import type { SegmentRatios } from "@trading-model/model-runtime/replay-metrics";
-import { replaySectors } from "@trading-model/model-runtime/sector-replay";
+import { replaySectorsSliced } from "@trading-model/model-runtime/sector-replay";
+import { type Sliced, yielding } from "@trading-model/model-runtime/sliced";
 import { z } from "zod";
 
 /** What the evaluator reads of `training.model.published` (ADR-0049 §1.1). */
@@ -51,17 +56,21 @@ export type EvaluationRecord = {
 
 /**
  * Bars closed by `window.to`, or why the analyst cannot be replayed: the bars
- * do not cover the window, or its genome reads signal inputs the candles do
- * not carry (ADR-0081 §5).
+ * do not cover the window, or its genome reads more inputs than its fields
+ * and signals describe (ADR-0081 §5).
  */
 function windowBars(
 	window: ReplayWindow,
 	{ network, rl }: PolicyGenome,
 	candles: readonly CandleData[],
-	fields?: readonly string[]
+	fields?: readonly string[],
+	signals?: SignalSeries
 ): CandleData[] | string {
-	if (network.inputDim > expectedInputDim(rl.horizon, fields).dim) {
-		return "signals-unsupported";
+	const dim =
+		expectedInputDim(rl.horizon, fields).dim +
+		signalFieldNames(signals?.keys ?? []).length;
+	if (network.inputDim > dim) {
+		return `signals-incomplete: ${network.inputDim} inputs, ${dim} described`;
 	}
 	const bars = candles.filter((candle) => candle.closeTimestamp <= window.to);
 	return bars[0]?.timestamp === window.from &&
@@ -76,26 +85,33 @@ export const toFloats = (weights: Uint8Array) =>
 
 /** A sector as the evaluator reads it: its manager and its analysts with their candles. */
 export type SectorInput = Parameters<
-	typeof replaySectors
+	typeof replaySectorsSliced
 >[0]["sectors"][number];
 
 /**
  * Replays a composition (ADR-0076 §3, §7) on the test segment: every asset
- * must cover the window, else `missing-candles`; an analyst with signal inputs
- * is `signals-unsupported`. An `allocator` manifest is played over its sectors,
+ * must cover the window, else `missing-candles`; an analyst reading inputs
+ * nothing describes is `signals-incomplete`. An `allocator` manifest is played over its sectors,
  * any other manifest is the one sector.
  */
-export function compositionOutcome(
+export async function compositionOutcome(
 	window: ReplayWindow,
 	manifest: ModelManifest,
 	weights: Uint8Array,
-	sectors: readonly SectorInput[]
-): ReplayOutcome {
+	sectors: readonly SectorInput[],
+	signal?: AbortSignal
+): Promise<ReplayOutcome> {
 	const loaded: SectorInput[] = [];
 	for (const sector of sectors) {
 		const assets: SectorInput["assets"][number][] = [];
 		for (const asset of sector.assets) {
-			const bars = windowBars(window, asset.analyst.genome, asset.candles);
+			const bars = windowBars(
+				window,
+				asset.analyst.genome,
+				asset.candles,
+				undefined,
+				asset.signals
+			);
 			if (typeof bars === "string") {
 				return { replay: "failed", reason: bars };
 			}
@@ -104,38 +120,50 @@ export function compositionOutcome(
 		loaded.push({ ...sector, assets });
 	}
 	const limits = manifest.riskLimits;
-	return greedy(() =>
-		replaySectors({
-			sectors: loaded,
-			allocator:
-				manifest.role === "allocator"
-					? {
-							network: {
-								genome: manifest.genome,
-								weights: toFloats(weights),
-							},
-							limits: {
-								...limits,
-								maxExposureFraction:
-									limits?.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION,
-								maxConcentration: limits?.maxConcentration ?? 1,
-							},
-						}
-					: undefined,
-			testFrom: window.testFrom,
-			simulator: {
-				...window.simulator,
-				maxExposureFraction: limits?.maxExposureFraction,
-			},
-		})
+	return await greedy(
+		() =>
+			replaySectorsSliced({
+				sectors: loaded,
+				allocator:
+					manifest.role === "allocator"
+						? {
+								network: {
+									genome: manifest.genome,
+									weights: toFloats(weights),
+								},
+								limits: {
+									...limits,
+									maxExposureFraction:
+										limits?.maxExposureFraction ??
+										DEFAULT_MAX_EXPOSURE_FRACTION,
+									maxConcentration: limits?.maxConcentration ?? 1,
+								},
+							}
+						: undefined,
+				testFrom: window.testFrom,
+				simulator: {
+					...window.simulator,
+					maxExposureFraction: limits?.maxExposureFraction,
+				},
+			}),
+		signal
 	);
 }
 
-/** A replay that throws is a recorded failure, not a failed delivery. */
-function greedy(run: () => SegmentRatios & ReplayCosts): ReplayOutcome {
+/**
+ * A replay that throws is a recorded failure, not a failed delivery. It cedes
+ * the event loop every slice of bars so the liveness probe is served; an abort
+ * is not a replay failure.
+ */
+async function greedy(
+	run: () => Sliced<SegmentRatios & ReplayCosts>,
+	signal?: AbortSignal
+): Promise<ReplayOutcome> {
 	try {
-		return { replay: "done", metrics: { policy: "greedy", ...run() } };
+		const ratios = await yielding(run(), signal);
+		return { replay: "done", metrics: { policy: "greedy", ...ratios } };
 	} catch (err) {
+		signal?.throwIfAborted();
 		return {
 			replay: "failed",
 			reason: `replay-error: ${normalizeError(err).message}`,
@@ -148,29 +176,34 @@ function greedy(run: () => SegmentRatios & ReplayCosts): ReplayOutcome {
  * §3-4): candles closing after `to` are never used, and a window the
  * candles do not cover from `from` to `to` is `missing-candles`.
  */
-export function replayOutcome(
+export async function replayOutcome(
 	window: ReplayWindow,
 	{ genome, riskLimits, features }: ModelManifest,
 	weights: Uint8Array,
 	candles: readonly CandleData[],
-	records?: MarketRecords
-): ReplayOutcome {
-	const bars = windowBars(window, genome, candles, features?.fields);
+	records?: MarketRecords,
+	signals?: SignalSeries,
+	signal?: AbortSignal
+): Promise<ReplayOutcome> {
+	const bars = windowBars(window, genome, candles, features?.fields, signals);
 	if (typeof bars === "string") {
 		return { replay: "failed", reason: bars };
 	}
-	return greedy(() =>
-		replayModel({
-			genome,
-			weights: toFloats(weights),
-			testFrom: window.testFrom,
-			simulator: {
-				...window.simulator,
-				maxExposureFraction: riskLimits?.maxExposureFraction,
-			},
-			candles: bars,
-			records,
-		})
+	return await greedy(
+		() =>
+			replayModelSliced({
+				genome,
+				weights: toFloats(weights),
+				testFrom: window.testFrom,
+				simulator: {
+					...window.simulator,
+					maxExposureFraction: riskLimits?.maxExposureFraction,
+				},
+				candles: bars,
+				records,
+				signals,
+			}),
+		signal
 	);
 }
 

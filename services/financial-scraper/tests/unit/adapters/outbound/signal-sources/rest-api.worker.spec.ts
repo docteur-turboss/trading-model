@@ -80,7 +80,7 @@ describe("rest_api worker", () => {
 		expect(fetchMock).toHaveBeenCalledTimes(3);
 	});
 
-	it("rejects a 429 with its Retry-After, never an empty body (GDELT: 1 request every 5 s)", async () => {
+	it("rejects a 429 with its Retry-After, never an empty body (Retry-After: 5)", async () => {
 		answer("Please limit requests to one every 5 seconds", {
 			status: 429,
 			headers: { "retry-after": "5" },

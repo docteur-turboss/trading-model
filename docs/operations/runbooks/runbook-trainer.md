@@ -223,7 +223,7 @@ on purpose.
 
 ### Remediation
 
-Restart: `kubectl -n $NS rollout restart deployment/model-evaluator`. Failed
+Restart: `kubectl --as=trading-model-deployer -n $NS rollout restart deployment/model-evaluator`. Failed
 deliveries go back through the bus journal: nothing to replay by hand.
 
 ## Escalation

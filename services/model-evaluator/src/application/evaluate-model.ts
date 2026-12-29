@@ -1,4 +1,8 @@
 import { expectedInputDim } from "@trading-model/model-runtime/agent/decision-events";
+import {
+	manifestSignals,
+	type SignalSeries,
+} from "@trading-model/model-runtime/features/signal-features";
 import type { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
 import type { ModelArtifactReader } from "@trading-model/model-runtime/model-artifact-reader";
 import {
@@ -7,6 +11,7 @@ import {
 	verifyModel,
 } from "@trading-model/model-runtime/model-manifest";
 import { withEncoderComponents } from "@trading-model/model-runtime/neural-network/encoder-layout";
+import type { SignalHistoryPort } from "@trading-model/model-runtime/signals/scraper-signal-history";
 import {
 	MODEL_EVALUATIONS_TOTAL,
 	MODEL_REPLAY_SHARPE_GAP,
@@ -43,19 +48,43 @@ async function loadVerified(
 interface Deps {
 	trainer: Trainer;
 	scraper: Scraper;
+	signals: Pick<SignalHistoryPort, "loadWindow">;
 	now?: () => Date;
 }
 
 type Model = Awaited<ReturnType<typeof loadVerified>>;
 type Window = NonNullable<ModelManifest["replay"]>;
 
-/** Reads a sector's analysts (manifests, weights, candles) for the window (ADR-0076 §3). */
+/**
+ * The signals a model with signal inputs read, as the trainer did: its asset
+ * route, from its window start to `to` (ADR-0081 §5); a string: why it cannot
+ * be replayed. A read error propagates: the bus retries the delivery.
+ */
+async function loadSignals(
+	deps: Deps,
+	manifest: ModelManifest,
+	window: Window
+): Promise<SignalSeries | string | undefined> {
+	const inputs = manifestSignals(manifest);
+	return typeof inputs === "object"
+		? {
+				...inputs,
+				signals: await deps.signals.loadWindow(
+					inputs.assetId,
+					inputs.from,
+					window.to
+				),
+			}
+		: inputs;
+}
+
+/** Reads a sector's analysts (manifests, weights, candles, signals) for the window (ADR-0076 §3); a string: why one cannot be replayed. */
 async function loadSector(
 	deps: Deps,
 	{ manifest, weights }: Model,
 	window: Window,
 	signal: AbortSignal
-): Promise<SectorInput | undefined> {
+): Promise<SectorInput | string | undefined> {
 	const components = (manifest.components ?? []).flatMap(
 		({ symbol, version, role }) =>
 			symbol && role !== "encoder" ? [{ symbol, version }] : []
@@ -76,6 +105,10 @@ async function loadSector(
 				),
 			]);
 			const { genome } = analyst.manifest;
+			const signals = await loadSignals(deps, analyst.manifest, window);
+			if (typeof signals === "string") {
+				return signals;
+			}
 			return {
 				symbol,
 				analyst: {
@@ -87,9 +120,14 @@ async function loadSector(
 					),
 				},
 				candles,
+				signals,
 			};
 		})
 	);
+	const refused = assets.find((asset) => typeof asset === "string");
+	if (refused) {
+		return refused;
+	}
 	return {
 		manager: {
 			genome: manifest.genome,
@@ -100,7 +138,7 @@ async function loadSector(
 			),
 		},
 		pooling: manifest.pooling ?? "mean+max",
-		assets,
+		assets: assets.filter((asset) => typeof asset === "object"),
 	};
 }
 
@@ -148,22 +186,32 @@ async function replay(
 					)
 				: [loadSector(deps, model, window, signal)]
 		);
-		const loaded = sectors.filter((sector) => sector !== undefined);
+		const refused = sectors.find((sector) => typeof sector === "string");
+		if (refused) {
+			return { replay: "failed", reason: refused };
+		}
+		const loaded = sectors.filter((sector) => typeof sector === "object");
 		if (loaded.length === 0 || loaded.length !== sectors.length) {
 			return { replay: "failed", reason: "no-components" };
 		}
 		signal.throwIfAborted();
-		return compositionOutcome(window, manifest, weights, loaded);
+		return compositionOutcome(window, manifest, weights, loaded, signal);
 	}
 	const { genome, features } = manifest;
 	// A read error propagates: the delivery fails and the bus retries it (ADR-0073).
-	const candles = await deps.scraper.candles(
-		manifest.symbol,
-		window.from,
-		window.to,
-		window.intervalMs,
-		signal
-	);
+	const [candles, signals] = await Promise.all([
+		deps.scraper.candles(
+			manifest.symbol,
+			window.from,
+			window.to,
+			window.intervalMs,
+			signal
+		),
+		loadSignals(deps, manifest, window),
+	]);
+	if (typeof signals === "string") {
+		return { replay: "failed", reason: signals };
+	}
 	const records = expectedInputDim(genome.rl.horizon, features?.fields)
 		.marketGroups
 		? await deps.scraper.marketRecords(
@@ -185,7 +233,9 @@ async function replay(
 		manifest,
 		new Uint8Array(merged.buffer),
 		candles,
-		records
+		records,
+		signals,
+		signal
 	);
 }
 

@@ -121,6 +121,7 @@ const tickOf = (
 			manifest: async () => ({ ...MANIFEST, version }) as never,
 			weights: async () => ({ bytes: WEIGHTS }),
 		},
+		signals: { loadWindow: async () => [] },
 		scraper: {
 			candles: async () => [{} as never],
 			marketRecords: async () => ({ books: [], trades: [] }),
@@ -158,7 +159,7 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 				latest: async () => ({ BTCUSDT: { price: 60_000, at: clock } }),
 			},
 			mode: "paper",
-			ownerActor: "op-owner",
+			ownerActor: "op-02",
 			emit: () => undefined,
 			now: () => clock,
 		});

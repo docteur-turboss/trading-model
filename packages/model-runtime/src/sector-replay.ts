@@ -13,6 +13,10 @@ import { FINANCING_RATE_PER_YEAR } from "./env/wallet-config";
 import { EpisodeScores } from "./episode-scores";
 import { type CandleStep, candleSteps } from "./features/feature-builder";
 import {
+	type SignalSeries,
+	withSignalInputs,
+} from "./features/signal-features";
+import {
 	type AnalystOutput,
 	cleanCandles,
 	inferenceEngine,
@@ -25,6 +29,7 @@ import {
 	type SegmentRatios,
 	segmentRatios,
 } from "./replay-metrics";
+import { drain, SLICE_BARS, type Sliced } from "./sliced";
 
 /** Outputs of a sector manager network, per asset: asset score, sector exposure. */
 const MANAGER_OUTPUT_DIM = 2;
@@ -557,12 +562,50 @@ function sectorSharesOf(
  * the bars every asset has, from `testFrom`, are played. Throws when a
  * network does not fit, or when assets share fewer than 2 bars.
  */
-export function replaySectors(input: {
+export function replaySectors(
+	input: Parameters<typeof replaySectorsSliced>[0]
+): SectorReplay {
+	return drain(replaySectorsSliced(input));
+}
+
+type SectorReplay = SegmentRatios & {
+	feesPaid: number;
+	executionCostPaid: number;
+	/** Largest fall of the equity, fraction of the initial cash (ADR-0069). */
+	maxDrawdown: number;
+	/** Present when limits have `maxDrawdown` or `maxVar`, see {@link riskMeter}. */
+	limitBreaches?: number;
+};
+
+/** The test steps of each asset by timestamp, pausing after each asset. */
+function* stepMaps(
+	assets: readonly { candles: CandleData[]; signals?: SignalSeries }[],
+	testFrom: number
+): Sliced<Map<number, CandleStep>[]> {
+	const maps: Map<number, CandleStep>[] = [];
+	for (const asset of assets) {
+		const cleaned = cleanCandles(asset.candles);
+		const steps = withSignalInputs(
+			candleSteps(cleaned, testFrom),
+			cleaned,
+			asset.signals
+		);
+		maps.push(new Map(steps.map((step) => [step.timestamp, step])));
+		// shortcut: one asset's candleSteps (~0.3 s at full CPU on 145k bars) runs unsliced, slice it if it nears the liveness.
+		yield;
+	}
+	return maps;
+}
+
+/** {@link replaySectors} paused every {@link SLICE_BARS} bars, to run it with `yielding`. */
+export function* replaySectorsSliced(input: {
 	sectors: readonly {
 		assets: readonly {
 			symbol: string;
 			analyst: SectorNetwork;
 			candles: CandleData[];
+			/** Set for an analyst with signal inputs (ADR-0081 §5). */
+			signals?: SignalSeries;
 		}[];
 		manager: SectorNetwork;
 		pooling: PoolingMode;
@@ -582,29 +625,14 @@ export function replaySectors(input: {
 		/** Valuation of the portfolio after the bar. */
 		equity: number;
 	}) => void;
-}): SegmentRatios & {
-	feesPaid: number;
-	executionCostPaid: number;
-	/** Largest fall of the equity, fraction of the initial cash (ADR-0069). */
-	maxDrawdown: number;
-	/** Present when limits have `maxDrawdown` or `maxVar`, see {@link riskMeter}. */
-	limitBreaches?: number;
-} {
+}): Sliced<SectorReplay> {
 	const { sectors, allocator, simulator } = input;
 	const widths = sectors.map((sector) =>
 		Math.max(...sector.assets.map((asset) => signalWidth(asset.analyst.genome)))
 	);
 	checkNetworks(sectors, widths, allocator);
 	const assets = sectors.flatMap((sector) => sector.assets);
-	const stepsOf = assets.map(
-		(asset) =>
-			new Map<number, CandleStep>(
-				candleSteps(cleanCandles(asset.candles), input.testFrom).map((step) => [
-					step.timestamp,
-					step,
-				])
-			)
-	);
+	const stepsOf = yield* stepMaps(assets, input.testFrom);
 	const timestamps = [...(stepsOf[0]?.keys() ?? [])]
 		.filter((ts) => stepsOf.every((steps) => steps.has(ts)))
 		.sort((left, right) => left - right);
@@ -614,6 +642,7 @@ export function replaySectors(input: {
 	const series = stepsOf.map((steps) =>
 		timestamps.map((ts) => steps.get(ts) as CandleStep)
 	);
+	yield;
 	const gene = allocator?.network.genome.rl.horizon.decision;
 	const eventK = gene?.mode === "on_event" ? gene.topK : undefined;
 	const engine = ({ genome, weights }: SectorNetwork) =>
@@ -693,6 +722,9 @@ export function replaySectors(input: {
 			peak: meter.peak,
 			equity: valuation,
 		});
+		if (at % SLICE_BARS === SLICE_BARS - 1) {
+			yield;
+		}
 	}
 	const marks = timestamps.map((timestamp) => ({
 		timestamp,

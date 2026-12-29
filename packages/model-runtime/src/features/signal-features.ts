@@ -1,5 +1,7 @@
+import type { CandleData } from "@trading-model/contracts/market-data.types";
 import type { Signal } from "@trading-model/contracts/wire/signals";
 import { DAY_MS, HOUR_MS } from "@trading-model/primitives/time";
+import { z } from "zod";
 import { FeatureVector } from "../feature-vector";
 
 /** Inputs per metric: value, age, confidence (ADR-0081). */
@@ -21,6 +23,26 @@ export function signalFieldNames(keys: readonly string[]): string[] {
 	return keys.flatMap((key) =>
 		["Value", "Age", "Confidence"].map((part) => `Signal${part}:${key}`)
 	);
+}
+
+/** The signals of `keys`, by key, in list order. */
+export function signalsByKey(
+	signals: readonly Signal[],
+	keys: readonly string[]
+): Map<string, Signal[]> {
+	const byKey = new Map<string, Signal[]>();
+	for (const signal of signals) {
+		const key = signalKey(signal);
+		if (keys.includes(key)) {
+			const list = byKey.get(key);
+			if (list) {
+				list.push(signal);
+			} else {
+				byKey.set(key, [signal]);
+			}
+		}
+	}
+	return byKey;
 }
 
 /**
@@ -109,4 +131,78 @@ export function applySignalNorms<Step extends { features: FeatureVector }>(
 		});
 		return { ...step, features };
 	});
+}
+
+const SIGNAL_NORMS = z.record(
+	z.string(),
+	z.object({ mean: z.number(), std: z.number().positive() })
+);
+
+/**
+ * Signal inputs of a manifest (ADR-0081 §5): keys of its `fields` in input
+ * order, training statistics (`normalization.signals`) and where the session
+ * read them (`features.signals`); `undefined` without signal input, or why
+ * they cannot be rebuilt.
+ */
+export function manifestSignals({
+	features,
+	normalization = {},
+}: {
+	features?: { fields: string[]; signals?: { assetId: string; from: number } };
+	normalization?: Record<string, unknown>;
+}) {
+	const fields = features?.fields ?? [];
+	const keys = fields.flatMap((field) =>
+		field.startsWith("SignalValue:") ? [field.slice("SignalValue:".length)] : []
+	);
+	const named = fields.filter((field) => field.startsWith("Signal"));
+	if (named.join("|") !== signalFieldNames(keys).join("|")) {
+		return "signals-incomplete: signal fields out of the ADR-0081 layout";
+	}
+	if (keys.length === 0) {
+		return;
+	}
+	const norms = SIGNAL_NORMS.safeParse(normalization.signals).data ?? {};
+	const missing = keys.find((key) => !norms[key]);
+	if (missing) {
+		return `signals-incomplete: no normalization of ${missing}`;
+	}
+	return features?.signals
+		? { keys, norms, ...features.signals }
+		: "signals-incomplete: no signal source";
+}
+
+/** The signal inputs of a model and the signals read for them. */
+export interface SignalSeries {
+	keys: readonly string[];
+	norms: Record<string, SignalNorm>;
+	signals: readonly Signal[];
+}
+
+/**
+ * `steps` with the inputs of `series` at the close of their candle, joined
+ * and normalised as the trainer does (ADR-0081 §3-4); unchanged without `series`.
+ */
+export function withSignalInputs<
+	Step extends { timestamp: number; features: FeatureVector },
+>(
+	steps: Step[],
+	candles: readonly Pick<CandleData, "timestamp" | "closeTimestamp">[],
+	series?: SignalSeries
+): Step[] {
+	if (!series) {
+		return steps;
+	}
+	const closes = new Map<number, number>(
+		candles.map((candle) => [candle.timestamp, candle.closeTimestamp])
+	);
+	const inputs = asOfSignalInputs(
+		signalsByKey(series.signals, series.keys),
+		series.keys,
+		steps.map((step) => closes.get(step.timestamp) ?? Number.NaN)
+	);
+	steps.forEach((step, idx) => {
+		step.features.signals = inputs[idx];
+	});
+	return applySignalNorms(steps, series.keys, series.norms);
 }

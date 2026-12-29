@@ -171,17 +171,24 @@ export class ModelArtifactService {
 				? assessAdmission(result.bestFitnessMeta, last?.test ?? [], attempt)
 				: undefined;
 			const layout = this._layout(isEventDriven(result.bestGenome.rl.horizon));
+			const source =
+				this._dataBuffer.signalKeys.length > 0
+					? this._dataBuffer.signalSource(result.symbol)
+					: undefined;
 			const stored = await models.save({
 				symbol,
 				instanceId: this._deps.instanceId,
 				bestGenome: result.bestGenome,
 				weights: new Float32Array(weights),
-				features: role
-					? {
-							dim: layout.dim - AGENT_STATE_DIM,
-							fields: layout.fields.slice(0, -AGENT_STATE_DIM),
-						}
-					: layout,
+				features: {
+					...(role
+						? {
+								dim: layout.dim - AGENT_STATE_DIM,
+								fields: layout.fields.slice(0, -AGENT_STATE_DIM),
+							}
+						: layout),
+					...(source && { signals: source }),
+				},
 				normalization,
 				summary,
 				admission,

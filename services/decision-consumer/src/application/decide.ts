@@ -9,6 +9,11 @@ import {
 import { expectedInputDim } from "@trading-model/model-runtime/agent/decision-events";
 import { isConsistentCandle } from "@trading-model/model-runtime/features/feature-builder";
 import { MARKET_LOOKBACK_BARS } from "@trading-model/model-runtime/features/market-groups";
+import {
+	manifestSignals,
+	type SignalSeries,
+	signalFieldNames,
+} from "@trading-model/model-runtime/features/signal-features";
 import type { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
 import type { ModelArtifactReader } from "@trading-model/model-runtime/model-artifact-reader";
 import {
@@ -17,7 +22,9 @@ import {
 	verifyModel,
 } from "@trading-model/model-runtime/model-manifest";
 import { decideOnLastBar } from "@trading-model/model-runtime/replay";
+import type { SignalHistoryPort } from "@trading-model/model-runtime/signals/scraper-signal-history";
 import type { DurationMs } from "@trading-model/primitives/primitives";
+import { DAY_MS } from "@trading-model/primitives/time";
 import { startJobLoop } from "@trading-model/runtime-http/timer-handle";
 import {
 	DECISION_BAR_TO_SEND_SECONDS,
@@ -39,14 +46,17 @@ import {
 
 import {
 	type Hierarchy,
+	hierarchySignals,
 	hierarchySymbols,
 	loadHierarchy,
+	type SignalSpec,
 	targetShares,
 	WeightsRefusedError,
 } from "./hierarchy";
 
 type Trainer = Pick<ModelArtifactReader<ModelManifest>, "manifest" | "weights">;
 type Scraper = Pick<ScraperClient, "candles" | "marketRecords">;
+type Signals = Pick<SignalHistoryPort, "loadWindow">;
 
 interface Risk {
 	position(symbol: string): Promise<Held>;
@@ -63,10 +73,14 @@ interface Loaded {
 	replay: NonNullable<ModelManifest["replay"]>;
 	/** The model reads the market groups (ADR-0099). */
 	marketGroups: boolean;
+	/** The model has signal inputs (ADR-0081 §5). */
+	signals?: SignalSpec;
 }
 
 /** Total deadline of one scraper read; the heavy routes' SQL `MAX_EXECUTION_TIME` is the same 10 s, so a retry never doubles a query. */
 const SCRAPER_READ_TIMEOUT_MS = 10_000;
+/** Signals read before a decision: the 30 days the trainer's session read (ADR-0081 §5). */
+const SIGNAL_WINDOW_MS = 30 * DAY_MS;
 /** Models decided at once in a pass. */
 const DECISION_CONCURRENCY = 4;
 
@@ -77,6 +91,7 @@ interface Deps {
 	promoted: readonly PromotedModel[];
 	trainer: Trainer;
 	scraper: Scraper;
+	signals: Signals;
 	risk: Risk;
 	audit: Audit;
 	/** Bars of the window the model decides on (features normalise from its first bar). */
@@ -119,7 +134,8 @@ interface Ctx {
 
 /** Counts why a model did not decide; logs and answers true only when that changes. */
 function skip(ctx: Ctx, model: PromotedModel, reason: string): boolean {
-	DECISION_SKIPPED_TOTAL.inc({ reason });
+	// The label keeps the motive up to its `:` (`signals-incomplete`); the detail names a signal key, the log has it.
+	DECISION_SKIPPED_TOTAL.inc({ reason: reason.split(":")[0] });
 	// No error message in the key: it carries the candle window URL, new at every bar.
 	const state = `${model.version}:${reason}`;
 	if (ctx.skipped.get(model.symbol) === state) {
@@ -173,13 +189,21 @@ async function load(
 		refuse("unsupported-interval");
 		return undefined;
 	}
-	// The decider feeds market inputs, the agent state and the event input, no signal inputs (a signal-trained model has more).
+	const signals = manifestSignals(manifest);
+	if (typeof signals === "string") {
+		refuse(signals);
+		return undefined;
+	}
 	const { network } = manifest.genome;
-	const { dim, marketGroups } = expectedInputDim(
+	const market = expectedInputDim(
 		manifest.genome.rl.horizon,
 		manifest.features?.fields
 	);
-	if (network.inputDim !== dim) {
+	const { marketGroups } = market;
+	if (
+		network.inputDim !==
+		market.dim + signalFieldNames(signals?.keys ?? []).length
+	) {
 		refuse("incompatible-features");
 		return undefined;
 	}
@@ -197,9 +221,38 @@ async function load(
 		weights: new Float32Array(new Uint8Array(weights.bytes).buffer),
 		replay,
 		marketGroups,
+		signals,
 	};
 	ctx.loaded.set(model.symbol, value);
 	return value;
+}
+
+/** Signals of `spec` up to the close of `bar`; a failed read is counted and answers undefined: no decision on the bar. */
+async function readSignals(
+	ctx: Ctx,
+	model: PromotedModel,
+	spec: SignalSpec,
+	end: number
+): Promise<SignalSeries | undefined> {
+	try {
+		const { keys, norms, assetId } = spec;
+		return {
+			keys,
+			norms,
+			signals: await ctx.deps.signals.loadWindow(
+				assetId,
+				end - SIGNAL_WINDOW_MS,
+				end
+			),
+		};
+	} catch (error) {
+		getLogger().warn("Signals unreadable", {
+			...model,
+			error: normalizeError(error),
+		});
+		skip(ctx, model, "signals-unavailable");
+		return undefined;
+	}
 }
 
 const MAX_CONSECUTIVE_DUPLICATES = 20;
@@ -384,6 +437,12 @@ async function decide(
 				AbortSignal.timeout(SCRAPER_READ_TIMEOUT_MS)
 			)
 		: undefined;
+	const signals =
+		current.signals &&
+		(await readSignals(ctx, model, current.signals, bar + intervalMs));
+	if (current.signals && !signals) {
+		return;
+	}
 	const decision = decideOnLastBar({
 		genome: manifest.genome,
 		weights: current.weights,
@@ -394,6 +453,7 @@ async function decide(
 		},
 		candles,
 		records,
+		signals,
 	});
 	// Too few bars after the last gap, or the bar is not usable: try again on the next pass.
 	if (!decision || decision.barTimestamp !== bar) {
@@ -462,6 +522,14 @@ async function decideHierarchy(
 		skip(ctx, model, "missing-bar");
 		return;
 	}
+	const signals = new Map<string, SignalSeries>();
+	for (const { symbol, spec } of hierarchySignals(hierarchy)) {
+		const series = await readSignals(ctx, model, spec, bar + intervalMs);
+		if (!series) {
+			return;
+		}
+		signals.set(symbol, series);
+	}
 	const start = await highWater.read(model.version);
 	if (start === undefined) {
 		skip(ctx, model, "high-water-lost");
@@ -471,6 +539,7 @@ async function decideHierarchy(
 		hierarchy,
 		candles,
 		capital: ctx.deps.allocatedCapital,
+		signals,
 		...start,
 	});
 	// replaySectors cleans the candles: its last bar may be an earlier one.

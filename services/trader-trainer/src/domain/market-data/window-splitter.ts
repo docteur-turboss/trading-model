@@ -12,8 +12,8 @@ import {
 	applySignalNorms,
 	asOfSignalInputs,
 	type SignalNorm,
-	signalKey,
 	signalNorms,
+	signalsByKey,
 } from "@trading-model/model-runtime/features/signal-features";
 import { Percentage, PositiveInt } from "@trading-model/primitives/primitives";
 import type { WindowSet } from "../genetic-algorithm/generation-types";
@@ -98,19 +98,7 @@ export class WindowSplitter {
 
 	/** The signals a symbol's steps may read; each step only sees what was observed by its close. */
 	setSignals(symbol: TradingSymbol, signals: readonly Signal[]): void {
-		const byKey = new Map<string, Signal[]>();
-		for (const signal of signals) {
-			const key = signalKey(signal);
-			if (this.signalKeys.includes(key)) {
-				const list = byKey.get(key);
-				if (list) {
-					list.push(signal);
-				} else {
-					byKey.set(key, [signal]);
-				}
-			}
-		}
-		this._signals.set(symbol, byKey);
+		this._signals.set(symbol, signalsByKey(signals, this.signalKeys));
 	}
 
 	/** Normalization statistics of the signal values, from the training segment of the last windows built. */

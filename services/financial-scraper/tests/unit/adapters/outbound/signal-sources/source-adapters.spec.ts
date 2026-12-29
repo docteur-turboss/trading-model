@@ -555,23 +555,6 @@ describe("rss", () => {
 		);
 	});
 
-	it("reads a GDELT DOC 2.0 article list", () => {
-		const xml = readFileSync(
-			join(
-				__dirname,
-				"../../../../fixtures/signal-sources/gdelt-legal-news.xml"
-			),
-			"utf8"
-		);
-		// Real response truncated (2026-12-10): no weekday in pubDate, same article on several sites.
-		const docs = RSS.normalizeDocuments(xml);
-		expect(docs).toHaveLength(4);
-		expect(docs[0]).toMatchObject({
-			key: expect.stringContaining("dailyadvance.com/news/national/missouri"),
-			publishedAt: "2026-12-10T23:45:00.000Z",
-		});
-	});
-
 	it("reads the EUR-Lex feed: CELEX title, relative CELLAR guid, empty description", () => {
 		const xml = readFileSync(
 			join(__dirname, "../../../../fixtures/signal-sources/eurlex-oj-l.xml"),
@@ -618,14 +601,20 @@ describe("courtlistener-dockets", () => {
 		const payload = {
 			results: [
 				{
-					id: 71234567,
+					docket_id: 71234567,
 					court_id: "nysd",
-					date_filed: "2026-12-08",
-					nature_of_suit: "850 Securities/Commodities",
-					case_name: "Doe v. Acme Corp",
-					absolute_url: "/docket/71234567/doe-v-acme-corp/",
+					dateFiled: "2026-12-08",
+					suitNature: "850 Securities/Commodities",
+					caseName: "Doe v. Acme Corp",
+					party: ["John Doe", "Acme Corp"],
+					docket_absolute_url: "/docket/71234567/doe-v-acme-corp/",
 				},
-				{ id: 71234568, court_id: "dcd", date_filed: null, nature_of_suit: "" },
+				{
+					docket_id: 71234568,
+					court_id: "dcd",
+					dateFiled: null,
+					suitNature: "",
+				},
 			],
 		};
 		const documents = COURTLISTENER_DOCKETS.normalizeDocuments(payload);

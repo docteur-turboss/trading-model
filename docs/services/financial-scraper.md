@@ -86,7 +86,7 @@ Schema v1, the model of the design note's §1: `src/domain/signals.ts`
   (asset type, dimension) pairs it can feed), `accessPolicy`,
   `reliabilityScore`, an adapter, a cron `schedule` and its requests (subject
   `assetId`, `sector` or `area`, `dimension`, HTTPS URL, adapter `params`). A URL may
-  hold `{date-N}`: the UTC date N days before the collection, as YYYYMMDD; `{year}`: its UTC year.
+  hold `{date-N}`: the UTC date N days before the collection, as YYYYMMDD (`{date-N:iso}`: YYYY-MM-DD); `{year}`: its UTC year.
 - **Signal**: an envelope (`sourceId`, `dimension`, `assetId`, `sector` or `area`,
   `observedAt`, `ingestedAt`, `confidenceScore`) and the canonical `payload` of
   its dimension: a measure (`metric`, `value`, `unit`, optional `details`) plus
@@ -132,8 +132,7 @@ A `non-commercial` source carries `restrictions` (clause read, with date) and
 | `federal-register-documents` | legal | sectors `crypto` (SEC, CFTC), `technology` (FTC) | daily | `documents_final_rules`, `documents_proposed_rules`, `documents_notices` | public domain (1) |
 | `federal-reserve-press-releases` | macro | area `US` | every 6 h (RSS 2.0) | none: documents in `signal_documents` (ADR-0084) | public domain, cite the Board (1) |
 | `sec-litigation-releases` | legal | area `US` | every 6 h (RSS 2.0) | none: documents in `signal_documents` (ADR-0084) | public domain, cite the SEC |
-| `courtlistener-dockets` | legal | area `US` | every 6 h (API v4 `dockets`, nature of suit 850 securities) | none: documents in `signal_documents` (ADR-0084); docket id, court, filing date, nature of suit only (no party name); key `SIGNAL_KEY_COURTLISTENER` (header `Authorization`, value `Token <key>`) | public domain, cite CourtListener |
-| `gdelt-legal-news` | legal | area `US` | every 6 h (RSS 2.0); frequent 429 (measured 2026-12-10), a fetch failure until the next tick | none: documents in `signal_documents` (ADR-0084) | attribution: "Source: The GDELT Project" (1) |
+| `courtlistener-dockets` | legal | area `US` | every 6 h (API v4 `search`, `type=d`, nature of suit 850 securities, filed in the last 14 days) | none: documents in `signal_documents` (ADR-0084); docket id, court, filing date, nature of suit only (no party name); key `SIGNAL_KEY_COURTLISTENER` (header `Authorization`, value `Token <key>`) | public domain, cite CourtListener |
 | `eur-lex` | legal | area `EA` (euro area bonds) | every 6 h (RSS 2.0, feeds 162 and 165) | none: documents in `signal_documents` (ADR-0084) | metadata CC0, cite EUR-Lex |
 
 After each feed, the stored documents give `news_count` (social) and `legal_event_count:litigation`

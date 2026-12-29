@@ -81,7 +81,7 @@ const withZone = (date: string) =>
 export const RSS: DocumentAdapter = {
 	dimensions: Dimension.options,
 	normalizeDocuments(payload) {
-		// GDELT puts bare `&` in titles and links (issue #4648): escape any `&` that starts no entity.
+		// Some feeds put bare `&` in titles and links (issue #4648): escape any `&` that starts no entity.
 		const xml = z
 			.string()
 			.parse(payload)

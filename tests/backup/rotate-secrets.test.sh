@@ -51,7 +51,10 @@ run() { # <args...>: fresh state and secrets file; sets OUT and RC
 	again "$@"
 }
 # Same state and secrets file as they are.
-again() { SECRETS_FILE="${FILE:-$WORK/secrets.yaml}" capture bash "$SCRIPT" "$@"; }
+again() {
+	SECRETS_FILE="${FILE:-$WORK/secrets.yaml}" capture bash "$SCRIPT" "$@"
+	! calls | grep "^kubectl rollout restart" | grep -qv -- "--as=trading-model-deployer" || failed "rollout restart without --as: $(calls | grep restart)"
+}
 calls() { cat "$WORK/state/calls" 2>/dev/null || true; }
 restarts() { calls | sed -n 's|.*rollout restart deployment/\([a-z-]*\).*|\1|p' | sort | paste -sd ' ' -; }
 
@@ -79,7 +82,7 @@ SEED_TOKENS='op-01:read+risk:admin:old1' run --component tokens
 tok=$(sed -n 's/^  AUTH_TOKENS: //p' "$WORK/secrets.yaml")
 [ "$tok" = "op-01:read+risk:admin:SECRETVALUE24" ] && pass "rotation keeps the scopes of an existing key" || failed "scopes kept: $tok"
 rm -f "$(sed -n 's/.*written to \(.*\) (0600).*/\1/p' <<<"$OUT")"
-API_KEY_NAME=owner run --component tokens
+API_KEY_NAME=op-owner run --component tokens
 [ "$RC" = 1 ] && [ -z "$(calls)" ] && pass "invalid key name refused before any sops/kubectl call" || failed "owner name: rc=$RC calls=$(calls)"
 ! grep -rq SECRETVALUE "$WORK/state/calls" && pass "no value in kubectl/sops argv" || failed "value in argv"
 

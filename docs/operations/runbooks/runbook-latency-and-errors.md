@@ -83,7 +83,7 @@ kubectl -n $NS logs $W --tail=200 | grep -iE "\"level\":\"error\"|error"
 
 Fix the dependency, roll back a bad deploy
 ([DEPLOY.md, Rollback](../../deployment/DEPLOY.md#rollback)) or restart a
-stuck pod (`kubectl -n $NS rollout restart $W`). A burn-rate alert
+stuck pod (`kubectl --as=trading-model-deployer -n $NS rollout restart $W`). A burn-rate alert
 consumes error budget: apply the [error budget policy](../slo.md#error-budget-policy).
 
 ## ErrorLogBurst

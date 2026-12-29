@@ -58,7 +58,7 @@ Schema: `RedisEnvSchema` in `@trading-model/persistence/redis-env`.
 | --------------------- | ------ | -------------------------------- | -------- | ------------------------------- | -------- |
 | `RATE_LIMIT_WINDOW_MS` | number | `60000`                         | no       | Rate limit window (ms)          | GW       |
 | `RATE_LIMIT_MAX`      | number | `100`                            | no       | Max requests per window, per pod: effective limit per client = value x replicas (HPA 2-8), i.e. 200 to 800 per 60 s by default (ADR-0047) | GW       |
-| `AUTH_TOKENS`         | string | —                                | **yes**  | Comma-separated API keys `name:scope1+scope2[:AAAA-MM-JJ]:secret` (optional UTC expiry day, key refused with 401 after it; malformed date refused at startup) (name `(op|svc)-[a-z0-9-]{1,32}`, any other name refused at startup) (in production each secret: at least 32 characters, no `change-me`; start refused otherwise) (scopes `read`, `audit:read` (audit routes), `risk:admin` (engage), `risk:rearm` (re-arm); secret without `:`). A bare secret (old format) is refused at startup (ADR-0059) | GW |
+| `AUTH_TOKENS`         | string | —                                | **yes**  | Comma-separated API keys `name:scope1+scope2[:AAAA-MM-JJ]:secret` (optional UTC expiry day, key refused with 401 after it; malformed date refused at startup) (name `op-[0-9]{2,4}` or `svc-[a-z0-9-]{1,32}`, any other name refused at startup) (in production each secret: at least 32 characters, no `change-me`; start refused otherwise) (scopes `read`, `audit:read` (audit routes), `risk:admin` (engage), `risk:rearm` (re-arm); secret without `:`). A bare secret (old format) is refused at startup (ADR-0059) | GW |
 | `PROXY_TIMEOUT_MS`    | number | `10000`                          | no       | Proxy total deadline (ms)       | GW       |
 | `PROXY_MAX_CONCURRENT` | number | `16` | no | Proxied requests in flight at once; past it 503 + `Retry-After: 1` (buffered answers up to `PROXY_MAX_RESPONSE_BYTES` each) | GW |
 | `PROXY_MAX_RESPONSE_BYTES` | number | `5242880` (5 MiB) | no       | Largest upstream answer the gateway buffers; past it the upstream request is cut and the client gets 502 `Upstream response too large` (ADR-0054) | GW |
@@ -125,7 +125,7 @@ ADR-0064. Limits are validated at startup and refuse to start above their hard c
 | `RISK_ALLOCATED_CAPITAL` | number | `10000` | no | Allocated capital of the mode (policy §2) | RX, DCN (same value, checked by `config:check`: decision-consumer sizes orders on it) |
 | `RISK_INSTRUMENTS` | JSON | `{"BTCUSDT":{"maxQuantity":0.01}}` | no | Allow-list of spot instruments with their quantity cap per order | RX, DCN (same value, checked by `config:check`: decision-consumer splits a gap under the cap) |
 | `RISK_LIMITS_JSON` | JSON | `{}` | no | Overrides of the other caps of ADR-0064 §2 (at or below their ceiling) | RX, DCN (same value, checked by `config:check`: `orderNotionalPct` and `priceBandPct` size the slices) |
-| `RISK_OWNER_ACTOR` | string | `op-owner` | no | Only this actor (a gateway key name: `op-` or `svc-` prefix) re-arms after the drawdown stop (policy §4.4) | RX |
+| `RISK_OWNER_ACTOR` | string | `op-02` | no | Only this actor (a gateway key name: `op-NNNN` or `svc-` name) re-arms after the drawdown stop (policy §4.4) | RX |
 | `RISK_TICK_MS` | number | `10000` | no | Period of expiry, stale-data, limit and reconciliation checks | RX |
 
 ## Decision Consumer
@@ -221,7 +221,7 @@ Passwords of the read-only users of the exporter sidecars (`docs/architecture/da
 | `EDGE_PORT`           | number | `8449`                  | Host port for edge-proxy (HTTP)    | DC       |
 | `EDGE_LIMIT_KEY_INC`  | path   | `./deploy/helm/trading-model/files/edge-proxy/edge-limit-key.inc` | Edge rate-limit key file; `edge-limit-key.off.inc` disables the limit for k6 load runs | DC |
 | `MYSQL_ROOT_PASSWORD` | string | (required)              | MySQL root password                | DC       |
-| `MYSQL_USER`          | string | `scraper`               | MySQL application user (rights on `MYSQL_DATABASE` only) | DC |
+| `MYSQL_USER`          | string | `scraper`               | MySQL application user (rights on the financial-scraper tables only) | DC |
 | `MYSQL_PASSWORD`      | string | (required)              | Password of `MYSQL_USER`           | DC       |
 | `MYSQL_AUDIT_PASSWORD` | string | (required)             | Password of the MySQL user `audit-logger` (SELECT/INSERT on the audit tables only) | DC |
 | `GRAFANA_PASSWORD`    | string | (required)              | Grafana admin password             | DC       |

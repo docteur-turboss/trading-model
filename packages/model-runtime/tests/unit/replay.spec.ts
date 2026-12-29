@@ -13,7 +13,9 @@ import {
 	type PolicyGenome,
 	policyAgentConfig,
 	replayModel,
+	replayModelSliced,
 } from "../../src/replay";
+import { SLICE_BARS, yielding } from "../../src/sliced";
 import { mlp, SIMULATOR, T0, waveCandles } from "./fixtures";
 
 const candles = waveCandles(560);
@@ -72,6 +74,24 @@ describe("replayModel (ADR-0079 §3)", () => {
 			expect(replay()).toEqual(ratios);
 		}
 	);
+
+	it("cedes the event loop every slice of bars and gives the same ratios as the synchronous replay", async () => {
+		const input = { ...replayInput(), testFrom };
+		expect(await yielding(replayModelSliced(input))).toEqual(
+			replayModel(input)
+		);
+		// One pause after the prelude, then one per slice of bars.
+		const pauses = [...replayModelSliced(input)].length;
+		expect(pauses).toBe(1 + Math.floor((candles.length - 80) / SLICE_BARS));
+	});
+
+	it("stops at the next pause when the signal aborts", async () => {
+		const abort = new AbortController();
+		abort.abort();
+		await expect(
+			yielding(replayModelSliced({ ...replayInput(), testFrom }), abort.signal)
+		).rejects.toMatchObject({ name: "AbortError" });
+	});
 
 	it("replays at the manifest exposure cap, default 0.1 when absent", () => {
 		const { network } = genome("every-bar").genome;
@@ -208,6 +228,54 @@ describe("decideOnLastBar (ADR-0087)", () => {
 			expect(moves).toBeGreaterThan(0);
 		}
 	);
+
+	it("feeds the network the signal inputs of the replay on the same window (ADR-0081 §5)", () => {
+		const { network, weights } = mlp(
+			FEATURE_DIM + AGENT_STATE_DIM + 3,
+			3,
+			4,
+			(idx) => Math.sin(idx * 1.7)
+		);
+		const window = candles.slice(0, 100);
+		const key = "BTC:social:pageviews";
+		const signals = {
+			keys: [key],
+			norms: { [key]: { mean: 1, std: 2 } },
+			signals: [10, 40, 70].map((at, idx) => ({
+				assetId: "BTC",
+				sector: null,
+				area: null,
+				dimension: "social",
+				id: `s${idx}`,
+				observedAt: new Date(window[at].closeTimestamp).toISOString(),
+				confidenceScore: 0.8,
+				payload: { metric: "pageviews", value: idx + 5 },
+			})) as never,
+		};
+		const input = {
+			genome: { network, rl: { horizon: { frameSkip: 1 } } } as PolicyGenome,
+			weights,
+			simulator: SIMULATOR,
+			candles: window,
+		};
+		const step = jest.spyOn(TradingAgent.prototype, "step");
+		const inputsOf = (run: () => unknown) => {
+			step.mockClear();
+			run();
+			return step.mock.calls.map((call) => Array.from(call[0]));
+		};
+		const live = inputsOf(() => decideOnLastBar({ ...input, signals }));
+		const replayed = inputsOf(() =>
+			replayModel({ ...input, testFrom: window[0].timestamp, signals })
+		);
+		const without = inputsOf(() =>
+			decideOnLastBar({ ...input, signals: { ...signals, signals: [] } })
+		);
+		step.mockRestore();
+		expect(live.length).toBeGreaterThan(50);
+		expect(live).toEqual(replayed);
+		expect(live).not.toEqual(without);
+	});
 
 	it("has no decision when a gap leaves fewer than the minimum bars", () => {
 		const decideAfterGap = (kept: number) =>

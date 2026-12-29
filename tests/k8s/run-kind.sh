@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The `k8s` CI job (AGENTS.md, CI/CD) on kind: release N-1, the upgrade to this
-# checkout through release.sh (helm upgrade --atomic) with a forced failure and its
+# checkout through release.sh (helm upgrade, rolled back by release.sh) with a forced failure and its
 # rollback, then end-to-end checks. Runs locally too.
 #
 #   tests/k8s/run-kind.sh [step]   # steps: the usage at the end; `delete`: cluster + its images
@@ -505,9 +505,12 @@ upgrade() {
 	log "upgrade N-1 → N with a forced failure: api-gateway pinned to a digest that does not exist"
 	sed 's/^api-gateway .*/api-gateway sha256:0000000000000000000000000000000000000000000000000000000000000000/' \
 		"$WORK/digests-current" >"$WORK/digests-broken"
-	# Short timeout (the migration hooks included): this rollout can never complete (issue #486). --atomic rolls the chart back.
+	# Short timeout (the migration hooks included): this rollout can never complete (issue #486). release.sh app rolls the chart back.
 	# Its ::error:: is expected: printed as plain text, or the job's first annotation misleads.
-	! release "$WORK/digests-broken" --timeout 5m 2>&1 | sed -u 's/^::error::/expected failure: /' || fail "an upgrade whose api-gateway image does not exist passed" || return
+	watch_single_writers &
+	local watcher=$!
+	! release "$WORK/digests-broken" --timeout 5m 2>&1 | sed -u 's/^::error::/expected failure: /' || { stop_watch "$watcher"; fail "an upgrade whose api-gateway image does not exist passed" || return; }
+	stop_watch "$watcher" || return 1
 	[ "$(HELM_DRIVER=configmap helm status trading-model -n "$NS" --kube-context "kind-$CLUSTER" -o json | jq -r .info.status)" = deployed ] ||
 		fail "the chart is not back to a deployed revision after the failed upgrade" || return
 	# The first N-1 → N attempt ran db-migrate-user once, before the overlay that
@@ -597,7 +600,26 @@ upgrade() {
 	summary "Upgrade N-1 → N with forced failure and rollback: $((SECONDS - started)) s"
 }
 
-# deploy.yml with rollback=true (issue #3021), from release N: the schema guard refuses a schema
+# Background: fails (file $WORK/two-writers) when two pods of risk-execution or of trader-trainer exist at once.
+watch_single_writers() {
+	local c
+	rm -f "$WORK/two-writers"
+	while :; do
+		for c in risk-execution trader-trainer; do
+			[ "$($KN get pods -l "app.kubernetes.io/component=$c" -o name | wc -l)" -le 1 ] || echo "$c" >>"$WORK/two-writers"
+		done
+		sleep 1
+	done
+}
+
+# Kills watcher `$1`; fails when it saw two writers (issue #5025).
+stop_watch() {
+	kill "$1" 2>/dev/null || true
+	wait "$1" 2>/dev/null || true
+	[ ! -s "$WORK/two-writers" ] || fail "two pods at once during the rollback: $(sort -u "$WORK/two-writers" | tr '\n' ' ')" || return
+}
+
+# deploy.yml with rollback=true (issue #3021), from release N: the schema guard refuses a contract migration
 # N-1 does not know, then (after an explicit migrate-down, as the runbook says) N-1 is applied
 # whole with no migration (helm --no-hooks), and NetworkPolicies and CronJobs are N-1's. Ends back on N.
 # wait-infra and smoke-test come from N-1's checkout, as deploy.yml runs them from the N-1 tag:
@@ -606,14 +628,20 @@ full_rollback() {
 	local unknown migrations_before out drift
 	log "full rollback N → N-1 (deploy.yml rollback=true)"
 	mysql_root "INSERT INTO financial_scraper._migrations (id, name, checksum) VALUES ('999_unknown_to_n1', 'x', 'x')" || return 1
-	! release_script schema-check "$NS" "$PREVIOUS/scripts/migrations" 2>/dev/null || fail "schema-check accepted a live schema newer than N-1" || return
+	mkdir -p "$WORK/n-migrations" && echo '-- additive' >"$WORK/n-migrations/999_unknown_to_n1.up.sql" || return 1
+	release_script schema-check "$NS" "$PREVIOUS/scripts/migrations" "$WORK/n-migrations" || fail "schema-check refused an additive migration unknown to N-1" || return
+	echo '-- contract: v9.9.9' >"$WORK/n-migrations/999_unknown_to_n1.up.sql"
+	! release_script schema-check "$NS" "$PREVIOUS/scripts/migrations" "$WORK/n-migrations" 2>/dev/null || fail "schema-check accepted a contract migration unknown to N-1" || return
 	mysql_root "DELETE FROM financial_scraper._migrations WHERE id = '999_unknown_to_n1'" || return 1
 	unknown="$(comm -23 <(applied_migrations | cut -f1 | sort) <(ls "$PREVIOUS/scripts/migrations" | sed -n 's/\.up\.sql$//p' | sort) | wc -l)"
 	[ "$unknown" = 0 ] || MIGRATE_IMAGE=ghcr.io/trading-model/db-migrate:latest release_check migrate-down "$unknown"
-	release_script schema-check "$NS" "$PREVIOUS/scripts/migrations" || return 1
+	release_script schema-check "$NS" "$PREVIOUS/scripts/migrations" "$ROOT/scripts/migrations" || return 1
 	migrations_before="$(applied_migrations)"
 	out="$WORK/full-rollback.log"
+	watch_single_writers &
+	local watcher=$!
 	{
+		release_script stop-statefulsets "$NS" &&
 		apply_release "$PREVIOUS" "$WORK/digests-previous" &&
 			release_script prune-network-policies "$NS" <"$WORK/app.yaml" &&
 			RELEASE_DIR="$PREVIOUS" release_script wait-infra "$NS" &&
@@ -621,7 +649,9 @@ full_rollback() {
 			release_script redis-last "$NS" <"$WORK/app.yaml" &&
 			RELEASE_DIR="$PREVIOUS" release_check smoke-test
 	} 2>&1 | tee "$out"
-	[ "${PIPESTATUS[0]}" = 0 ] || return 1
+	local rc=${PIPESTATUS[0]}
+	stop_watch "$watcher" || return 1
+	[ "$rc" = 0 ] || return 1
 	[ "$(applied_migrations)" = "$migrations_before" ] || fail "the full rollback ran a migration" || return
 	# $WORK/app.yaml is N-1's render: any NetworkPolicy or CronJob still differing from it stayed on N.
 	drift="$($K diff -f "$WORK/app.yaml" 2>/dev/null | grep -E '^diff .*(NetworkPolicy|CronJob).' || true)"
@@ -974,6 +1004,9 @@ verify_mysql_tls() {
 	! $run 'SELECT 1' -uroot --ssl-mode=DISABLED >/dev/null 2>&1 || fail "  plain connection accepted" || return
 	! $run 'SELECT 1' -uroot $tls >/dev/null 2>&1 || fail "  TLS connection without client certificate accepted" || return
 	log "  TLS session verified, plain and certificate-less connections refused"
+	# ADR-0027: no right on the whole database left from the image, grants on its own tables only.
+	[ "$(mysql_root "SELECT CONCAT((SELECT COUNT(*) FROM mysql.db WHERE User = 'scraper'), ' ', (SELECT COUNT(*) FROM mysql.tables_priv WHERE User = 'scraper'), ' ', (SELECT COUNT(*) FROM mysql.tables_priv WHERE User = 'scraper' AND Table_name LIKE 'audit%'))" | tr -d '\r')" = "0 7 0" ] ||
+		fail "  MySQL user scraper is not limited to its own tables" || return
 }
 
 # The post-rollout gate of deploy.yml: every service answers /health/ready.

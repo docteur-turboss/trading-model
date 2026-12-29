@@ -62,6 +62,13 @@ user `staging-backup` (no delete right, ADR-0033); bucket
 list, ADR-0027). Their keys and the age recipient go to the environment
 `staging` (`BACKUP_S3_*`, `AUDIT_ANCHOR_*`, `BACKUP_AGE_RECIPIENTS`).
 
+Second off-site bucket (`BACKUP_S3_SECONDARY_*`): Backblaze B2, `eu-central-003`
+([sheet](../compliance/third-party-dpas.md#backblaze-b2-second-off-site-backup-bucket)),
+with a key that cannot delete files. Its lifecycle rules keep `staging/daily/` 7 days,
+not 30, to stay within the 10 GB free tier (about 0.8 GB of backups a day on 2026-12-28),
+and it has no default Object Lock retention: `backup-bucket-check.sh` warns, which does
+not block a staging deploy. `BACKUP_S3_ALLOWED_REGIONS` lists `eu-west-3 eu-central-003`.
+
 MinIO's region is `eu-west-3` (`MINIO_SITE_REGION` in the compose file), so
 the checks of `backup-bucket-check.sh` and `deploy.yml` see an EU region. To
 change it, in this order:
@@ -124,8 +131,8 @@ runner for any other bucket.
 The staging overlay runs one pod per StatefulSet, so a rolling update would cut
 the database for the stop, image pull and start. The `staging-local` overlay holds
 `mysql` and `loki` with
-`updateStrategy.rollingUpdate.partition: 1` (issues #700, #709). Prometheus and Alertmanager (operator)
-reload their rules and scrape jobs in place (issue #2323). `redis` keeps partition 0: it must
+`updateStrategy.rollingUpdate.partition: 1` (issues #700, #709). Prometheus and Alertmanager roll on a rules or config change
+(checksum annotation, ALERTING.md). `redis` keeps partition 0: it must
 load the ACL users of each release (issue #2882): a deploy that changes its template restarts it
 (the bus pauses, the journal is reloaded from the AOF).
 
@@ -143,9 +150,9 @@ deploy.
 ```bash
 NS=trading-model-staging
 sts=mysql   # or: loki (one at a time)
-kubectl -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}'
+kubectl --as=trading-model-deployer -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}'
 kubectl -n "$NS" rollout status "sts/$sts" --timeout=1800s
-kubectl -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":1}}}}'
+kubectl --as=trading-model-deployer -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":1}}}}'
 ```
 
 Check the pod, not the StatefulSet status (a partition hides an old template):

@@ -216,7 +216,7 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 			admission: { admission: async () => ({ admissible: true }) },
 			prices: { latest: async () => ({ BTCUSDT: { price: 60_000, at: NOW } }) },
 			mode: "paper",
-			ownerActor: "op-owner",
+			ownerActor: "op-02",
 			emit: () => undefined,
 			now: () => NOW,
 		});
@@ -267,6 +267,7 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 					bytes: find(symbol, version)?.bytes as Buffer,
 				}),
 			},
+			signals: { loadWindow: async () => [] },
 			scraper: {
 				marketRecords: async () => ({ books: [], trades: [] }),
 				candles: async (_s, from, to) =>

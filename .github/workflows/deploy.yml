@@ -323,9 +323,9 @@ jobs:
           # Key name regex of services/api-gateway/src/shared/api-keys.ts: api-gateway refuses to start otherwise.
           bad=$(sed -nE "s/^ +AUTH_TOKENS: [\"']?([^\"']*)[\"']?\$/\1/p" <<<"$plain" | tr ',' '\n' |
             sed -E 's/^[[:space:]]+//; /^$/d; /:/!s/.*/(entry without name)/; s/:.*//' |
-            { grep -vE '^(op|svc)-[a-z0-9-]{1,32}$' || [ $? = 1 ]; } | paste -sd ' ' -)
+            { grep -vE '^(op-[0-9]{2,4}|svc-[a-z0-9-]{1,32})$' || [ $? = 1 ]; } | paste -sd ' ' -)
           if [ -n "$bad" ]; then
-            echo "::error::$file has AUTH_TOKENS key names not matching (op|svc)-[a-z0-9-]{1,32}: $bad (ADR-0059)"
+            echo "::error::$file has AUTH_TOKENS key names not matching op-[0-9]{2,4} or svc-[a-z0-9-]{1,32}: $bad (ADR-0059)"
             exit 1
           fi
 
@@ -649,7 +649,7 @@ jobs:
       # MySQL dump from the db-backup CronJob: the restore point of a destructive migration.
       - name: Check the live schema is known to the rollback target
         if: ${{ inputs.rollback }}
-        run: bash workflow-src/deploy/k8s/scripts/release.sh schema-check "$NAMESPACE" scripts/migrations
+        run: bash workflow-src/deploy/k8s/scripts/release.sh schema-check "$NAMESPACE" scripts/migrations workflow-src/scripts/migrations
 
       - name: Back up MySQL before migrations
         if: ${{ !inputs.rollback }}
@@ -741,7 +741,7 @@ jobs:
             --from-env-file="$envfile" \
             --dry-run=client -o yaml | kubectl apply -f -
 
-      # helm upgrade --install --atomic: the hooks run the migrations (db-migrate-user, db-migrate
+      # helm upgrade --install (rolled back by release.sh app on failure): the hooks run the migrations (db-migrate-user, db-migrate
       # as user migrator, ADR-0040) before the Deployments roll; a failure returns the chart to its
       # previous revision. A full rollback skips the migrations (--no-hooks).
       - name: Deploy the services
@@ -749,7 +749,11 @@ jobs:
         run: |
           extra=(--set-string "release.gitSha=${{ steps.src.outputs.sha }}" --set-string "release.version=$RESOLVED_TAG"
             --description "v$RESOLVED_TAG")
-          [ "${{ inputs.rollback }}" != true ] || extra+=(--no-hooks)
+          if [ "${{ inputs.rollback }}" = true ]; then
+            extra+=(--no-hooks)
+            # The target's release.sh does not know the StatefulSets of N (issue #5025): the workflow's own does.
+            bash workflow-src/deploy/k8s/scripts/release.sh stop-statefulsets "$NAMESPACE"
+          fi
           # shellcheck disable=SC2086 # HELM_VALUES is a space-separated list
           bash deploy/k8s/scripts/release.sh app "$NAMESPACE" "${{ steps.tag.outputs.registry }}" "$RUNNER_TEMP/image-digests" $HELM_VALUES -- "${extra[@]}"
           [ "${{ inputs.rollback }}" = true ] ||
@@ -788,7 +792,7 @@ jobs:
 
       # Once the overlay was (even partially) applied. A cancelled run (manual, concurrency, lost
       # runner) is not a failure() but leaves the cluster half on N: it rolls back too. A failed
-      # "Deploy the services" was already rolled back by --atomic; after a later failure the chart
+      # "Deploy the services" was already rolled back by release.sh app; after a later failure the chart
       # goes back to its previous revision. Redis goes back to its recorded revision.
       - name: Rollback on failure
         id: rollback
@@ -797,6 +801,7 @@ jobs:
           failed=0
           export HELM_DRIVER=configmap
           if [ "${{ steps.app.outcome }}" = success ]; then
+            bash "${{ inputs.rollback && 'workflow-src/' || '' }}deploy/k8s/scripts/release.sh" stop-statefulsets "$NAMESPACE" || failed=1
             helm rollback trading-model -n "$NAMESPACE" --wait --timeout "$((15 * DEPLOY_TIMEOUT_FACTOR))m" || failed=1
           fi
           bash "${{ inputs.rollback && 'workflow-src/' || '' }}deploy/k8s/scripts/release.sh" rollback-redis "$NAMESPACE" "$RUNNER_TEMP/redis-revisions" || failed=1

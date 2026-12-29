@@ -14,7 +14,7 @@ NS=trading-model-staging
 
 Each pod's SVID comes from the cert-manager CSI driver (volume
 `csi.cert-manager.io`, Issuer `spiffe-ca` of the namespace, ADR-0011). It lives
-1 h and is renewed 20 min before expiry. `CertificateExpiry` fires below 15 min
+1 h and is renewed 20 min before expiry. `CertificateExpiry` fires below 18 min
 left: the driver has not renewed it. Services re-read `tls.crt`, `tls.key` and
 `ca.crt` within 5 s.
 
@@ -48,6 +48,6 @@ creates a new CA; restart every Deployment and the StatefulSets holding an SVID 
 and a `ca.crt` of the new CA:
 
 ```bash
-kubectl rollout restart deployment -n "$NS"
-kubectl rollout restart statefulset prometheus-server trader-trainer risk-execution -n "$NS"   # Prometheus holds an SVID too
+kubectl --as=trading-model-deployer rollout restart deployment -n "$NS"
+kubectl --as=trading-model-deployer rollout restart statefulset prometheus-server trader-trainer risk-execution -n "$NS"   # Prometheus holds an SVID too
 ```

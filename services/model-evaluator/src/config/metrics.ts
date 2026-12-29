@@ -22,7 +22,7 @@ for (const outcome of [
 	"encoder-alone",
 	"unsupported-interval",
 	"no-components",
-	"signals-unsupported",
+	"signals-incomplete",
 	"missing-candles",
 	"replay-error",
 ]) {
