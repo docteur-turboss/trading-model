@@ -108,6 +108,16 @@ services:
       minAllowed: {cpu: 50m, memory: 64Mi}
       maxAllowed: {cpu: "1", memory: 512Mi}
 
+  admin-interface:
+    # Owner's page (ADR-0100): static files, no business call yet, no public route.
+    env:
+      - name: NODE_OPTIONS
+        value: --max-old-space-size=96
+      - *instanceId
+    resources:
+      requests: {cpu: 25m, memory: 64Mi}
+      limits: {cpu: 200m, memory: 128Mi}
+
   audit-logger:
     # Fixed: one lock holder writes the chain (ADR-0050), more pods only contend.
     replicas: 2
@@ -401,6 +411,14 @@ x-in-3000: &in3000
   - from: [podSelector: {}]
     ports: [{port: 3000, protocol: TCP}]
 networkPolicies:
+  admin-interface-network-policy:
+    # edge-proxy only (the ACL caller); its own route comes with the public access issue.
+    ingress:
+      - from: [podSelector: {matchLabels: {app.kubernetes.io/component: edge-proxy}}]
+        ports: [{port: 3000, protocol: TCP}]
+    egress:
+      - ports: [{port: 3000, protocol: TCP}]
+        to: [podSelector: {matchLabels: {app.kubernetes.io/component: api-gateway}}]
   api-gateway-network-policy:
     # edge-proxy (only caller of the SVID ACL), Prometheus, the blackbox /ping probe,
     # and api-gateway itself (the deploy checks exec into the pod).
@@ -410,7 +428,7 @@ networkPolicies:
               matchExpressions:
                 - key: app.kubernetes.io/component
                   operator: In
-                  values: [edge-proxy, prometheus, blackbox-exporter, api-gateway]
+                  values: [edge-proxy, prometheus, blackbox-exporter, api-gateway, admin-interface]
         ports: [{port: 3000, protocol: TCP}]
     egress:
       - ports: [{port: 3000, protocol: TCP}]
