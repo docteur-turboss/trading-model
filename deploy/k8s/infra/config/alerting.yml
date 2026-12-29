@@ -886,7 +886,7 @@ groups:
           slo: availability
         annotations:
           summary: 'Error budget of {{ $labels.job }} below 20%'
-          description: 'Less than 20% of the 30d availability error budget (99%) remains: full change freeze except critical fixes and rollbacks (slo.md, Error Budget Policy).'
+          description: 'Less than 20% of the 30d availability error budget (99%) remains: review the cause; in production, full change freeze except critical fixes and rollbacks (slo.md, Error Budget Policy).'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#slo-error-budget-low'
 
   # ── Infrastructure (issue #601, ADR-0056): exporters, kubelet ──────────
