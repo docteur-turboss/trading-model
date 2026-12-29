@@ -27,6 +27,7 @@ import {
 	candleSteps,
 	contiguousCandles,
 	isConsistentCandle,
+	savedCandleNorms,
 } from "./features/feature-builder";
 import { addMarketGroups, type MarketRecords } from "./features/market-groups";
 import {
@@ -298,7 +299,8 @@ export interface LastBarDecision {
 /**
  * Plays the model greedily over `candles` (cleaned as in the replay) on a
  * simulated wallet and returns the position it holds after the last bar, so
- * `share` and the exposure cap of the genome apply. The
+ * `share` and the exposure cap of the genome apply. Features continue the
+ * training statistics of `normalization` (issue #5097). The
  * wallet starts at the window's first bar, so the same window gives the same
  * answer. Undefined when fewer than {@link MIN_DECISION_BARS} candles follow the
  * last gap: the wallet would restart flat on a truncated window.
@@ -312,12 +314,18 @@ export function decideOnLastBar(input: {
 	records?: MarketRecords;
 	/** Set for a model with signal inputs (ADR-0081 §5): read up to the close of the last bar. */
 	signals?: SignalSeries;
+	/** Manifest `normalization`: its `candle` statistics are continued over the window. */
+	normalization?: Record<string, unknown>;
 }): LastBarDecision | undefined {
 	const window = cleanCandles(input.candles);
 	if (window.length < MIN_DECISION_BARS) {
 		return undefined;
 	}
-	const steps = withSignalInputs(candleSteps(window), window, input.signals);
+	const steps = withSignalInputs(
+		candleSteps(window, undefined, savedCandleNorms(input.normalization)),
+		window,
+		input.signals
+	);
 	if (input.records) {
 		addMarketGroups(steps, window, input.records);
 	}

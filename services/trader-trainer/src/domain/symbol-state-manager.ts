@@ -1,5 +1,8 @@
 import type { CandleData } from "@trading-model/contracts/market-data.types";
-import { isConsistentCandle } from "@trading-model/model-runtime/features/feature-builder";
+import {
+	contiguousCandles,
+	isConsistentCandle,
+} from "@trading-model/model-runtime/features/feature-builder";
 import { candleHandler } from "./data-handlers/candle-handler";
 import type { SymbolState, TradingSymbol } from "./market-data-types";
 
@@ -88,13 +91,21 @@ export class SymbolStateManager {
 		return state && { ...state };
 	}
 
-	/** Replaces the candles and their statistics: the result depends on `candles` only. */
+	/**
+	 * Replaces the candles and their statistics: the result depends on `candles` only.
+	 * The statistics are those of the candles after the last gap, the ones training
+	 * normalises on (`buildMarketSteps`), so the manifest a decision continues
+	 * matches the training (issue #5097).
+	 */
 	replaceCandles(symbol: TradingSymbol, candles: CandleData[]): void {
 		const state = this._getOrCreate(symbol);
 		state.candles = [];
-		Object.assign(state.norm, candleHandler.createNorms());
 		for (const candle of candles) {
 			this._append(symbol, candle);
+		}
+		Object.assign(state.norm, candleHandler.createNorms());
+		for (const candle of contiguousCandles(state.candles)) {
+			candleHandler.updateNorms(state, candle);
 		}
 		this._evictIfNeeded();
 	}
