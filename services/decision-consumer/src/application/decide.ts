@@ -252,20 +252,21 @@ async function readSignals(
 
 const MAX_CONSECUTIVE_DUPLICATES = 20;
 
-/** Sends the slices of one order; answers the quantity risk-execution did not take, and why. */
+/** Sends the slices of one order; answers the quantity risk-execution did not take, why, and whether it took any slice. */
 async function sendSlices(
 	ctx: Ctx,
 	model: PromotedModel,
 	{ symbol, bar, price }: { symbol: string; bar: number; price: number },
 	side: Intent["side"],
 	quantity: number
-): Promise<{ remaining: number; reason: string }> {
+): Promise<{ remaining: number; reason: string; taken: boolean }> {
 	const slice = sliceSize(ctx.deps, symbol, price);
 	// A cap rounded down to 0 sends nothing: Intent.parse would refuse a zero quantity on every pass.
 	let remaining = slice > 0 ? quantity : 0;
 	const done = ctx.slicesSent.get(symbol);
 	let rank = done?.bar === bar ? done.count : 0;
 	let reason = "";
+	let taken = false;
 	let duplicates = 0;
 	while (remaining > 0) {
 		const part = Math.min(remaining, slice);
@@ -306,6 +307,7 @@ async function sendSlices(
 			reason = result.reason ?? result.status;
 			break;
 		}
+		taken = true;
 		if (!duplicate) {
 			remaining = floor8(remaining - part);
 			duplicates = 0;
@@ -316,7 +318,7 @@ async function sendSlices(
 		}
 		ctx.slicesSent.set(symbol, { bar, count: rank });
 	}
-	return { remaining, reason };
+	return { remaining, reason, taken };
 }
 
 /**
@@ -355,7 +357,8 @@ async function trade(
 	if (!(quantity > 0 && quantity >= minQuantity)) {
 		const reason = holdReason(gap, minQuantity);
 		DECISION_INTENTS_TOTAL.inc({ outcome: "hold", reason });
-		return { shortfall: 0, reason, sent: false };
+		// The published asset needs a reason; the metric keeps its label.
+		return { shortfall: 0, reason: reason || "at-target", sent: false };
 	}
 	DECISION_BAR_TO_SEND_SECONDS.observe(
 		(ctx.now() - bar - order.intervalMs) / 1000
@@ -364,7 +367,7 @@ async function trade(
 	return {
 		shortfall: floor8(Math.abs(gap) - quantity + sent.remaining),
 		reason: sent.reason || "sized",
-		sent: sent.remaining < quantity,
+		sent: sent.taken,
 	};
 }
 

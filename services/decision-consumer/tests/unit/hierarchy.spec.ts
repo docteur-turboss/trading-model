@@ -238,11 +238,13 @@ function build(
 		promoted?: { symbol: string; version: string }[];
 		series?: Record<string, CandleData[]>;
 		allocationDecided?: () => Promise<void>;
+		held?: (symbol: string) => number;
+		maxQuantity?: Record<string, number>;
 	} = {}
 ) {
 	const risk = {
-		position: jest.fn<(...args: any[]) => any>(async () => ({
-			quantity: 0,
+		position: jest.fn<(...args: any[]) => any>(async (symbol: string) => ({
+			quantity: over.held?.(symbol) ?? 0,
 			openBuy: 0,
 			openSell: 0,
 		})),
@@ -262,6 +264,12 @@ function build(
 		),
 	};
 	const marketRecords = jest.fn<(...args: any[]) => any>(async () => RECORDS);
+	const audit = {
+		promotionLoaded: jest.fn<(...args: any[]) => any>(),
+		allocationDecided: jest.fn<(...args: any[]) => any>(
+			over.allocationDecided ?? (async () => {})
+		),
+	};
 	const tick = createDecisionTick({
 		promoted: over.promoted ?? [{ symbol: "allocator.default", version: "v1" }],
 		trainer: over.trainer ?? store(),
@@ -284,17 +292,18 @@ function build(
 		},
 		signals,
 		risk,
-		audit: {
-			promotionLoaded: jest.fn<(...args: any[]) => any>(),
-			allocationDecided: jest.fn(over.allocationDecided ?? (async () => {})),
-		},
+		audit,
 		windowBars: BARS,
 		allocatedCapital: CAPITAL,
-		orderLimits: { orderNotionalPct: 1, priceBandPct: 0.01, maxQuantity: {} },
+		orderLimits: {
+			orderNotionalPct: 1,
+			priceBandPct: 0.01,
+			maxQuantity: over.maxQuantity ?? {},
+		},
 		highWater,
 		now: () => NOW,
 	});
-	return { tick, risk, highWater, signals, marketRecords };
+	return { tick, risk, highWater, signals, marketRecords, audit };
 }
 
 /** The target shares of `replaySectors` itself on the same series, analyst A optionally on `signals`. */
@@ -389,6 +398,30 @@ describe("hierarchy decisions (ADR-0076 §8)", () => {
 		expect(risk.send).toHaveBeenCalledTimes(replayed().length);
 		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([]);
 	});
+
+	const target = (symbol: string) =>
+		((replayed().find((t) => t.symbol === `analyst.${symbol}`)?.share ?? 0) *
+			CAPITAL) /
+		Number(CANDLES[symbol][BARS - 1].close);
+	it.each([
+		["at its target", { held: target }, "at-target"],
+		[
+			"just below its target",
+			{ held: (s: string) => target(s) * (1 - 1e-9) },
+			"below-min-gap",
+		],
+		["capped to a zero slice", { maxQuantity: { A: 0, B: 0 } }, "sized"],
+	])(
+		"publishes the reason of each asset %s, no order out",
+		async (_, over, reason) => {
+			const { tick, audit } = build(over);
+			await tick();
+			const [[decision]] = audit.allocationDecided.mock.calls;
+			expect(decision.assets).toEqual(
+				SYMBOLS.map((symbol) => expect.objectContaining({ symbol, reason }))
+			);
+		}
+	);
 
 	it("starts the drawdown from the followed equity: a past gain is no drawdown", async () => {
 		const fresh = build();
@@ -631,7 +664,7 @@ describe("hierarchy decisions (ADR-0076 §8)", () => {
 	);
 
 	it("counts and logs the target risk-execution did not let through", async () => {
-		const { tick } = build({
+		const { tick, audit } = build({
 			send: async () => ({
 				status: "rejected",
 				clientOrderId: "o",
@@ -648,6 +681,13 @@ describe("hierarchy decisions (ADR-0076 §8)", () => {
 		expect(warn).toHaveBeenCalledWith(
 			"Target not reached",
 			expect.objectContaining({ reason: "max_notional" })
+		);
+		expect(audit.allocationDecided.mock.calls[0][0]).toEqual(
+			expect.objectContaining({
+				assets: SYMBOLS.map((symbol) =>
+					expect.objectContaining({ symbol, reason: "max_notional" })
+				),
+			})
 		);
 	});
 });
