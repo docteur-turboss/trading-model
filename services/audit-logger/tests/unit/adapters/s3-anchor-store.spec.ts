@@ -1,4 +1,5 @@
 import {
+	GetObjectCommand,
 	type ListObjectsV2Command,
 	PutObjectCommand,
 	type S3Client,
@@ -99,5 +100,57 @@ describe("S3AnchorStore", () => {
 		expect(
 			`audit-chain/anchors/0000000000000043-${HASH}.json` > first.StartAfter!
 		).toBe(true);
+	});
+
+	it("writes an acknowledgement under a padded sequence and a colon-free timestamp", async () => {
+		const { store, send } = storeWith(async () => ({}));
+
+		await store.acknowledgeLoss(7, "restored from backup");
+
+		const command = send.mock.calls[0][0] as PutObjectCommand;
+		expect(command.input).toMatchObject({
+			Key: "audit-chain/acknowledgements/0000000000000007-2026-10-31T14-00-00-000Z.json",
+			ObjectLockMode: "COMPLIANCE",
+		});
+		expect(JSON.parse(command.input.Body as string)).toEqual({
+			fromSequence: 7,
+			reason: "restored from backup",
+		});
+	});
+
+	it("reads each acknowledgement, skips other keys, defaults a missing reason", async () => {
+		const modified = new Date("2026-10-31T11:00:00Z");
+		const bodies: Record<string, string | undefined> = {
+			"audit-chain/acknowledgements/0000000000000007-a.json":
+				'{"fromSequence":7,"reason":"restored"}',
+			"audit-chain/acknowledgements/0000000000000009-b.json": "{}",
+			"audit-chain/acknowledgements/0000000000000011-c.json": undefined,
+		};
+		const { store, send } = storeWith(async (command) => {
+			if (command instanceof GetObjectCommand) {
+				const body = bodies[command.input.Key as string];
+				return {
+					Body: body && { transformToString: async () => body },
+				};
+			}
+			return {
+				Contents: [
+					...Object.keys(bodies).map((Key) => ({ Key, LastModified: modified })),
+					{ Key: "audit-chain/acknowledgements/README", LastModified: modified },
+				],
+			};
+		});
+
+		const acks = await store.acknowledgements();
+
+		expect(acks).toEqual([
+			{ fromSequence: 7, reason: "restored", acknowledgedAt: modified },
+			{ fromSequence: 9, reason: "", acknowledgedAt: modified },
+			{ fromSequence: 11, reason: "", acknowledgedAt: modified },
+		]);
+		expect(send).toHaveBeenCalledTimes(4);
+		expect(
+			(send.mock.calls[0][0] as ListObjectsV2Command).input.Prefix
+		).toBe("audit-chain/acknowledgements/");
 	});
 });
