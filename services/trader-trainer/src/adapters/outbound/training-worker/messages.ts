@@ -2,7 +2,10 @@ import { FeatureVector } from "@trading-model/model-runtime/feature-vector";
 import type { GaTelemetry } from "../../../domain/genetic-algorithm/ga-telemetry";
 import type { WindowSet } from "../../../domain/genetic-algorithm/generation-types";
 import type { MarketStep } from "../../../domain/genetic-algorithm/genome-fitness";
-import { setEncoded } from "../../../domain/genetic-algorithm/rl-backend";
+import {
+	encoded,
+	setEncoded,
+} from "../../../domain/genetic-algorithm/rl-backend";
 
 /** Telemetry hooks the worker forwards to the main thread, by name. */
 export type TelemetryMethod = keyof GaTelemetry;
@@ -37,10 +40,11 @@ export interface WireWindowSet {
 }
 
 const toWire = (steps: MarketStep[]): WireSteps => {
-	const width = steps[0]?.features.toFloat32Array().length ?? 0;
+	const rows = steps.map((step) => encoded(step.features));
+	const width = rows[0]?.length ?? 0;
 	const features = new Float32Array(width * steps.length);
-	steps.forEach((step, idx) => {
-		features.set(step.features.toFloat32Array(), idx * width);
+	rows.forEach((row, idx) => {
+		features.set(row, idx * width);
 	});
 	return { steps: steps.map(({ features: _, ...step }) => step), features };
 };
