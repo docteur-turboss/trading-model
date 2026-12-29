@@ -10,10 +10,10 @@ import { buildSummary } from "../domain/genome-summary-builder";
 import type { TradingSymbol } from "../domain/market-data-types";
 import type { ModelComponent } from "../domain/model-artifact";
 import type { StoredModelRef } from "../domain/ports/model-publisher.port";
+import type { TrainingSessionResult } from "../domain/ports/training-runner.port";
 import type { BestAgentSummary } from "../domain/training-state";
 import type { ModelArtifactService } from "./model-artifact-service";
 import type { TrainerDeps } from "./trainer";
-import type { TrainingSessionResult } from "./training-session";
 
 /** Analyst, sector and allocator models trained after an asset model (ADR-0076). */
 export class SectorHierarchy {

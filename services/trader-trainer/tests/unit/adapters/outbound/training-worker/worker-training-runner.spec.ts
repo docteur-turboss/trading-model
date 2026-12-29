@@ -34,7 +34,7 @@ const SYMBOL = TradingSymbol.of("BTCUSDT");
 const workerRunner = createWorkerRunner({
 	file: path.join(
 		__dirname,
-		"../../../../../src/adapters/outbound/training-worker/training-worker.ts"
+		"../../../../../src/adapters/inbound/training-worker/training-worker.ts"
 	),
 	options: {
 		execArgv: [
