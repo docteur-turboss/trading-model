@@ -35,6 +35,7 @@
     "./replay": "./dist/replay.js",
     "./replay-metrics": "./dist/replay-metrics.js",
     "./sector-replay": "./dist/sector-replay.js",
+    "./sliced": "./dist/sliced.js",
     "./model-api/scraper-client": "./dist/model-api/scraper-client.js",
     "./signals/scraper-signal-history": "./dist/signals/scraper-signal-history.js",
     "./signals/signal-bar-history": "./dist/signals/signal-bar-history.js"

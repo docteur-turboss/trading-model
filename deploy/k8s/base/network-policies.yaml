@@ -296,6 +296,8 @@ spec:
           protocol: TCP
         - port: 8080
           protocol: TCP
+        - port: 6380
+          protocol: TCP
 ---
 # kube-state-metrics (component `metrics`) uses the API server. The backup CronJobs
 # reach it for `kubectl exec` (private ranges), then copy off-site: public

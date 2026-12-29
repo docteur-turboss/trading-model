@@ -34,6 +34,13 @@ config:
           ca_file: /var/run/secrets/spiffe.io/ca.crt
           cert_file: /var/run/secrets/spiffe.io/tls.crt
           key_file: /var/run/secrets/spiffe.io/tls.key
+    # Redis serves its certificate until restarted: only the expiry is read (CertificateExpiry).
+    tcp_tls:
+      prober: tcp
+      timeout: 5s
+      tcp:
+        tls: true
+        tls_config: {insecure_skip_verify: true, server_name: redis}
     http_2xx_no_tls:
       prober: http
       timeout: 5s

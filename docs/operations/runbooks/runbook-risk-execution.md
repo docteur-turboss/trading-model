@@ -77,6 +77,13 @@ Redis lost `trading-model:decision-consumer:hwm:<version>` while `hwm-current` s
 
 Same skip when the replayed window (`DECISION_WINDOW_BARS`) starts after the stored bar, e.g. after a stop longer than the window: nothing resets the state. Promote a new allocator version (a new version starts at 1).
 
+## DecisionModelSkipping
+
+A promoted model decides nothing: `DecisionModelRefused` (refused at load, until a new version) or `DecisionModelSkipping` (every pass skipped for 2 h). The `Promoted model skipped` warn line of `decision-consumer` names the symbol, version and reason.
+
+1. Refusal (`not-admissible`, `weights-refused`, `incompatible-features`, `signals-incomplete`...): promote another version in `PROMOTED_MODELS` by a PR.
+2. `missing-bar`, `gap`, `inconsistent-bar`: check the feed ([runbook-market-data-stale](runbook-market-data-stale.md)); `signals-unavailable`: check the signals route of financial-scraper.
+
 ## RiskMarketDataStale
 
 A price older than 15 min (2 bars of its model when longer): that symbol is switched off, the global switch when every priced symbol is stale. An instrument never priced is not stale. Below that threshold, an intent decided more than 1 min ago (`referenceAt`, its decision time) is rejected without engaging anything.

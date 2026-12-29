@@ -195,7 +195,7 @@ async function replay(
 			return { replay: "failed", reason: "no-components" };
 		}
 		signal.throwIfAborted();
-		return compositionOutcome(window, manifest, weights, loaded);
+		return compositionOutcome(window, manifest, weights, loaded, signal);
 	}
 	const { genome, features } = manifest;
 	// A read error propagates: the delivery fails and the bus retries it (ADR-0073).
@@ -234,7 +234,8 @@ async function replay(
 		new Uint8Array(merged.buffer),
 		candles,
 		records,
-		signals
+		signals,
+		signal
 	);
 }
 

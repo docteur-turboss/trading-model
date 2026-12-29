@@ -48,5 +48,5 @@ envValueFrom:
   GF_AUTH_GENERIC_OAUTH_ALLOWED_DOMAINS: {secretKeyRef: {name: trading-model-secrets, key: GRAFANA_OIDC_ALLOWED_DOMAINS, optional: true}}
   GF_SERVER_ROOT_URL: {secretKeyRef: {name: trading-model-secrets, key: GRAFANA_ROOT_URL, optional: true}}
 resources:
-  requests: {cpu: 100m, memory: 256Mi}
+  requests: {cpu: 100m, memory: 384Mi}
   limits: {cpu: 500m, memory: 1Gi}
