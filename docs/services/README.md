@@ -25,6 +25,6 @@
 | decision-consumer     | `services/decision-consumer/`     | [decision-consumer.md](./decision-consumer.md)     |
 | risk-execution        | `services/risk-execution/`        | [risk-execution.md](./risk-execution.md)           |
 
-No frontend for now: `admin-interface` was removed ([ADR-0018](../adr/0018-temporary-frontend-removal.md)).
+No frontend yet: `admin-interface` was removed ([ADR-0018](../adr/0018-temporary-frontend-removal.md)); its return is decided in [ADR-0100](../adr/0100-admin-interface-for-the-owner.md).
 
 To add a new service, see [How to Add a New Service](../contributing/adding-a-service.md).
