@@ -1,6 +1,6 @@
 # ADR-0018: Temporary Removal of the Admin Frontend (`admin-interface`)
 
-**Status:** Accepted
+**Status:** Superseded by [ADR-0100](./0100-admin-interface-for-the-owner.md)
 **Date:** 2026-10
 **Related:** [ADR-0011](./0011-spiffe-workload-identity.md), ADR-0012 (deleted)
 **Verified by:** `bun run api:check`
