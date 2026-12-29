@@ -1,11 +1,6 @@
 import { logger } from "@trading-model/runtime-http/logger";
 
-const TASK_GROUPS = [
-	"decide",
-	"withClaude",
-	"authorize",
-	"paused",
-] as const;
+const TASK_GROUPS = ["decide", "withClaude", "authorize", "paused"] as const;
 type TaskGroup = (typeof TASK_GROUPS)[number];
 
 interface Task {
