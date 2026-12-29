@@ -18,6 +18,11 @@ updates:
       # Lift once both support it.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
+      # Stryker 10 needs Babel 8, which bun resolves into a mixed Babel 7/8 tree
+      # (".inherits must be a function", #5051, 2026-12-29). Lift once
+      # `stryker --dryRunOnly` passes on 10.x.
+      - dependency-name: "@stryker-mutator/*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "github-actions"
     directories: ["/", "/.github/actions/*"]
@@ -91,6 +96,9 @@ updates:
       # (#1751); MySQL stays on 8.4 LTS, later majors are innovation releases (#1767).
       - dependency-name: "mysql"
         update-types: ["version-update:semver-major"]
+    groups:
+      docker-compose:
+        patterns: ["*"]
 
   - package-ecosystem: "docker"
     directory: "/deploy/k8s/infra"
@@ -136,3 +144,6 @@ updates:
       prefix: ":arrow_up:(deps)"
     schedule:
       interval: "weekly"
+    groups:
+      docker-compose:
+        patterns: ["*"]

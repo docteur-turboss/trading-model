@@ -26,6 +26,16 @@ describe("stale data (ADR-0064 §7)", () => {
 		expect(ctx.global()).toBe("stale_data");
 	});
 
+	it("keeps the 15 min floor for a 1 min model: a 3 min old mark engages no stale_data", async () => {
+		world.barMs = 60_000;
+		const ctx = await started();
+		await ctx.submit({ quantity: 0.001 });
+		world.market = {}; // the scraper reads nothing
+		world.clock += 3 * 60_000;
+		await ctx.svc.tick();
+		expect(ctx.svc.status().killSwitch.symbols).toEqual({});
+	});
+
 	it("a frozen price read engages the halt even when every intent carries a fresh referenceAt", async () => {
 		const ctx = await started();
 		world.marketAt = world.clock;

@@ -81,13 +81,13 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-service-down.md#edge-proxy-probe-failing'
 
       - alert: CertificateExpiry
-        expr: probe_ssl_earliest_cert_expiry{job="blackbox-exporter"} - time() < 1100
+        expr: probe_ssl_earliest_cert_expiry{job="blackbox-exporter"} - time() < 1100 or probe_ssl_earliest_cert_expiry{job="blackbox-redis"} - time() < 1209600
         for: 2m
         labels:
           severity: critical
         annotations:
-          summary: 'SVID close to expiry on {{ $labels.service }}'
-          description: 'The served X.509-SVID expires in less than 18 minutes (TTL 1 h, renewed with 20 minutes left): the cert-manager CSI driver has not renewed it; mTLS calls fail when it expires.'
+          summary: 'Certificate close to expiry on {{ $labels.service }}'
+          description: 'The served certificate is close to expiry. SVID: under 18 minutes (TTL 1 h, renewed with 20 minutes left): the cert-manager CSI driver has not renewed it; mTLS calls fail. redis: under 14 days (90 days, renewed 30 days before the end): Redis reads its files at start only, restart it (REDIS_TLS.md) or the bus stops at expiry.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-certificate-expiry.md'
 
       - alert: ErrorLogBurst
