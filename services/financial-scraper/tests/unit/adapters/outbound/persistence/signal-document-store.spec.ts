@@ -58,4 +58,26 @@ describe("MySqlSignalDocumentStore", () => {
 			},
 		]);
 	});
+
+	it("writes and reads more documents than one batch, without losing one", async () => {
+		const many = Array.from({ length: 1001 }, (_, n) => ({
+			...DOC,
+			id: `${n}`,
+		}));
+		await MySqlSignalDocumentStore.save(many);
+		expect(MOCK_QUERY.mock.calls.map(([, [r]]) => r.length)).toEqual([1000, 1]);
+
+		MOCK_QUERY.mockReset();
+		const row = (id: string) => ({
+			id,
+			first_seen_at: new Date(DOC.publishedAt),
+			enrichment_result: DOC.enrichment,
+		});
+		MOCK_QUERY.mockResolvedValueOnce([
+			many.slice(0, 1000).map((d) => row(d.id)),
+		]).mockResolvedValueOnce([[row("last")]]);
+		const found = await MySqlSignalDocumentStore.findSince(0);
+		expect(found).toHaveLength(1001);
+		expect(MOCK_QUERY.mock.calls[1][1][2]).toBe("999");
+	});
 });
