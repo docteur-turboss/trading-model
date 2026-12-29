@@ -64,6 +64,15 @@ export class ExecutionContext {
 		});
 	}
 
+	/** Drops an order and its unsaved transitions: its first save failed, so it was never recorded. */
+	forget(order: Order): void {
+		delete this.state.orders[order.clientOrderId];
+		const kept = this._unsaved.filter(
+			(fields) => fields.clientOrderId !== order.clientOrderId
+		);
+		this._unsaved.splice(0, this._unsaved.length, ...kept);
+	}
+
 	emit(event: string, fields: Record<string, unknown>): void {
 		this.deps.emit?.(event, { ...fields, mode: this.deps.mode });
 	}
