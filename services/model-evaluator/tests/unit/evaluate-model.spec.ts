@@ -6,8 +6,8 @@ import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state"
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
 import { MARKET_GROUP_FIELDS } from "@trading-model/model-runtime/features/market-groups";
 import { ModelManifest } from "@trading-model/model-runtime/model-manifest";
-import { replayModel } from "@trading-model/model-runtime/replay";
-import { replaySectors } from "@trading-model/model-runtime/sector-replay";
+import { replayModelSliced } from "@trading-model/model-runtime/replay";
+import { replaySectorsSliced } from "@trading-model/model-runtime/sector-replay";
 import { DAY_MS } from "@trading-model/primitives/time";
 import { createMessageHandler } from "../../src/adapters/inbound/evaluation-subscriber";
 import { createEvaluateModel } from "../../src/application/evaluate-model";
@@ -78,10 +78,16 @@ const WINDOW = {
 
 const mockRatios = { sharpe: 3, sortino: 4, calmar: 5, buyAndHoldSharpe: 1 };
 jest.mock("@trading-model/model-runtime/replay", () => ({
-	replayModel: jest.fn(() => mockRatios),
+	replayModelSliced: jest.fn(function* () {
+		yield;
+		return mockRatios;
+	}),
 }));
 jest.mock("@trading-model/model-runtime/sector-replay", () => ({
-	replaySectors: jest.fn(() => mockRatios),
+	replaySectorsSliced: jest.fn(function* () {
+		yield;
+		return mockRatios;
+	}),
 }));
 const EVENT = { symbol: "BTCUSDT", version: MANIFEST.version, sha256: SHA };
 /** The manifest, with the replay window and `over`. */
@@ -232,7 +238,7 @@ describe("evaluate a published model", () => {
 		expect(await sector(SIGNAL_MODEL)).toMatchObject({ replay: "done" });
 		expect(loadWindow).toHaveBeenLastCalledWith("BTC", -5, 119_999);
 		expect(
-			jest.mocked(replaySectors).mock.lastCall?.[0].sectors[0].assets[0]
+			jest.mocked(replaySectorsSliced).mock.lastCall?.[0].sectors[0].assets[0]
 		).toMatchObject({ signals: SERIES });
 		expect(await sector({ genome: SIGNAL_GENOME })).toMatchObject({
 			reason: INCOMPLETE,
@@ -383,7 +389,7 @@ describe("evaluate a published model", () => {
 				60_000,
 				expect.any(AbortSignal)
 			);
-			expect(jest.mocked(replayModel).mock.lastCall?.[0]).toMatchObject({
+			expect(jest.mocked(replayModelSliced).mock.lastCall?.[0]).toMatchObject({
 				candles: [candle(0), candle(1)],
 				testFrom: 60_000,
 				weights: WEIGHTS,
@@ -393,12 +399,33 @@ describe("evaluate a published model", () => {
 			);
 		});
 
+		it("cedes the event loop during the replay", async () => {
+			const slices = function* () {
+				yield;
+				yield;
+				return mockRatios;
+			};
+			jest.mocked(replayModelSliced).mockImplementationOnce(slices as never);
+			let turns = 0;
+			let running = true;
+			const probe = () => {
+				turns++;
+				if (running) {
+					setImmediate(probe);
+				}
+			};
+			probe();
+			await record(async () => [candle(0), candle(1)]);
+			running = false;
+			expect(turns).toBeGreaterThan(2);
+		});
+
 		it("records why a replay failed: missing candles, replay error, signal inputs", async () => {
 			const failed = (reason: unknown) => ({ replay: "failed", reason });
 			expect(await record(async () => [candle(1)])).toMatchObject(
 				failed("missing-candles")
 			);
-			jest.mocked(replayModel).mockImplementationOnce(() => {
+			jest.mocked(replayModelSliced).mockImplementationOnce(() => {
 				throw new Error("Expected input size 19, got 22");
 			});
 			expect(await record(twoBars)).toMatchObject(
@@ -420,7 +447,7 @@ describe("evaluate a published model", () => {
 			const manifest = async () =>
 				windowed({ genome: groups, features: { fields: MARKET_GROUP_FIELDS } });
 			expect(await run(manifest, twoBars)).toMatchObject({ replay: "done" });
-			expect(jest.mocked(replayModel).mock.lastCall?.[0]).toMatchObject({
+			expect(jest.mocked(replayModelSliced).mock.lastCall?.[0]).toMatchObject({
 				records: RECORDS,
 			});
 			// Same dimension without the fields in the manifest: signal inputs.
@@ -435,7 +462,7 @@ describe("evaluate a published model", () => {
 				run(async () => windowed({ ...SIGNAL_MODEL, ...over }));
 			expect(await replay()).toMatchObject({ replay: "done" });
 			expect(loadWindow).toHaveBeenLastCalledWith("BTC", -5, 119_999);
-			expect(jest.mocked(replayModel).mock.lastCall?.[0]).toMatchObject({
+			expect(jest.mocked(replayModelSliced).mock.lastCall?.[0]).toMatchObject({
 				signals: SERIES,
 			});
 			expect(await replay({ normalization: {} })).toMatchObject({

@@ -24,7 +24,7 @@ export async function createModelEvaluatorApp() {
 		signals: new ScraperSignalHistory(tls),
 	});
 	const server = await createServer();
-	// A replay is synchronous and memory-hungry: one model at a time.
+	// A replay is memory-hungry: one model at a time.
 	const brokerMessage: BusClient = createServiceBusClient(ENV, 1);
 	await brokerMessage.subscribe(
 		[...(EVENT_SUBSCRIBERS[ServiceInstanceName.ModelEvaluatorService] ?? [])],
