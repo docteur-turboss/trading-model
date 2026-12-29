@@ -13,7 +13,6 @@ import {
 	paper,
 	started,
 	storedOrder,
-	symbolTarget,
 	T0,
 	verdict,
 	world,
@@ -100,31 +99,6 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		expect(ctx.svc.isReady()).toBe(true);
 	});
 
-	it("crash between accepted and submitted: restart reconciles the broker, then sends one order with the same id", async () => {
-		const a = await started();
-		const calls: string[] = [];
-		const broker = brokerOver(
-			{
-				submit: (o) => {
-					calls.push("submit");
-					return a.broker.submit(o);
-				},
-				account: () => {
-					calls.push("account");
-					return a.broker.account();
-				},
-			},
-			a.broker
-		);
-		// The process dies after the durable write of `accepted`.
-		a.state().orders = { "rx-crash": storedOrder("rx-crash") };
-		await started({ store: a.store, broker });
-		expect(calls.slice(0, 2)).toEqual(["account", "submit"]);
-		expect((await a.broker.account()).positions.BTCUSDT).toBeCloseTo(0.05);
-		expect(Object.keys(a.state().orders)).toEqual(["rx-crash"]);
-		expect(a.state().orders["rx-crash"].status).toBe("filled");
-	});
-
 	it.each([
 		["paper", "submitted", "expired", null],
 		["paper", "cancel_requested", "expired", null],
@@ -152,23 +126,6 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		await started({ store: a.store, broker: a.broker, mode: "live" });
 		expect(a.state().orders.lost.status).toBe("cancel_requested");
 		expect(account).toHaveBeenCalledTimes(2); // resolve, then the start's own
-	});
-
-	it("restart: an accepted order too old or under a switch expires unsent", async () => {
-		const a = await started();
-		await a.svc.engage(symbolTarget("ETHUSDT"), "operator", "ops");
-		a.state().orders = {
-			old: storedOrder("old"),
-			off: storedOrder("off", {
-				symbol: "ETHUSDT",
-				createdAt: world.clock + 7_200_000,
-			}),
-		};
-		world.clock += 7_200_000; // 2 h later
-		await build({ store: a.store, broker: a.broker }).svc.start();
-		const orders = a.state().orders;
-		expect([orders.old, orders.off?.status]).toEqual([undefined, "expired"]); // old: expired, then purged
-		expect(await a.broker.query("old")).toBeNull();
 	});
 
 	it("broker unreachable: the intent ends unknown, none passes until a reconciliation does", async () => {

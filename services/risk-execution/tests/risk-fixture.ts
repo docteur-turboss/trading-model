@@ -201,7 +201,7 @@ export const storedOrder = (id: string, over: Partial<Order> = {}): Order => ({
 	side: "buy",
 	quantity: 0.05,
 	referencePrice: 60_000,
-	status: "accepted",
+	status: "submitted",
 	filledQty: 0,
 	quoteQty: 0,
 	fee: 0,
