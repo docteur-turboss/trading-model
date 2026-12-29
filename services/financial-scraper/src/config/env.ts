@@ -58,6 +58,16 @@ const FINANCIAL_SCRAPER_ENV_SCHEMA = BaseEnvSchema.extend({
 }).superRefine((env, ctx) => {
 	if (
 		env.NODE_ENV === "production" &&
+		!env.BINANCE_BASE_URL.startsWith("https://")
+	) {
+		ctx.addIssue({
+			code: "custom",
+			path: ["BINANCE_BASE_URL"],
+			message: "BINANCE_BASE_URL must be https:// in production",
+		});
+	}
+	if (
+		env.NODE_ENV === "production" &&
 		new URL(env.BINANCE_BASE_URL).hostname.endsWith("binance.vision")
 	) {
 		ctx.addIssue({
