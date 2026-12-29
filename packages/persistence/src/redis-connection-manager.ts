@@ -18,6 +18,8 @@ export const BASE_REDIS_OPTIONS: Partial<RedisOptions> = {
 	connectTimeout: REDIS_COMMAND_TIMEOUT_MS,
 	commandTimeout: REDIS_COMMAND_TIMEOUT_MS,
 	maxRetriesPerRequest: 5,
+	// Commands of one tick share a round trip; they are queued together, so they expire together (see `dropExpiredCommands`).
+	enableAutoPipelining: true,
 };
 
 /**

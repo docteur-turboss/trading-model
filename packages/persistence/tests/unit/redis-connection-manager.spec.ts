@@ -67,6 +67,7 @@ describe("createFromUrl", () => {
 			connectTimeout: 2000,
 			commandTimeout: 2000,
 			maxRetriesPerRequest: 3,
+			enableAutoPipelining: true,
 		});
 	});
 });

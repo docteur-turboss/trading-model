@@ -11,7 +11,7 @@ import { MARKET_LOOKBACK_BARS } from "@trading-model/model-runtime/features/mark
 import {
 	manifestSignals,
 	type SignalSeries,
-	signalFieldNames,
+	unfedInputs,
 } from "@trading-model/model-runtime/features/signal-features";
 import type { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
 import type { ModelArtifactReader } from "@trading-model/model-runtime/model-artifact-reader";
@@ -190,15 +190,13 @@ async function load(
 		refuse(signals);
 		return undefined;
 	}
-	const { network } = manifest.genome;
 	const market = expectedInputDim(
 		manifest.genome.rl.horizon,
 		manifest.features?.fields
 	);
 	const { marketGroups } = market;
 	if (
-		network.inputDim !==
-		market.dim + signalFieldNames(signals?.keys ?? []).length
+		unfedInputs(manifest.genome.network.inputDim, market.dim, signals?.keys)
 	) {
 		refuse("incompatible-features");
 		return undefined;

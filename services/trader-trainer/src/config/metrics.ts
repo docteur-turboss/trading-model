@@ -65,6 +65,11 @@ export const CURRENT_GENERATION = new promClient.Gauge({
 	help: "Current GA generation number",
 });
 
+export const WORKER_HEAP_USED_BYTES = new promClient.Gauge({
+	name: "tt_worker_heap_used_bytes",
+	help: "V8 heap used by the GA training worker thread (not covered by the default nodejs_heap_* metrics)",
+});
+
 export const BEST_FITNESS = new promClient.Gauge({
 	name: "tt_best_fitness",
 	help: "Best fitness score achieved",
