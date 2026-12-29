@@ -133,9 +133,9 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
       # Point-in-time archives (ADR-0031): every 30 min, so 2 h = several missed runs.
-      # Archives on the volume only: a failed off-site copy is BackupOffsiteCopyFailed.
+      # Off-site copies: BackupOffsiteCopyFailed. The manifest stays: without it no copy is restorable.
       - alert: BackupIncrementalStale
-        expr: 'time() - backup_last_success_timestamp{run="incremental",component=~"mysql-binlog|checkpoints|risk"} > 7200'
+        expr: 'time() - backup_last_success_timestamp{run="incremental",component!~"offsite|offsite-secondary"} > 7200'
         for: 5m
         labels:
           severity: critical

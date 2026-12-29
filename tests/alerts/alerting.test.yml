@@ -111,6 +111,8 @@ tests:
       # `for`. A daily-job series, however old, is not an incremental archive.
       - series: 'backup_last_success_timestamp{job="backup-metrics",component="mysql-binlog",run="incremental"}'
         values: '0x59 3600x140'
+      - series: 'backup_last_success_timestamp{job="backup-metrics",component="manifest",run="incremental"}'
+        values: '0x59 3600x140'
       - series: 'backup_last_success_timestamp{job="backup-metrics",component="mysql"}'
         values: '0x3100'
       # A failing second bucket is BackupOffsiteCopyFailed, not a stale archive.
@@ -365,6 +367,11 @@ tests:
             exp_annotations:
               summary: 'Point-in-time archive stale: mysql-binlog'
               description: 'No mysql-binlog archive for more than 2 hours (db-backup-incremental runs every 30 min): the 1 h RPO is no longer met.'
+              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
+          - exp_labels: {severity: critical, component: manifest, job: backup-metrics, run: incremental}
+            exp_annotations:
+              summary: 'Point-in-time archive stale: manifest'
+              description: 'No manifest archive for more than 2 hours (db-backup-incremental runs every 30 min): the 1 h RPO is no longer met.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
       - eval_time: 5m
         alertname: KubeWorkloadUnavailable
