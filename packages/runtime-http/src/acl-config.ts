@@ -2,6 +2,8 @@ import { ServiceId } from "@trading-model/primitives/primitives";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 
 export const DEFAULT_ACL: Record<ServiceInstanceName, readonly ServiceId[]> = {
+	// The owner reaches the page through the edge proxy (ADR-0100).
+	[ServiceInstanceName.AdminInterfaceService]: [ServiceId.of("edge-proxy")],
 	// api-gateway relays the public reads.
 	[ServiceInstanceName.AuditLoggerService]: [ServiceId.of("api-gateway")],
 	[ServiceInstanceName.FinancialScraperService]: [

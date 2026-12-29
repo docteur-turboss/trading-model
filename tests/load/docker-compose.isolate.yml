@@ -10,6 +10,7 @@ services:
   financial-scraper: *isolated
   trader-trainer: *isolated
   api-gateway: *isolated
+  admin-interface: *isolated
   audit-logger: *isolated
   prometheus: *isolated
   alertmanager: *isolated
