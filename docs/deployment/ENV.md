@@ -12,6 +12,7 @@ Service abbreviation legend:
 | ME    | model-evaluator                                                                                     |
 | RX    | risk-execution                                                                                      |
 | DCN   | decision-consumer                                                                                   |
+| AI    | admin-interface                                                                                     |
 | DC    | docker-compose.yml (host-side `.env` file)                                                          |
 
 ## Common — all services
@@ -150,6 +151,9 @@ ADR-0087. Paper only: no broker key, no kill switch, no mode choice (ADR-0064 §
 | `SIGNAL_COLLECTION_ENABLED` | boolean (`true`/`1`) | `true` | no | Collects the signal registry sources (ADR-0036) where the scrape cron runs; `false` in CI, which must not call the real sources | FS |
 | `SIGNAL_REGISTRY_FILE` | string (path) | unset | no | Signal registry read at startup instead of the copy bundled in the image (issue #1308), checked by the same `parseSignalRegistry`: a broken file stops the pod. K8s: ConfigMap `financial-scraper-signal-registry` at `/etc/signal-registry`; compose: bind mount. Read once: a change rolls the pods, no hot reload | FS |
 | `SIGNAL_CONTACT_EMAIL` | string (e-mail) | empty | no | Contact e-mail in the User-Agent of the signal sources (SEC EDGAR answers 403 without one); must be a functional, non-nominative address (project alias, no personal data sent to the US sources, see data-processing-register.md); never committed: `.env` for compose, GitHub environment secret for K8s. A value that is no e-mail disables the signal collection only | FS |
+| `GITHUB_READ_TOKEN` | string | empty | no | Read-only GitHub token (issues and pull requests of the repository) for the owner's task list; empty: `GET /api/tasks` answers `configured: false`; never logged or sent to the page; `.env` for compose (not yet wired in Helm) | AI |
+| `GITHUB_REPOSITORY` | string | `docteur-turboss/trading-model` | no | `owner/name` read for the task list | AI |
+| `TASKS_CACHE_SECONDS` | number | `180` | no | Cache of the GitHub task list; GitHub down: last list kept | AI |
 | `SIGNAL_NON_COMMERCIAL_ACCEPTED` | string (comma-separated ids) | empty | no | Ids of `non-commercial` signal sources (ADR-0075) the operator accepts to collect. In production, financial-scraper refuses to start while such a source is active (its `SIGNAL_KEY_*` set) and not listed; elsewhere only a `warn` | FS |
 | `SIGNAL_KEY_<SOURCE>` | string (API key) | unset | no | Free API key of one signal source (`accessPolicy.auth.env` of its registry entry, prefix `SIGNAL_KEY_` required, one variable per source), sent in the header or query parameter the entry declares; never in the registry, a log or an error. Unset: the source alone is not scheduled, a warning is logged and `fs_signal_source_disabled{source,reason="missing_key"}` is 1. With a new source, add it as an optional `secretKeyRef` of the collector and in `.env.example` / `docker-compose.yml`; used by `fred-us-macro` (`SIGNAL_KEY_FRED`) `eia-weekly-energy` (`SIGNAL_KEY_EIA`, free registration at eia.gov/opendata/register.php) `twelvedata-daily-prices` (`SIGNAL_KEY_TWELVEDATA`, ADR-0080) and `courtlistener-dockets` (`SIGNAL_KEY_COURTLISTENER`, value `Token <key>`) | FS |
 
