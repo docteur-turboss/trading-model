@@ -301,6 +301,7 @@ echo "upload_offsite, tiered layout (rclone stub)"
 stub rclone <<'STUB'
 #!/usr/bin/env bash
 list="" dest="${@: -1}"
+case " $* " in *" --ignore-existing "*) ;; *) echo "missing --ignore-existing" >>"$RCLONE_LOG" ;; esac
 while [ $# -gt 0 ]; do
 	[ "$1" = "--files-from" ] && list="$2"
 	shift
