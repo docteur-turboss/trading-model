@@ -40,6 +40,8 @@ export interface Hierarchy {
 			analyst: SectorNetwork;
 			/** Signal inputs of the analyst and where to read them (ADR-0081 §5). */
 			signals?: SignalSpec;
+			/** Analyst manifest `normalization`: the decision continues its candle statistics (issue #5135). */
+			normalization?: Record<string, unknown>;
 		}[];
 	}[];
 }
@@ -135,6 +137,7 @@ export async function loadHierarchy(
 				symbol: analystRef.symbol,
 				analyst: analyst.network,
 				signals,
+				normalization: analyst.manifest.normalization,
 			});
 		}
 		sectors.push({
