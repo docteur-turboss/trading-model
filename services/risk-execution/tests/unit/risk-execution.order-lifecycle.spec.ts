@@ -301,8 +301,14 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 	it("the paper broker writes overlapping saves in call order", async () => {
 		const written: string[] = [];
 		let calls = 0;
+		let loads = 0;
 		const store = {
-			load: async () => null,
+			load: async () => {
+				if (loads++ === 0) {
+					throw new Error("read failed");
+				}
+				return null;
+			},
 			save: async (ledger: unknown) => {
 				const text = JSON.stringify(ledger);
 				// the first save is slow: it would land last without the queue
@@ -319,10 +325,15 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 				quantity: 1,
 				referencePrice: 100,
 			});
+		// a failed first load is not cached
+		await expect(broker.account()).rejects.toThrow("read failed");
 		await Promise.all([buy("a"), buy("b")]);
+		expect(loads).toBe(2);
 		expect(written).toHaveLength(2);
 		expect(JSON.parse(written[1]).orders).toHaveProperty("b");
 		const before = await broker.account();
+		// both first calls fill the same ledger
+		expect(before.cash).toBeCloseTo(CAPITAL - 200);
 		store.save = async () => {
 			throw new Error("disk full");
 		};
