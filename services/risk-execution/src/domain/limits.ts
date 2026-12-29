@@ -8,7 +8,7 @@ import {
 } from "@trading-model/model-runtime/env/wallet-config";
 import { z } from "zod";
 
-/** The simulator's costs in basis points, so simulated and paper PnL compare. */
+/** The simulator's costs in basis points, the same rates as the simulator (which fills at the next bar open; paper fills at the current mark). */
 export const DEFAULT_FEE_BPS = DEFAULT_FEE_RATE * 10_000;
 export const DEFAULT_SLIPPAGE_BPS = DEFAULT_EXECUTION_COST_RATE * 10_000;
 

@@ -15,7 +15,7 @@ import type {
 	ChainStatePort,
 } from "../../domain/ports/audit-chain.port";
 
-/** Margin on the retention: the TTL monitor deletes expired events late. */
+/** Margin on the retention: db-retention deletes expired events late. */
 const EXPIRY_GRACE_MS = DAY_MS;
 
 export interface ChainAuditDeps {
