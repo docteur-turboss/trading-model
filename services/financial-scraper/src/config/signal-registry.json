@@ -335,6 +335,7 @@
 			"adapter": "ecb-sdmx-series",
 			"schedule": "7 15 * * 1-5",
 			"reliabilityScore": 0.95,
+			"revisions": "append",
 			"covers": [
 				{
 					"assetType": "bond",
@@ -411,6 +412,7 @@
 			"adapter": "ecb-sdmx-series",
 			"schedule": "17 11 * * *",
 			"reliabilityScore": 0.95,
+			"revisions": "append",
 			"covers": [
 				{
 					"assetType": "bond",
@@ -443,6 +445,7 @@
 			"adapter": "ecb-sdmx-series",
 			"schedule": "35 15 * * 1-5",
 			"reliabilityScore": 0.95,
+			"revisions": "append",
 			"covers": [
 				{
 					"assetType": "bond",
@@ -475,6 +478,7 @@
 			"adapter": "ecb-sdmx-series",
 			"schedule": "7 16 * * 1-5",
 			"reliabilityScore": 0.95,
+			"revisions": "append",
 			"covers": [
 				{
 					"assetType": "bond",
@@ -656,6 +660,7 @@
 			"adapter": "cftc-cot-legacy",
 			"schedule": "45 15-23 * * 1,5",
 			"reliabilityScore": 0.95,
+			"revisions": "append",
 			"covers": [
 				{
 					"assetType": "commodity_proxy",
