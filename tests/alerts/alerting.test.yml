@@ -895,7 +895,7 @@ tests:
           - exp_labels: {severity: warning, slo: availability, job: model-evaluator, source: http}
             exp_annotations:
               summary: 'Error budget of model-evaluator below 20%'
-              description: 'Less than 20% of the 30d availability error budget (99%) remains: full change freeze except critical fixes and rollbacks (slo.md, Error Budget Policy).'
+              description: 'Less than 20% of the 30d availability error budget (99%) remains: review the cause; in production, full change freeze except critical fixes and rollbacks (slo.md, Error Budget Policy).'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#slo-error-budget-low'
     promql_expr_test:
       - expr: round((1 - slo:sli_error:ratio_rate30d / 0.01) * 100)
@@ -942,7 +942,7 @@ tests:
           - exp_labels: {severity: warning, slo: availability, job: api-gateway, source: probe}
             exp_annotations:
               summary: 'Error budget of api-gateway below 20%'
-              description: 'Less than 20% of the 30d availability error budget (99%) remains: full change freeze except critical fixes and rollbacks (slo.md, Error Budget Policy).'
+              description: 'Less than 20% of the 30d availability error budget (99%) remains: review the cause; in production, full change freeze except critical fixes and rollbacks (slo.md, Error Budget Policy).'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#slo-error-budget-low'
     promql_expr_test:
       - expr: slo:sli_error:ratio_rate30d{source="probe"}
