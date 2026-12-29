@@ -197,6 +197,7 @@ services:
       - svid-edge:/out/edge
       - svid-prometheus:/out/prometheus
       - svid-blackbox:/out/blackbox
+      - svid-admin:/out/admin
 
   # ---------------------------------------------------------------------------
   #  Financial Scraper — Real-time market data ingestion
@@ -372,6 +373,30 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+
+  # ---------------------------------------------------------------------------
+  #  Admin interface — the owner's page, no business call yet (ADR-0100)
+  # ---------------------------------------------------------------------------
+  admin-interface:
+    logging: *default-logging
+    <<: *hardening
+    image: ${IMAGE_REGISTRY:-ghcr.io/docteur-turboss}/admin-interface:${IMAGE_TAG:-latest}
+    container_name: trading-admin-interface
+    restart: unless-stopped
+    mem_limit: 128m
+    ports:
+      - '127.0.0.1:${ADMIN_INTERFACE_PORT:-8455}:3000'
+    environment:
+      <<: *core-env
+      SERVICE_NAME: admin-interface
+      INSTANCE_ID: admin-interface-1
+    volumes:
+      - svid-admin:/var/run/secrets/spiffe.io:ro
+    networks:
+      - backend-net
+    depends_on:
+      certs:
+        condition: service_completed_successfully
 
   # ---------------------------------------------------------------------------
   #  Risk/Execution — order flow owner of ADR-0064 (simulated broker, paper only)
@@ -777,6 +802,7 @@ volumes:
   svid-edge:
   svid-prometheus:
   svid-blackbox:
+  svid-admin:
   alloy-positions:
   prometheus-data:
   grafana-data:

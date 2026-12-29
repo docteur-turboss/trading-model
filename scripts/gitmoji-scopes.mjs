@@ -1,4 +1,5 @@
 export const SCOPES = [
+	"admin-interface",
 	"address-manager",
 	"api-gateway",
 	"audit-logger",

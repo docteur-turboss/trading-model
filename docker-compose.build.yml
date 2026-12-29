@@ -13,6 +13,8 @@ services:
     build: {<<: *build, args: {SERVICE: financial-scraper}}
   trader-trainer:
     build: {<<: *build, args: {SERVICE: trader-trainer}}
+  admin-interface:
+    build: {<<: *build, args: {SERVICE: admin-interface}}
   api-gateway:
     build: {<<: *build, args: {SERVICE: api-gateway}}
   audit-logger:
