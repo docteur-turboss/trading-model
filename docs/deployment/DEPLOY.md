@@ -83,7 +83,7 @@ lifecycle rules and read them back
 1. Configure kubectl (KUBECONFIG_STAGING)
 2. Resolve every image tag to a digest (fails if the release was not published), verify the signatures
 3. Check secrets (SOPS file decrypts with SOPS_AGE_KEY, every key, no CHANGE_ME), ingress hosts and edgeProxy.podCidr (warnings)
-4. Apply the application secrets, install the cluster prerequisites (`release.sh cluster-prereqs`: Prometheus Operator CRDs, cert-manager CSI driver, admission policy of the SPIFFE identities) and check them, apply the node agents
+4. Apply the application secrets, install the cluster prerequisites (`release.sh cluster-prereqs`: cert-manager CSI driver, admission policy of the SPIFFE identities) and check them, apply the node agents
 5. Apply overlay (deploy/k8s/overlays/<env>: namespace, ClusterRoles, databases, observability, SPIFFE CA Issuer, by digest; Redis held), wait for MySQL and Redis
 6. Deploy the services: `release.sh app`, helm upgrade --install (rolled back on failure) of deploy/helm/trading-model
    (values.yaml + values-<env>.yaml [+ values-<K8S_OVERLAY>.yaml], digests); hooks run the migrations first

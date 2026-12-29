@@ -397,6 +397,27 @@ groups:
           description: 'Redis no longer holds the high-water mark of a started allocator version (decision_skipped_total{reason="high-water-lost"}): the hierarchy decides nothing, with no fallback on a lower peak. Also raised when the replayed window starts after the stored bar (stop longer than DECISION_WINDOW_BARS): promote a new allocator version.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionhighwaterlost'
 
+      - alert: DecisionModelRefused
+        # A refusal is counted once per process (series born at 1, invisible to increase()) and lasts until PROMOTED_MODELS changes (restart).
+        expr: 'sum by (job, reason) (decision_skipped_total{reason!~"error|high-water-lost|covered-by-hierarchy|missing-bar|gap|inconsistent-bar|signals-unavailable"}) > 0'
+        labels:
+          severity: warning
+        annotations:
+          summary: 'decision-consumer refused a promoted model ({{ $labels.reason }})'
+          description: 'A promoted model was refused at load (not admissible, weights or features not matching, signals incomplete...): it decides nothing until a new version is promoted.'
+          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionmodelskipping'
+
+      - alert: DecisionModelSkipping
+        # 2h: a daily bar lands ~1 h 30 after its close, missing-bar until then is normal.
+        expr: 'sum by (job, reason) (rate(decision_skipped_total{reason=~"missing-bar|gap|inconsistent-bar|signals-unavailable"}[15m])) > 0'
+        for: 2h
+        labels:
+          severity: warning
+        annotations:
+          summary: 'decision-consumer has skipped a promoted model for 2 hours ({{ $labels.reason }})'
+          description: 'A promoted model skips every pass (bar missing, gap, inconsistent bar or signals unreadable): it decides nothing while its data stays unavailable.'
+          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionmodelskipping'
+
       # -- Authentication failures and ACL denials -------------------
 
       - alert: ApiAuthFailuresHigh
