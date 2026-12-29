@@ -1,8 +1,14 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import {
+	candleSteps,
+	savedCandleNorms,
+} from "@trading-model/model-runtime/features/feature-builder";
+import { makePRNG } from "@trading-model/model-runtime/prng";
+import {
 	Price,
 	TradingSymbol,
 	UnixTimestamp,
+	Volume,
 } from "@trading-model/primitives/primitives";
 import { MarketDataBuffer } from "../../../src/domain/market-data-buffer";
 import {
@@ -251,6 +257,44 @@ describe("MarketDataBuffer", () => {
 			buffer.replaceCandles(BTC, closes(50));
 
 			expect(evict).toHaveBeenCalledTimes(1);
+		});
+
+		it("publishes the statistics training used, so a decision continuing them gets the training features (issue #5097)", () => {
+			const random = makePRNG(7);
+			let close = 100;
+			// A 10-minute gap at bar 15 000: training normalises from there on.
+			const series = Array.from({ length: 20_000 }, (_, i) => {
+				const open = close;
+				close = open * (1 + (random() - 0.5) * 0.01);
+				return makeCandle({
+					symbol: BTC,
+					...bar(i < 15_000 ? i : i + 10),
+					open: Price.of(open),
+					close: Price.of(close),
+					high: Price.of(Math.max(open, close) * 1.001),
+					low: Price.of(Math.min(open, close) * 0.999),
+					volume: Volume.of(1000 + random() * 500),
+				});
+			});
+			const published = new MarketDataBuffer({ maxSize: 30_000 });
+			published.replaceCandles(BTC, series.slice(0, -500));
+			const manifest = JSON.parse(
+				JSON.stringify(published.snapshotNormalization(BTC))
+			);
+			const trained = new MarketDataBuffer({ maxSize: 30_000 });
+			trained.replaceCandles(BTC, series);
+			const last = (
+				steps: { features: { toFloat32Array(): Float32Array } }[]
+			) => steps[steps.length - 1].features.toFloat32Array();
+
+			const served = last(
+				candleSteps(series.slice(-500), undefined, savedCandleNorms(manifest))
+			);
+
+			const expected = last(trained.buildMarketSteps(BTC));
+			expect(
+				Math.max(...served.map((value, i) => Math.abs(value - expected[i])))
+			).toBeLessThan(1e-4);
 		});
 	});
 });

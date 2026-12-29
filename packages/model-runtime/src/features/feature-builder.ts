@@ -5,6 +5,7 @@ import type {
 	Volume,
 } from "@trading-model/primitives/primitives";
 import { DAY_MS } from "@trading-model/primitives/time";
+import { z } from "zod";
 import { FeatureVector } from "../feature-vector";
 import { SlidingWindowSize } from "../feature-vector-codec";
 import { NormalizationStats } from "./normalization-stats";
@@ -114,6 +115,35 @@ export const createCandleNorms = (): CandleNormalizers =>
 		NORMALIZED_FIELDS.map((field) => [field, new NormalizationStats()])
 	) as CandleNormalizers;
 
+const STATS = z.object({ count: z.number(), mean: z.number(), m2: z.number() });
+const SAVED_NORMS = z.object({
+	close: STATS,
+	volume: STATS,
+	open: STATS,
+	high: STATS,
+	low: STATS,
+});
+
+/**
+ * The statistics a decision continues: the manifest `normalization.candle`,
+ * those of the training window at publication, so a short decision window
+ * normalises as the training did (issue #5097). Fresh when the manifest has
+ * none: the window's own statistics, as before.
+ */
+export function savedCandleNorms(
+	normalization?: Record<string, unknown>
+): CandleNormalizers {
+	const saved = SAVED_NORMS.safeParse(normalization?.candle).data;
+	return saved
+		? (Object.fromEntries(
+				NORMALIZED_FIELDS.map((field) => [
+					field,
+					NormalizationStats.fromJSON(saved[field]),
+				])
+			) as CandleNormalizers)
+		: createCandleNorms();
+}
+
 export function updateCandleNorms(
 	norm: CandleNormalizers,
 	candle: CandleData
@@ -128,13 +158,16 @@ export function updateCandleNorms(
  * the candles known at its close, oldest first (ADR-0030): statistics of the
  * whole window would leak the future. The window is the only input, so the
  * trainer and a replay build the same steps (ADR-0078, ADR-0079). Bars before
- * `from` feed the statistics but get no step.
+ * `from` feed the statistics but get no step. `norms` (updated in place) are
+ * the statistics before the first candle: those of the training window for a
+ * decision ({@link savedCandleNorms}).
  */
 export function candleSteps(
 	candles: CandleData[],
-	from = Number.NEGATIVE_INFINITY
+	from = Number.NEGATIVE_INFINITY,
+	norms = createCandleNorms()
 ): CandleStep[] {
-	const norm = { candle: createCandleNorms() };
+	const norm = { candle: norms };
 	const state = { candles, norm };
 	const steps: CandleStep[] = [];
 	candles.forEach((candle, idx) => {
