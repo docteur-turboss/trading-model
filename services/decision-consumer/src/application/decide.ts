@@ -223,7 +223,7 @@ async function load(
 	return value;
 }
 
-/** Signals of `spec` up to the close of `bar`; a failed read is counted and answers undefined: no decision on the bar. */
+/** Signals of `spec` up to the close of `bar`; a failed read is logged and answers undefined: the caller skips the bar. */
 async function readSignals(
 	ctx: Ctx,
 	model: PromotedModel,
@@ -246,7 +246,6 @@ async function readSignals(
 			...model,
 			error: normalizeError(error),
 		});
-		skip(ctx, model, "signals-unavailable");
 		return undefined;
 	}
 }
@@ -400,19 +399,21 @@ async function decide(
 			? Math.max(ctx.deps.windowBars, MARKET_LOOKBACK_BARS)
 			: ctx.deps.windowBars;
 	const from = bar - bars * intervalMs;
-	const candles = await read(from);
-	const records = current.marketGroups
-		? await ctx.deps.scraper.marketRecords(
-				model.symbol,
-				from,
-				bar + intervalMs,
-				AbortSignal.timeout(SCRAPER_READ_TIMEOUT_MS)
-			)
-		: undefined;
-	const signals =
+	const [candles, records, signals] = await Promise.all([
+		read(from),
+		current.marketGroups
+			? ctx.deps.scraper.marketRecords(
+					model.symbol,
+					from,
+					bar + intervalMs,
+					AbortSignal.timeout(SCRAPER_READ_TIMEOUT_MS)
+				)
+			: undefined,
 		current.signals &&
-		(await readSignals(ctx, model, current.signals, bar + intervalMs));
+			readSignals(ctx, model, current.signals, bar + intervalMs),
+	]);
 	if (current.signals && !signals) {
+		skip(ctx, model, "signals-unavailable");
 		return;
 	}
 	const decision = decideOnLastBar({
@@ -495,14 +496,17 @@ async function decideHierarchy(
 		skip(ctx, model, "missing-bar");
 		return;
 	}
-	const signals = new Map<string, SignalSeries>();
-	for (const { symbol, spec } of hierarchySignals(hierarchy)) {
-		const series = await readSignals(ctx, model, spec, bar + intervalMs);
-		if (!series) {
-			return;
-		}
-		signals.set(symbol, series);
+	const loaded = await Promise.all(
+		hierarchySignals(hierarchy).map(
+			async ({ symbol, spec }) =>
+				[symbol, await readSignals(ctx, model, spec, bar + intervalMs)] as const
+		)
+	);
+	if (loaded.some(([, series]) => !series)) {
+		skip(ctx, model, "signals-unavailable");
+		return;
 	}
+	const signals = new Map(loaded as [string, SignalSeries][]);
 	const start = await highWater.read(model.version);
 	if (start === undefined) {
 		skip(ctx, model, "high-water-lost");

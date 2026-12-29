@@ -207,6 +207,26 @@ describe("decision tick", () => {
 			]);
 		});
 
+		it("reads the signals while the window is in flight, and a failed read still stops the bar", async () => {
+			const { tick, trainer, scraper, signals, risk } = build();
+			trainer.manifest.mockResolvedValue(withSignals);
+			let started!: () => void;
+			const signalRead = new Promise<void>((resolve) => {
+				started = resolve;
+			});
+			const bar = [{ open: 1, high: 1, low: 1, close: 1 }];
+			scraper.candles
+				.mockResolvedValueOnce(bar)
+				.mockImplementationOnce(async () => signalRead.then(() => bar));
+			signals.loadWindow.mockImplementation(async () => {
+				started();
+				throw new Error("down");
+			});
+			await tick();
+			expect(decideOnLastBar).not.toHaveBeenCalled();
+			expect(risk.send).not.toHaveBeenCalled();
+		});
+
 		it("refuses a model without its signal normalization, the label without the key", async () => {
 			const { tick, trainer, risk } = build();
 			trainer.manifest.mockResolvedValue({ ...withSignals, normalization: {} });
