@@ -237,6 +237,7 @@ function build(
 		peak?: { peak: number; equity: number; bar: number } | undefined;
 		promoted?: { symbol: string; version: string }[];
 		series?: Record<string, CandleData[]>;
+		allocationDecided?: () => Promise<void>;
 	} = {}
 ) {
 	const risk = {
@@ -283,7 +284,10 @@ function build(
 		},
 		signals,
 		risk,
-		audit: { promotionLoaded: jest.fn<(...args: any[]) => any>() },
+		audit: {
+			promotionLoaded: jest.fn<(...args: any[]) => any>(),
+			allocationDecided: jest.fn(over.allocationDecided ?? (async () => {})),
+		},
 		windowBars: BARS,
 		allocatedCapital: CAPITAL,
 		orderLimits: { orderNotionalPct: 1, priceBandPct: 0.01, maxQuantity: {} },
@@ -374,6 +378,16 @@ describe("hierarchy decisions (ADR-0076 §8)", () => {
 		);
 		await tick();
 		expect(risk.send).toHaveBeenCalledTimes(targets.length);
+	});
+
+	it.each([
+		["down", () => Promise.reject(new Error("bus down"))],
+		["hanging", () => new Promise<void>(() => {})],
+	])("a bus %s neither blocks nor delays the orders", async (_, publish) => {
+		const { tick, risk } = build({ allocationDecided: publish });
+		await tick();
+		expect(risk.send).toHaveBeenCalledTimes(replayed().length);
+		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([]);
 	});
 
 	it("starts the drawdown from the followed equity: a past gain is no drawdown", async () => {

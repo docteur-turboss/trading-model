@@ -44,7 +44,7 @@ flowchart TB
   tt -->|"GET /candles, order books, trade bars (ADR-0099)"| fs
   tt -->|"XADD training.model.published"| redis
   re -->|"XADD risk.* events"| redis
-  dc -->|"XADD decision.promotion.loaded"| redis
+  dc -->|"XADD decision.promotion.loaded, decision.allocation.decided"| redis
   redis -->|"XREADGROUP (training, dlq, risk, decision topics)"| al
   redis -->|"XREADGROUP training.model.published"| me
   ckpt -->|"models, read-only (ADR-0089)"| me

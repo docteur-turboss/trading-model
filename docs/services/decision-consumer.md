@@ -20,6 +20,7 @@ A failure of one model is logged and counted (`decision_skipped_total{reason}`);
 | --- | --- | --- | --- |
 | In | none | | not in `EVENT_SUBSCRIBERS` ([event-routes.ts](../../packages/contracts/src/event-routes.ts)) |
 | Out | `decision.promotion.loaded` | audit-logger | once per promoted model and process, before its first decision |
+| Out | `decision.allocation.decided` | audit-logger | after each bar the allocator decides, order or not: sector shares on the previous bar and this one, asset shares (`reason` when no order went out), cash. Not awaited (a bus down delays no decision, a failure is logged); messageId `<symbol>@<version>:<bar>`, so a bar decided again is chained once |
 
 ## Metrics
 
