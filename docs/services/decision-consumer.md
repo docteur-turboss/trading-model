@@ -26,7 +26,7 @@ A failure of one model is logged and counted (`decision_skipped_total{reason}`);
 | Metric | Content | Alert and runbook |
 | --- | --- | --- |
 | `decision_intents_total{outcome,reason}` | `hold`, or the risk-execution status and its reason | [`DecisionIntentsRejected`](../operations/runbooks/runbook-risk-execution.md#decisionintentsrejected) |
-| `decision_skipped_total{reason}` | passes that decided nothing | [`DecisionPassFailing`](../operations/runbooks/runbook-risk-execution.md#decisionpassfailing) (`reason="error"`) |
+| `decision_skipped_total{reason}` | passes that decided nothing | [`DecisionPassFailing`](../operations/runbooks/runbook-risk-execution.md#decisionpassfailing) (`reason="error"`), [`DecisionModelRefused` / `DecisionModelSkipping`](../operations/runbooks/runbook-risk-execution.md#decisionmodelskipping) (other reasons but `covered-by-hierarchy`) |
 | `decision_pass_duration_seconds` | duration of one pass | none |
 | `decision_bar_to_send_seconds` | delay from the close of the decided bar to the sending of its intent | no alert, [dashboard](../../deploy/k8s/infra/dashboards/bus-databases.json) |
 
