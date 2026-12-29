@@ -12,6 +12,8 @@ export interface GaTelemetry {
 	genomeEvaluated(durationMs: number): void;
 	/** A run ended because its time budget was spent. */
 	timeBudgetExceeded(): void;
+	/** Heap used by the training worker isolate (bytes), sampled each generation; worker runs only. */
+	workerHeapUsed?(bytes: number): void;
 }
 
 const noop = () => {

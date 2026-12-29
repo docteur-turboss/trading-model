@@ -1,3 +1,4 @@
+import { getHeapStatistics } from "node:v8";
 import { parentPort, workerData } from "node:worker_threads";
 import { runInProcess } from "../../../application/training-session";
 import type { GaTelemetry } from "../../../domain/genetic-algorithm/ga-telemetry";
@@ -23,7 +24,10 @@ const forward =
 		send({ type: "telemetry", method, args });
 
 const telemetry: GaTelemetry = {
-	generationStarted: forward("generationStarted"),
+	generationStarted: (...args) => {
+		forward("generationStarted")(...args);
+		forward("workerHeapUsed")(getHeapStatistics().used_heap_size);
+	},
 	stagnationUpdated: forward("stagnationUpdated"),
 	evaluationFailed: forward("evaluationFailed"),
 	genomeEvaluated: forward("genomeEvaluated"),
