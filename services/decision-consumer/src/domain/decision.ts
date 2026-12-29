@@ -67,6 +67,8 @@ export function orderLimitsFromEnv(env: {
 	};
 }
 
+export type OrderLimits = ReturnType<typeof orderLimitsFromEnv>;
+
 /** Smallest order notional, as a fraction of the allocated capital: below it the gap is rounding dust. */
 export const MIN_GAP_FRACTION = 0.0001;
 
@@ -104,6 +106,35 @@ export function sized(
 				)
 			: held - openSell;
 	return floor8(Math.min(order.quantity, room));
+}
+
+/** Quantity of one slice: the per-order caps, valued at the worst price risk-execution can check (no limit price is sent). */
+export function sliceSize(
+	deps: { orderLimits: OrderLimits; allocatedCapital: number },
+	symbol: string,
+	price: number
+): number {
+	const { orderNotionalPct, priceBandPct, maxQuantity } = deps.orderLimits;
+	return floor8(
+		Math.min(
+			(orderNotionalPct * deps.allocatedCapital) /
+				(price * worstPriceFactor(priceBandPct)),
+			maxQuantity[symbol] ?? Number.POSITIVE_INFINITY
+		)
+	);
+}
+
+/** Followed state of an allocator version: equity after `bar` and its high-water mark, multiples of the allocated capital. */
+export interface HighWater {
+	peak: number;
+	equity: number;
+	bar: number;
+}
+
+/** State after `bar`: `growth` is the equity ratio over the bars after `start.bar` (ADR-0076 §8). */
+export function nextHighWater(start: HighWater, bar: number, growth: number) {
+	const equity = start.equity * growth;
+	return { bar, equity, peak: Math.max(start.peak, equity) };
 }
 
 export function holdReason(gap: number, minQuantity: number): string {
