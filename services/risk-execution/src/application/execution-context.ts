@@ -170,7 +170,10 @@ export class ExecutionContext {
 			}
 			delete this._held[symbol];
 			this.state.marks[symbol] = barMs
-				? { ...mark, maxAgeMs: 2 * barMs }
+				? {
+						...mark,
+						maxAgeMs: Math.max(2 * barMs, this.deps.limits.haltAgeMs),
+					}
 				: mark;
 		}
 	}
