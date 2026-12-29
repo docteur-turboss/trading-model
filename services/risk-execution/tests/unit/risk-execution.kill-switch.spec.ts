@@ -119,6 +119,16 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(restarted.global()).toBe("audit_outbox_overflow");
 	});
 
+	it("an audit event dropped before the state is loaded engages the switch once it is", async () => {
+		const ctx = build({
+			emit: (event) => event === "limits.loaded" && void ctx.svc.auditLost(),
+		});
+		await ctx.svc.start();
+		await ctx.svc.idle();
+		expect(ctx.global()).toBe("audit_outbox_overflow");
+		expect(ctx.state().killSwitch.global).toBe("audit_outbox_overflow");
+	});
+
 	it("a dropped audit event wins over a re-arm queued before it", async () => {
 		const emitted: unknown[] = [];
 		const ctx = await started({
@@ -202,6 +212,15 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		await ctx.svc.tick();
 		expect(exits()).toHaveLength(1);
 		expect(ctx.svc.status().positions.BTCUSDT).toBeCloseTo(0);
+	});
+
+	it("sends no exit order for a floating-point residue of a position", async () => {
+		const ctx = build();
+		ctx.state().positions.BTCUSDT = 1e-17;
+		await ctx.svc.start();
+		await ctx.svc.engage(GLOBAL, "drawdown", "system");
+		await ctx.svc.tick();
+		expect(Object.keys(ctx.state().orders)).toEqual([]);
 	});
 
 	it("an operator reduction covers a short under the kill switch, never past it", async () => {
@@ -319,12 +338,15 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(ctx.events.join()).not.toContain("kill_switch.rearmed");
 	});
 
-	it("emits a transition only once the state holding it is saved", async () => {
+	it("drops an order whose first save fails: no transition, its retry is accepted", async () => {
 		const ctx = await started();
 		jest.spyOn(ctx.store, "save").mockRejectedValueOnce(new Error("disk full"));
-		await expect(ctx.submit()).rejects.toThrow("disk full");
-		expect(ctx.events.join()).not.toContain("order.transition");
+		const decision = { decisionId: "retried" };
+		await expect(ctx.submit(decision)).rejects.toThrow("disk full");
+		expect(ctx.state().orders).toEqual({});
 		await ctx.svc.tick();
+		expect(ctx.events.join()).not.toContain("order.transition");
+		expect((await ctx.submit(decision)).status).toBe("filled");
 		expect(ctx.events).toContain("order.transition:accepted");
 	});
 

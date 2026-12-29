@@ -133,16 +133,23 @@ export class KillSwitch {
 	/**
 	 * An audit event was dropped (policy §4.3): engages the global switch, saved
 	 * before its own event is published. No-op once on, so that event dropping
-	 * another one cannot loop.
+	 * another one cannot loop. Dropped before `start` loads the state: engaged by
+	 * the queue, behind the load.
 	 */
 	auditLost(): Promise<void> {
-		const ks = this._ctx.state.killSwitch;
-		if (ks.global) {
+		const early = this._ctx.state?.killSwitch;
+		if (early?.global) {
 			return Promise.resolve();
 		}
 		const reason = "audit_outbox_overflow";
-		ks.global = reason;
+		if (early) {
+			early.global = reason;
+		}
 		return this._ctx.run(async () => {
+			const ks = this._ctx.state.killSwitch;
+			if (!early && ks.global) {
+				return;
+			}
 			// A rearm queued before may have cleared the flag set above.
 			ks.global ??= reason;
 			try {

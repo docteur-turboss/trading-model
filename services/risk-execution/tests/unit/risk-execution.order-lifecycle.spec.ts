@@ -322,6 +322,15 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		await Promise.all([buy("a"), buy("b")]);
 		expect(written).toHaveLength(2);
 		expect(JSON.parse(written[1]).orders).toHaveProperty("b");
+		const before = await broker.account();
+		store.save = async () => {
+			throw new Error("disk full");
+		};
+		await expect(buy("c")).rejects.toThrow("disk full");
+		const after = await broker.account();
+		expect(after.cash).toBeCloseTo(before.cash);
+		expect(after.positions.ETHUSDT).toBeCloseTo(before.positions.ETHUSDT);
+		expect(await broker.query("c")).toBeNull();
 	});
 
 	it("the balance check reserves the simulated slippage", () => {
