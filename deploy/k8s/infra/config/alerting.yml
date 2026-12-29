@@ -112,7 +112,8 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-service-down.md#1-oomkilled-out-of-memory'
 
       - alert: BackupFailed
-        expr: 'time() - backup_last_success_timestamp > 90000 or backup_last_status{run="",component=~"mysql|mysql-core"} == 0'
+        # Off-site copies: BackupOffsiteCopyFailed.
+        expr: 'time() - backup_last_success_timestamp{component!~"offsite|offsite-secondary"} > 90000 or backup_last_status{run="",component=~"mysql|mysql-core"} == 0'
         for: 5m
         labels:
           severity: critical
@@ -132,8 +133,9 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
       # Point-in-time archives (ADR-0031): every 30 min, so 2 h = several missed runs.
+      # Off-site copies: BackupOffsiteCopyFailed. The manifest stays: without it no copy is restorable.
       - alert: BackupIncrementalStale
-        expr: 'time() - backup_last_success_timestamp{run="incremental"} > 7200'
+        expr: 'time() - backup_last_success_timestamp{run="incremental",component!~"offsite|offsite-secondary"} > 7200'
         for: 5m
         labels:
           severity: critical
