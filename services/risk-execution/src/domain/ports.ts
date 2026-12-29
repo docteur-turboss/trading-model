@@ -12,7 +12,7 @@ export interface BrokerOrderRequest {
 export interface MarketPrice {
 	price: number;
 	at: number;
-	/** Age past which a mark is stale: 2 bars of the model it was read for (`haltAgeMs` when absent). */
+	/** Age past which a mark is stale: 2 bars of the model it was read for, never under `haltAgeMs` (`haltAgeMs` when absent). */
 	maxAgeMs?: number;
 }
 

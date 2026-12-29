@@ -154,8 +154,9 @@ extraScrapeConfigs: |
   - job_name: 'prometheus'
     static_configs: [{targets: ['localhost:9090']}]
   # /ping of every service with the blackbox SVID (CertificateExpiry); edge-proxy is
-  # plain HTTP (no `up` series: only this probe sees it down, EdgeProxyProbeFailing).
-  {{- range $job, $p := dict "blackbox-exporter" (list "http_2xx" "https://%s:3000/ping" "financial-scraper" "trader-trainer" "api-gateway" "audit-logger" "model-evaluator" "risk-execution" "decision-consumer") "blackbox-edge-proxy" (list "http_2xx_no_tls" "http://%s:8080/health/ready" "edge-proxy") }}
+  # plain HTTP (no `up` series: only this probe sees it down, EdgeProxyProbeFailing);
+  # redis: TLS handshake only, the certificate it actually serves (read at start).
+  {{- range $job, $p := dict "blackbox-exporter" (list "http_2xx" "https://%s:3000/ping" "financial-scraper" "trader-trainer" "api-gateway" "audit-logger" "model-evaluator" "risk-execution" "decision-consumer") "blackbox-edge-proxy" (list "http_2xx_no_tls" "http://%s:8080/health/ready" "edge-proxy") "blackbox-redis" (list "tcp_tls" "%s-headless:6380" "redis") }}
   - job_name: '{{ $job }}'
     metrics_path: /probe
     params: {module: [{{ index $p 0 }}]}
