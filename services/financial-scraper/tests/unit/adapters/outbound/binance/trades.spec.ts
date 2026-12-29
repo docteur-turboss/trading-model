@@ -121,6 +121,15 @@ describe("fetchTradeWindow", () => {
 		});
 	});
 
+	it("caps the window at 1 h when the resume point is older, so Binance accepts the request", async () => {
+		const c = client([[]]);
+
+		const window = await fetchTradeWindow(c, BTC, now + 3 * 60 * MIN, undefined, to - 2 * 60 * MIN);
+
+		expect(window.to - window.from).toBe(60 * MIN);
+		expect(c.getAggTrades.mock.calls[0]?.[0]).toMatchObject({ startTime: window.from, endTime: window.to - 1 });
+	});
+
 	it("through the source: busy minutes are read by later cycles, within the page cap, and a failed persist does not advance", async () => {
 		const all = Array.from({ length: 12_000 }, (_, i) =>
 			trade(i + 1, to - 3 * MIN + Math.floor((i / 12_000) * 3 * MIN))
