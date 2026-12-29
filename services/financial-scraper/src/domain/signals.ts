@@ -144,6 +144,11 @@ export const Source = z.strictObject({
 	reliabilityScore: z.number().min(0).max(1),
 	/** The source restates past values (split-adjusted prices): a replayed key overwrites the stored value instead of keeping the first. */
 	restated: z.boolean().optional(),
+	/**
+	 * Revision rule (ADR-0036): `ignore` (absent) keeps the first value of a key, the adapter key decides (FRED vintage, EIA, Eurostat and DVF already carry the vintage or value: full history);
+	 * `append` adds the value to the key, so a revised value is a second signal dated at its collection, never before.
+	 */
+	revisions: z.enum(["ignore", "append"]).optional(),
 	/** Titles and article paths may name prosecuted persons (art. 10 GDPR): a document is stored with an empty title and the origin of its URL. */
 	namesPersons: z.boolean().optional(),
 	/** Every document of the source is a lawsuit, whatever its words. */
