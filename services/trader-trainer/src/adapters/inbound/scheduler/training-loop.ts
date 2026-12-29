@@ -164,7 +164,10 @@ export class TrainingLoop {
 		}
 		const now = Date.now();
 		try {
-			const from = now - this._deps.signals.windowMs;
+			// The signal range starts at the first loaded candle: no bar of the session is left without signals.
+			const from =
+				this._deps.dataBuffer.getSymbolState(symbol)?.candles[0]?.timestamp ??
+				now;
 			const signals = await this._deps.signals.history.loadWindow(
 				assetId,
 				from,

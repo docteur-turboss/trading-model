@@ -55,9 +55,6 @@ const PROMETHEUS_GA_TELEMETRY: GaTelemetry = {
 	},
 };
 
-/** How far back from the session instant the signal window reaches. */
-const SIGNAL_WINDOW_MS = 30 * 24 * 3_600_000;
-
 export function createTraderTrainerContainer(
 	settings: typeof ENV,
 	history: CandleHistoryPort = new ScraperCandleHistory(
@@ -203,7 +200,6 @@ export function createTraderTrainerContainer(
 		signals: {
 			history: signalHistory,
 			assets: symbolAssets,
-			windowMs: SIGNAL_WINDOW_MS,
 		},
 		daily: new Set(dailyCosts.keys()),
 		sharedTrunk: settings.FEATURE_SHARED_TRUNK ? symbols : undefined,
