@@ -87,7 +87,7 @@ outside the host (issue #1148); until then the backups are lost with the host (#
 
 #### 3.2.3 SVID Issuance Outage
 
-1. **Detection:** `CertificateExpiry` (under 15 minutes left), pods stuck on a CSI mount error
+1. **Detection:** `CertificateExpiry` (under 18 minutes left), pods stuck on a CSI mount error
 2. **Impact:** No new SVIDs, no renewal. Existing SVIDs stay valid about 20 minutes after a missed renewal (1 h lifetime).
 3. **Response:** [runbook-certificate-expiry](../operations/runbooks/runbook-certificate-expiry.md): cert-manager, the CSI driver, the CA Issuer `spiffe-ca`
 4. **Recovery:** The CA is not backed up: if its Secret is lost, cert-manager creates a new one; restart every Deployment so that every pod trusts it

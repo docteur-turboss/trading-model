@@ -159,7 +159,7 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 				latest: async () => ({ BTCUSDT: { price: 60_000, at: clock } }),
 			},
 			mode: "paper",
-			ownerActor: "op-owner",
+			ownerActor: "op-02",
 			emit: () => undefined,
 			now: () => clock,
 		});

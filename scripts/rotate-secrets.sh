@@ -147,7 +147,7 @@ redis_rotate() {
 rotate_component() {
   case "$1" in
     tokens)
-      [[ "$API_KEY_NAME" =~ ^(op|svc)-[a-z0-9-]{1,32}$ ]] || die "API_KEY_NAME '${API_KEY_NAME}' must match (op|svc)-[a-z0-9-]{1,32}: api-gateway refuses any other name"
+      [[ "$API_KEY_NAME" =~ ^(op-[0-9]{2,4}|svc-[a-z0-9-]{1,32})$ ]] || die "API_KEY_NAME '${API_KEY_NAME}' must match op-[0-9]{2,4} or svc-[a-z0-9-]{1,32}: api-gateway refuses any other name"
       rotate_secret AUTH_TOKENS 24 "${API_KEY_NAME}:${API_KEY_SCOPES}:" deployment/api-gateway ;;
     mysql) mysql_rotate scraper MYSQL_PASSWORD deployment/financial-scraper ;;
     migrator) mysql_rotate migrator MYSQL_MIGRATE_PASSWORD ;;

@@ -195,16 +195,24 @@ export class RedisMessageJournal {
 			...(onlyFor ? [ONLY_FIELD, onlyFor] : [])
 		);
 		// XADD takes one trim strategy: the age above, the length guard here.
-		const cut = await writer.call(
-			"XTRIM",
-			this.stream(topic),
-			"MAXLEN",
-			"~",
-			String(JOURNAL_MAX_LEN)
-		);
-		if (Number(cut) > 0) {
-			logger.warn("Journal length guard trimmed entries", {
-				context: { topic, trimmed: Number(cut) },
+		// The entry is written: a guard failure must not reject the publish (a retry would duplicate it).
+		try {
+			const cut = await writer.call(
+				"XTRIM",
+				this.stream(topic),
+				"MAXLEN",
+				"~",
+				String(JOURNAL_MAX_LEN)
+			);
+			if (Number(cut) > 0) {
+				logger.warn("Journal length guard trimmed entries", {
+					context: { topic, trimmed: Number(cut) },
+				});
+			}
+		} catch (error) {
+			logger.warn("Journal length guard failed, trimmed at the next publish", {
+				context: { topic },
+				error,
 			});
 		}
 	}

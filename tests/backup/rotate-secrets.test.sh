@@ -82,7 +82,7 @@ SEED_TOKENS='op-01:read+risk:admin:old1' run --component tokens
 tok=$(sed -n 's/^  AUTH_TOKENS: //p' "$WORK/secrets.yaml")
 [ "$tok" = "op-01:read+risk:admin:SECRETVALUE24" ] && pass "rotation keeps the scopes of an existing key" || failed "scopes kept: $tok"
 rm -f "$(sed -n 's/.*written to \(.*\) (0600).*/\1/p' <<<"$OUT")"
-API_KEY_NAME=owner run --component tokens
+API_KEY_NAME=op-owner run --component tokens
 [ "$RC" = 1 ] && [ -z "$(calls)" ] && pass "invalid key name refused before any sops/kubectl call" || failed "owner name: rc=$RC calls=$(calls)"
 ! grep -rq SECRETVALUE "$WORK/state/calls" && pass "no value in kubectl/sops argv" || failed "value in argv"
 

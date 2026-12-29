@@ -17,7 +17,7 @@ const ENV: any = {
 	RATE_LIMIT_WINDOW_MS: 60000,
 	RATE_LIMIT_MAX: 1000,
 	AUTH_TOKENS:
-		"op-all:read+audit:read:test-token,op-b:read+audit:read:other-token,op-alice:read+audit:read:alice-secret",
+		"op-02:read+audit:read:test-token,op-03:read+audit:read:other-token,op-01:read+audit:read:alice-secret",
 	PROXY_TIMEOUT_MS: 5000,
 };
 
@@ -133,7 +133,7 @@ describe("API Gateway — Routes Integration", () => {
 		expect(result.status).toBe(200);
 		const { req } = jest.mocked(forwardRequest).mock.calls[0][0];
 		const forwarded = safeHeaders(req);
-		expect(forwarded["x-actor"]).toBe("op-alice");
+		expect(forwarded["x-actor"]).toBe("op-01");
 		expect(JSON.stringify(forwarded)).not.toContain("alice-secret");
 	});
 

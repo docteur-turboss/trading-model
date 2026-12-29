@@ -31,8 +31,8 @@ const RISK_EXECUTION_ENV_SHAPE = {
 	/** The API key name allowed to re-arm after the drawdown stop: the gateway shape (api-gateway `api-keys.ts`), duplicated since services never depend on each other (ADR-0015). */
 	RISK_OWNER_ACTOR: z
 		.string()
-		.regex(/^(op|svc)-[a-z0-9-]{1,32}$/)
-		.default("op-owner"),
+		.regex(/^(op-[0-9]{2,4}|svc-[a-z0-9-]{1,32})$/)
+		.default("op-02"),
 	RISK_TICK_MS: z.coerce.number().int().positive().default(10_000),
 };
 
