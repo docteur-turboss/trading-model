@@ -192,7 +192,6 @@ describe("TrainingLoop", () => {
 				signals: {
 					history: signalHistory,
 					assets: new Map(assets),
-					windowMs: DAY,
 				},
 			});
 
@@ -204,7 +203,7 @@ describe("TrainingLoop", () => {
 		await runOnce();
 		expect(signalHistory.loadWindow).toHaveBeenCalledWith(
 			"BTC",
-			NOW - DAY,
+			0, // first loaded candle
 			NOW
 		);
 		expect(setSignals).toHaveBeenCalledWith(BTC, []); // unreadable: no signal input
@@ -220,7 +219,7 @@ describe("TrainingLoop", () => {
 		await runOnce();
 		expect(setSignals).toHaveBeenLastCalledWith(BTC, many, {
 			assetId: "BTC",
-			from: NOW - DAY,
+			from: 0,
 		});
 	});
 

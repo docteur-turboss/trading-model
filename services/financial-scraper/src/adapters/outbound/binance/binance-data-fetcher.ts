@@ -60,6 +60,8 @@ const CLOSE_MARGIN_MS = 2000;
  */
 export const TRADE_WINDOW_MINUTES = 3;
 const AGG_TRADES_LIMIT = 1000;
+/** Binance refuses an `aggTrades` interval longer than 1 h: an older resume point loses its gap. */
+const MAX_AGG_TRADES_SPAN_MS = 60 * MINUTE_MS;
 /** Weight 4 each: at most 40 per symbol and cycle. */
 export const MAX_AGG_TRADE_PAGES = 10;
 
@@ -78,7 +80,13 @@ export async function fetchTradeWindow(
 	resumeFrom = Number.POSITIVE_INFINITY
 ): Promise<RawTradeWindow> {
 	const to = Math.floor((now - CLOSE_MARGIN_MS) / MINUTE_MS) * MINUTE_MS;
-	const from = Math.min(to - TRADE_WINDOW_MINUTES * MINUTE_MS, resumeFrom);
+	const wanted = Math.min(to - TRADE_WINDOW_MINUTES * MINUTE_MS, resumeFrom);
+	const from = Math.max(wanted, to - MAX_AGG_TRADES_SPAN_MS);
+	if (from > wanted) {
+		logger.warn("Trade window capped at 1 h, gap skipped", {
+			context: { symbol, skippedFrom: wanted, skippedTo: from },
+		});
+	}
 	const trades: BinanceAggTrade[] = [];
 	let page = await client.getAggTrades(
 		{ symbol, startTime: from, endTime: to - 1, limit: AGG_TRADES_LIMIT },
