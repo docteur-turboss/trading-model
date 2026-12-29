@@ -12,6 +12,11 @@ import {
 	createCandleNorms,
 	updateCandleNorms,
 } from "@trading-model/model-runtime/features/feature-builder";
+import {
+	MARKET_GROUP_FIELDS,
+	MARKET_LOOKBACK_BARS,
+	summarizeTradeBar,
+} from "@trading-model/model-runtime/features/market-groups";
 import { signalFieldNames } from "@trading-model/model-runtime/features/signal-features";
 import {
 	ActivationType,
@@ -106,6 +111,19 @@ const SIGNALS = [250, 280, 295].map((at, idx) => ({
 	confidenceScore: 0.8,
 	payload: { metric: "pageviews", value: 4 * idx - 3 },
 }));
+const grouped = network(FEATURE_DIM + MARKET_GROUP_FIELDS.length, WIDTH, 0);
+const RECORDS = {
+	books: [],
+	trades: CANDLES.A.map((bar, idx) =>
+		summarizeTradeBar({
+			timestamp: bar.timestamp,
+			tradeCount: 10 + (idx % 3),
+			volume: 100 + idx,
+			buyVolume: 40 + (idx % 7),
+			maxTradeQuantity: 5 + (idx % 4),
+		})
+	),
+};
 const manager = network(managerInputDim(WIDTH, "mean"), 2, 9);
 const trainedNorms = createCandleNorms();
 for (const bar of candlesOf(2)) {
@@ -145,6 +163,7 @@ function store(
 		badAnalyst?: boolean;
 		noComponents?: boolean;
 		signalAnalyst?: boolean;
+		groupAnalyst?: boolean;
 		normalization?: Record<string, unknown>;
 	} = {}
 ) {
@@ -167,10 +186,18 @@ function store(
 			entry(
 				symbol,
 				version,
-				over.signalAnalyst && symbol === "analyst.A" ? signalled : net,
+				symbol === "analyst.A" && over.signalAnalyst
+					? signalled
+					: symbol === "analyst.A" && over.groupAnalyst
+						? grouped
+						: net,
 				{
 					role: "analyst",
 					normalization: over.normalization,
+					...(over.groupAnalyst &&
+						symbol === "analyst.A" && {
+							features: { fields: MARKET_GROUP_FIELDS },
+						}),
 					...(over.signalAnalyst &&
 						symbol === "analyst.A" && {
 							features: {
@@ -233,11 +260,12 @@ function build(
 			over.loadWindow ?? (async () => [])
 		),
 	};
+	const marketRecords = jest.fn<(...args: any[]) => any>(async () => RECORDS);
 	const tick = createDecisionTick({
 		promoted: over.promoted ?? [{ symbol: "allocator.default", version: "v1" }],
 		trainer: over.trainer ?? store(),
 		scraper: {
-			marketRecords: jest.fn<(...args: any[]) => any>(),
+			marketRecords,
 			candles: jest.fn<(...args: any[]) => any>(
 				async (
 					symbol: string,
@@ -262,13 +290,14 @@ function build(
 		highWater,
 		now: () => NOW,
 	});
-	return { tick, risk, highWater, signals };
+	return { tick, risk, highWater, signals, marketRecords };
 }
 
 /** The target shares of `replaySectors` itself on the same series, analyst A optionally on `signals`. */
 function replayed(
 	signals?: readonly object[],
-	normalization?: Record<string, unknown>
+	normalization?: Record<string, unknown>,
+	records?: typeof RECORDS
 ) {
 	let last: { symbol: string; share: number }[] = [];
 	replaySectors({
@@ -278,9 +307,15 @@ function replayed(
 				pooling: "mean",
 				assets: analysts.map(({ symbol, net }, idx) => ({
 					symbol,
-					analyst: signals && idx === 0 ? signalled : net,
+					analyst:
+						idx === 0 && signals
+							? signalled
+							: idx === 0 && records
+								? grouped
+								: net,
 					candles: CANDLES[SYMBOLS[idx]],
 					normalization,
+					records: idx === 0 ? records : undefined,
 					signals:
 						signals && idx === 0
 							? {
@@ -417,6 +452,32 @@ describe("hierarchy decisions (ADR-0076 §8)", () => {
 		const targets = replayed(undefined, TRAINED);
 		expect(targets).not.toEqual(replayed());
 		expect(replayed(undefined, {})).toEqual(replayed());
+		const sent = risk.send.mock.calls.map(([intent]) => intent as any);
+		expect(sent).toHaveLength(targets.length);
+		for (const { symbol, share } of targets) {
+			const market = symbol.replace("analyst.", "");
+			const price = Number(CANDLES[market][BARS - 1].close);
+			const intent = sent.find((i) => i.symbol === market);
+			expect(intent.quantity).toBeCloseTo((share * CAPITAL) / price, 6);
+		}
+	});
+
+	it("feeds an analyst with market groups its records over their fixed history, as replaySectors (ADR-0099)", async () => {
+		const { tick, risk, marketRecords } = build({
+			trainer: store({ groupAnalyst: true }),
+		});
+		await tick();
+		expect(marketRecords).toHaveBeenCalledTimes(1);
+		expect(marketRecords).toHaveBeenCalledWith(
+			"A",
+			BAR - Math.max(BARS, MARKET_LOOKBACK_BARS) * MINUTE,
+			BAR + MINUTE,
+			expect.any(AbortSignal)
+		);
+		const targets = replayed(undefined, undefined, RECORDS);
+		expect(targets).not.toEqual(
+			replayed(undefined, undefined, { books: [], trades: [] })
+		);
 		const sent = risk.send.mock.calls.map(([intent]) => intent as any);
 		expect(sent).toHaveLength(targets.length);
 		for (const { symbol, share } of targets) {

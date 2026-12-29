@@ -144,6 +144,38 @@ export function simulatorWallet(
 export const cleanCandles = (candles: CandleData[]): CandleData[] =>
 	contiguousCandles(candles.filter(isConsistentCandle));
 
+/**
+ * Steps of a cleaned window from `from`, with the inputs in the trainer's
+ * order: candle features (continuing `normalization`, else from the first
+ * candle), signal inputs (ADR-0081), then the market groups when `records`
+ * are given (ADR-0099).
+ */
+export function replaySteps(
+	cleaned: CandleData[],
+	from: number,
+	inputs: {
+		signals?: SignalSeries;
+		records?: MarketRecords;
+		normalization?: Record<string, unknown>;
+	}
+): CandleStep[] {
+	const steps = withSignalInputs(
+		candleSteps(
+			cleaned,
+			inputs.records ? undefined : from,
+			savedCandleNorms(inputs.normalization)
+		),
+		cleaned,
+		inputs.signals
+	);
+	if (!inputs.records) {
+		return steps;
+	}
+	// The groups read the steps of the whole window (step i is candle i + 1): cut after.
+	addMarketGroups(steps, cleaned, inputs.records);
+	return steps.filter((step) => step.timestamp >= from);
+}
+
 /** How a genome trades on a simulator. */
 export function policyAgentConfig(
 	network: PolicyGenome["network"],
@@ -254,17 +286,7 @@ export function* replayModelSliced(input: {
 	signals?: SignalSeries;
 }): Sliced<ReplayRatios> {
 	const { genome } = input;
-	const cleaned = cleanCandles(input.candles);
-	let test = withSignalInputs(
-		candleSteps(cleaned, input.records ? undefined : input.testFrom),
-		cleaned,
-		input.signals
-	);
-	if (input.records) {
-		// The groups read the steps of the whole window (step i is candle i + 1): cut after.
-		addMarketGroups(test, cleaned, input.records);
-		test = test.filter((step) => step.timestamp >= input.testFrom);
-	}
+	const test = replaySteps(cleanCandles(input.candles), input.testFrom, input);
 	// shortcut: the prelude above (~0.3 s at full CPU on 145k bars) runs unsliced, slice candleSteps if it nears the liveness.
 	yield;
 	const agent = greedyAgent(genome, input.weights, input.simulator);
@@ -321,14 +343,7 @@ export function decideOnLastBar(input: {
 	if (window.length < MIN_DECISION_BARS) {
 		return undefined;
 	}
-	const steps = withSignalInputs(
-		candleSteps(window, undefined, savedCandleNorms(input.normalization)),
-		window,
-		input.signals
-	);
-	if (input.records) {
-		addMarketGroups(steps, window, input.records);
-	}
+	const steps = replaySteps(window, Number.NEGATIVE_INFINITY, input);
 	const last = steps[steps.length - 1];
 	const agent = greedyAgent(
 		input.genome,

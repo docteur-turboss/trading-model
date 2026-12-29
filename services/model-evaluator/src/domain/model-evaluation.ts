@@ -3,7 +3,10 @@ import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { expectedInputDim } from "@trading-model/model-runtime/agent/decision-events";
 import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
-import type { MarketRecords } from "@trading-model/model-runtime/features/market-groups";
+import {
+	MARKET_GROUP_FIELDS,
+	type MarketRecords,
+} from "@trading-model/model-runtime/features/market-groups";
 import {
 	type SignalSeries,
 	unfedInputs,
@@ -55,7 +58,7 @@ export type EvaluationRecord = {
 /**
  * Bars closed by `window.to`, or why the analyst cannot be replayed: the bars
  * do not cover the window, or its network reads other inputs than its
- * `market` inputs and signals describe (ADR-0081 §5).
+ * `market` inputs and signals describe (ADR-0081 §5, ADR-0099).
  */
 function windowBars(
 	window: ReplayWindow,
@@ -66,7 +69,7 @@ function windowBars(
 ): CandleData[] | string {
 	const unfed = unfedInputs(inputDim, market, signals?.keys);
 	if (unfed) {
-		return `signals-incomplete: ${unfed}`;
+		return `inputs-incomplete: ${unfed}`;
 	}
 	const bars = candles.filter((candle) => candle.closeTimestamp <= window.to);
 	return bars[0]?.timestamp === window.from &&
@@ -87,7 +90,7 @@ export type SectorInput = Parameters<
 /**
  * Replays a composition (ADR-0076 §3, §7) on the test segment: every asset
  * must cover the window, else `missing-candles`; an analyst reading inputs
- * nothing describes is `signals-incomplete`. An `allocator` manifest is played over its sectors,
+ * nothing describes is `inputs-incomplete`. An `allocator` manifest is played over its sectors,
  * any other manifest is the one sector.
  */
 export async function compositionOutcome(
@@ -105,7 +108,7 @@ export async function compositionOutcome(
 				window,
 				asset.analyst.genome.network.inputDim,
 				asset.candles,
-				FEATURE_DIM,
+				FEATURE_DIM + (asset.records ? MARKET_GROUP_FIELDS.length : 0),
 				asset.signals
 			);
 			if (typeof bars === "string") {

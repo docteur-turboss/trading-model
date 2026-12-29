@@ -78,7 +78,7 @@ async function loadSignals(
 		: inputs;
 }
 
-/** Reads a sector's analysts (manifests, weights, candles, signals) for the window (ADR-0076 §3); a string: why one cannot be replayed. */
+/** Reads a sector's analysts (manifests, weights, candles, signals, market records) for the window (ADR-0076 §3); a string: why one cannot be replayed. */
 async function loadSector(
 	deps: Deps,
 	{ manifest, weights }: Model,
@@ -104,11 +104,20 @@ async function loadSector(
 					signal
 				),
 			]);
-			const { genome } = analyst.manifest;
+			const { genome, features } = analyst.manifest;
 			const signals = await loadSignals(deps, analyst.manifest, window);
 			if (typeof signals === "string") {
 				return signals;
 			}
+			const records = expectedInputDim(genome.rl.horizon, features?.fields)
+				.marketGroups
+				? await deps.scraper.marketRecords(
+						symbol.replace(/^analyst\./, ""),
+						window.from,
+						window.to,
+						signal
+					)
+				: undefined;
 			return {
 				symbol,
 				analyst: {
@@ -121,6 +130,7 @@ async function loadSector(
 				},
 				candles,
 				signals,
+				records,
 			};
 		})
 	);
