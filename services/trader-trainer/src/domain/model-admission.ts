@@ -97,7 +97,8 @@ export function assessAdmission(
 	return {
 		admissible:
 			attempt !== undefined &&
-			meta.trades !== 0 &&
+			meta.trades !== undefined &&
+			meta.trades > 0 &&
 			meetsThresholds(
 				criteria,
 				curve.maxDrawdown() / SIMULATOR_PARAMS.initialCash,
