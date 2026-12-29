@@ -184,6 +184,57 @@ describe("BusConsumer", () => {
 		rejected.mockRestore();
 	});
 
+	it("should label an unknown publisher unknown and log its raw name", async () => {
+		const rejected = jest.spyOn(PUBLISHER_REJECTED_TOTAL, "inc");
+		const error = jest.spyOn(logger, "error").mockImplementation(() => logger);
+		const { consumer: c, journal } = consumer(async () => undefined);
+		await c.start([TOPIC]);
+		await publishToBus(journal, "forged", {
+			...METADATA,
+			publisher: { ...METADATA.publisher, serviceName: "rogue-1" },
+		} as never);
+		await until(() => rejected.mock.calls.length === 1);
+		await c.stop();
+
+		expect(rejected.mock.calls[0]?.[0]).toEqual({
+			topic: TOPIC,
+			publisher: "unknown",
+		});
+		expect(error).toHaveBeenCalledWith(
+			expect.any(String),
+			expect.objectContaining({
+				context: expect.objectContaining({ publisher: "rogue-1" }),
+			})
+		);
+		rejected.mockRestore();
+		error.mockRestore();
+	});
+
+	it("should log a warn line when a handler fails", async () => {
+		const warn = jest.spyOn(logger, "warn").mockImplementation(() => logger);
+		const handle = jest.fn(async () => {
+			throw new Error("boom");
+		});
+		const { consumer: c, journal } = consumer(handle);
+		await c.start([TOPIC]);
+		await publishToBus(journal, "p", METADATA);
+		await until(() => warn.mock.calls.length >= 1);
+		await c.stop();
+
+		expect(warn).toHaveBeenCalledWith(
+			"Bus handler failed",
+			expect.objectContaining({
+				context: expect.objectContaining({
+					topic: TOPIC,
+					service: GROUP.service,
+					entryId: expect.any(String),
+					deliveries: 1,
+				}),
+			})
+		);
+		warn.mockRestore();
+	});
+
 	it.each([
 		["another topic", "market.trade.recent.fetch"],
 		["no topic", undefined],
