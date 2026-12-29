@@ -412,9 +412,10 @@ x-in-3000: &in3000
     ports: [{port: 3000, protocol: TCP}]
 networkPolicies:
   admin-interface-network-policy:
-    # edge-proxy only (the ACL caller); its own route comes with the public access issue.
+    # edge-proxy (the ACL caller; its own route comes with the public access issue) and api-gateway (deploy smoke test).
     ingress:
-      - from: [podSelector: {matchLabels: {app.kubernetes.io/component: edge-proxy}}]
+      - from:
+          - podSelector: {matchExpressions: [{key: app.kubernetes.io/component, operator: In, values: [edge-proxy, api-gateway]}]}
         ports: [{port: 3000, protocol: TCP}]
     egress:
       - ports: [{port: 3000, protocol: TCP}]
