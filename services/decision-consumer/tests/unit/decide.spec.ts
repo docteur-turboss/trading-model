@@ -258,6 +258,7 @@ describe("decision tick", () => {
 		["not-admissible", manifest(false)],
 		["unsupported-interval", manifest(true, 7)],
 		["incompatible-features", manifest(true, 60_000, 2)],
+		["incompatible-features", manifest(true, 60_000, -1)],
 	])("refuses a %s manifest once, without throwing", async (reason, m) => {
 		const { tick, trainer, risk, audit } = build();
 		trainer.manifest.mockResolvedValue(m);

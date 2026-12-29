@@ -2,10 +2,11 @@ import { normalizeError } from "@trading-model/contracts/errors";
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { expectedInputDim } from "@trading-model/model-runtime/agent/decision-events";
 import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
+import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
 import type { MarketRecords } from "@trading-model/model-runtime/features/market-groups";
 import {
 	type SignalSeries,
-	signalFieldNames,
+	unfedInputs,
 } from "@trading-model/model-runtime/features/signal-features";
 import {
 	KEY_PART,
@@ -56,21 +57,19 @@ export type EvaluationRecord = {
 
 /**
  * Bars closed by `window.to`, or why the analyst cannot be replayed: the bars
- * do not cover the window, or its genome reads more inputs than its fields
- * and signals describe (ADR-0081 §5).
+ * do not cover the window, or its network reads other inputs than its
+ * `market` inputs and signals describe (ADR-0081 §5).
  */
 function windowBars(
 	window: ReplayWindow,
-	{ network, rl }: PolicyGenome,
+	{ network }: PolicyGenome,
 	candles: readonly CandleData[],
-	fields?: readonly string[],
+	market: number,
 	signals?: SignalSeries
 ): CandleData[] | string {
-	const dim =
-		expectedInputDim(rl.horizon, fields).dim +
-		signalFieldNames(signals?.keys ?? []).length;
-	if (network.inputDim > dim) {
-		return `signals-incomplete: ${network.inputDim} inputs, ${dim} described`;
+	const unfed = unfedInputs(network.inputDim, market, signals?.keys);
+	if (unfed) {
+		return `signals-incomplete: ${unfed}`;
 	}
 	const bars = candles.filter((candle) => candle.closeTimestamp <= window.to);
 	return bars[0]?.timestamp === window.from &&
@@ -109,7 +108,7 @@ export async function compositionOutcome(
 				window,
 				asset.analyst.genome,
 				asset.candles,
-				undefined,
+				FEATURE_DIM,
 				asset.signals
 			);
 			if (typeof bars === "string") {
@@ -185,7 +184,13 @@ export async function replayOutcome(
 	signals?: SignalSeries,
 	signal?: AbortSignal
 ): Promise<ReplayOutcome> {
-	const bars = windowBars(window, genome, candles, features?.fields, signals);
+	const bars = windowBars(
+		window,
+		genome,
+		candles,
+		expectedInputDim(genome.rl.horizon, features?.fields).dim,
+		signals
+	);
 	if (typeof bars === "string") {
 		return { replay: "failed", reason: bars };
 	}

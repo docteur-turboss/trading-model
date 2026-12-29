@@ -1,10 +1,10 @@
 import type { CandleData } from "@trading-model/contracts/market-data.types";
-import { marketInputDim } from "@trading-model/model-runtime/agent/decision-events";
 import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
+import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
 import {
 	manifestSignals,
 	type SignalSeries,
-	signalFieldNames,
+	unfedInputs,
 } from "@trading-model/model-runtime/features/signal-features";
 import type { ModelArtifactReader } from "@trading-model/model-runtime/model-artifact-reader";
 import {
@@ -127,11 +127,8 @@ export async function loadHierarchy(
 			if (typeof signals === "string") {
 				return signals;
 			}
-			if (
-				analyst.network.genome.network.inputDim >
-				marketInputDim(analyst.network.genome.rl.horizon) +
-					signalFieldNames(signals?.keys ?? []).length
-			) {
+			const { inputDim } = analyst.network.genome.network;
+			if (unfedInputs(inputDim, FEATURE_DIM, signals?.keys)) {
 				return "incompatible-features";
 			}
 			assets.push({
