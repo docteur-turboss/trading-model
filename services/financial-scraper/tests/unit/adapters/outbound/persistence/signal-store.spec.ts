@@ -121,4 +121,12 @@ describe("MySqlSignalStore", () => {
 			10,
 		]);
 	});
+
+	it("splits more signals than one batch into bounded statements", async () => {
+		MOCK_QUERY.mockClear();
+		await MySqlSignalStore.save(Array.from({ length: 2001 }, () => SIGNAL));
+		expect(MOCK_QUERY.mock.calls.map(([, [r]]) => r.length)).toEqual([
+			1000, 1000, 1,
+		]);
+	});
 });
