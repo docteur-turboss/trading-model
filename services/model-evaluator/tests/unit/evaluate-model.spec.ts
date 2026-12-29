@@ -120,7 +120,7 @@ const SIGNAL_MODEL = {
 };
 const SIGNALS = [{ id: "s-1" }];
 const SERIES = { keys: [KEY], norms: NORMS, signals: SIGNALS };
-const INCOMPLETE = expect.stringMatching(/^signals-incomplete: /);
+const INCOMPLETE = expect.stringMatching(/^inputs-incomplete: /);
 /** One-minute candle, or `ms` long. */
 const candle = (index: number, ms = 60_000) =>
 	({
@@ -228,7 +228,7 @@ describe("evaluate a published model", () => {
 		expect(read).not.toHaveBeenCalled();
 	});
 
-	it("replays a sector over an analyst with its own signals, and fails one whose inputs nothing describes (ADR-0081 §5)", async () => {
+	it("replays a sector over an analyst with its own signals and market groups, and fails one whose inputs nothing describes (ADR-0081 §5, ADR-0099)", async () => {
 		const sector = (analyst: object) =>
 			run(
 				composition({ "sector-tech": SECTOR }, {
@@ -244,9 +244,29 @@ describe("evaluate a published model", () => {
 		expect(loadWindow).toHaveBeenLastCalledWith("BTC", -5, 119_999);
 		expect(
 			jest.mocked(replaySectorsSliced).mock.lastCall?.[0].sectors[0].assets[0]
-		).toMatchObject({ signals: SERIES });
+		).toMatchObject({ signals: SERIES, records: undefined });
+		const grouped = {
+			...SIGNAL_MODEL,
+			features: {
+				...SIGNAL_MODEL.features,
+				fields: [...SIGNAL_MODEL.features.fields, ...MARKET_GROUP_FIELDS],
+			},
+		};
+		const inputDim = FEATURE_DIM + 3 + MARKET_GROUP_FIELDS.length;
+		expect(
+			await sector({ ...grouped, genome: withInputs(inputDim) })
+		).toMatchObject({ replay: "done" });
+		expect(
+			jest.mocked(replaySectorsSliced).mock.lastCall?.[0].sectors[0].assets[0]
+		).toMatchObject({ signals: SERIES, records: RECORDS });
 		expect(await sector({ genome: SIGNAL_GENOME })).toMatchObject({
 			reason: INCOMPLETE,
+		});
+		// The staging refusal (issue #5187): groups in the network, not in the fields.
+		expect(
+			await sector({ ...SIGNAL_MODEL, genome: withInputs(inputDim) })
+		).toMatchObject({
+			reason: `inputs-incomplete: ${inputDim} inputs, 21 described`,
 		});
 	});
 

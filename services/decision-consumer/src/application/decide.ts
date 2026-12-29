@@ -467,23 +467,42 @@ async function decideHierarchy(
 	if (bar === undefined) {
 		return;
 	}
-	const symbols = hierarchySymbols(hierarchy);
-	const candles = new Map(
-		await Promise.all(
-			symbols.map(
-				async (symbol) =>
-					[
-						symbol,
-						await ctx.deps.scraper.candles(
+	const assets = hierarchy.sectors.flatMap((sector) => sector.assets);
+	// As for one model: the market groups need their fixed history (one-minute analysts only have them).
+	const bars =
+		assets.some((asset) => asset.marketGroups) && intervalMs === 60_000
+			? Math.max(ctx.deps.windowBars, MARKET_LOOKBACK_BARS)
+			: ctx.deps.windowBars;
+	const from = bar - bars * intervalMs;
+	const timeout = () => AbortSignal.timeout(SCRAPER_READ_TIMEOUT_MS);
+	const read = await Promise.all(
+		hierarchySymbols(hierarchy).map(
+			async (symbol, idx) =>
+				[
+					symbol,
+					...(await Promise.all([
+						ctx.deps.scraper.candles(
 							symbol,
-							bar - ctx.deps.windowBars * intervalMs,
+							from,
 							bar + intervalMs,
 							intervalMs,
-							AbortSignal.timeout(SCRAPER_READ_TIMEOUT_MS)
+							timeout()
 						),
-					] as const
-			)
+						assets[idx].marketGroups
+							? ctx.deps.scraper.marketRecords(
+									symbol,
+									from,
+									bar + intervalMs,
+									timeout()
+								)
+							: undefined,
+					])),
+				] as const
 		)
+	);
+	const candles = new Map(read.map(([symbol, rows]) => [symbol, rows]));
+	const records = new Map(
+		read.flatMap(([symbol, , groups]) => (groups ? [[symbol, groups]] : []))
 	);
 	// Every asset must have the bar: replaySectors plays the bars they all share.
 	if (
@@ -515,6 +534,7 @@ async function decideHierarchy(
 		candles,
 		capital: ctx.deps.allocatedCapital,
 		signals,
+		records,
 		...start,
 	});
 	// replaySectors cleans the candles: its last bar may be an earlier one.

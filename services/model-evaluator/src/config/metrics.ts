@@ -23,6 +23,7 @@ for (const outcome of [
 	"unsupported-interval",
 	"no-components",
 	"signals-incomplete",
+	"inputs-incomplete",
 	"missing-candles",
 	"replay-error",
 ]) {
