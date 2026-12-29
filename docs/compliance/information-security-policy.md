@@ -84,7 +84,7 @@ Logs go to Loki (stdout → Alloy), audit events to MySQL (audit-logger), metric
 
 ### 8.2 Log Redaction
 
-Logs and context fields are redacted before persistence: [register](data-processing-register.md), activity 6. Implementation: `@trading-model/runtime-http/sensitive-data-sanitizer.ts`.
+Logs and context fields are redacted before persistence: [register](data-processing-register.md), activity 7. Implementation: `@trading-model/runtime-http/sensitive-data-sanitizer.ts`.
 
 ## 9. Communications Security
 

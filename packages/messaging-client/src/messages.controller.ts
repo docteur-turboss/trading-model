@@ -28,14 +28,6 @@ export async function deliverToHandler(
 	handle: (message: DeliveredMessage, signal?: AbortSignal) => Promise<void>,
 	signal?: AbortSignal
 ): Promise<boolean> {
-	const resultPayload = await MESSAGE_PAYLOAD_SCHEMA.safeParseAsync({
-		type: metadata.topic,
-		data: payload,
-	});
-	if (!resultPayload.success) {
-		return false;
-	}
-
 	const { messageId } = metadata;
 	if (messageId && deliveredIds.has(messageId)) {
 		getLogger().debug("Duplicate delivery skipped", {
@@ -43,6 +35,14 @@ export async function deliverToHandler(
 			topic: metadata.topic,
 		});
 		return true;
+	}
+
+	const resultPayload = await MESSAGE_PAYLOAD_SCHEMA.safeParseAsync({
+		type: metadata.topic,
+		data: payload,
+	});
+	if (!resultPayload.success) {
+		return false;
 	}
 
 	// The handler runs in the message's correlation context: its logs and outgoing calls carry it.

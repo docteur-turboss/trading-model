@@ -37,6 +37,9 @@ export interface AuditEventRow extends RowDataPacket {
 export const EVENT_COLUMNS =
 	"chain_sequence, received_at, expires_at, data_hash, previous_hash, topic, event_type, publisher, instance_id, message_id, correlation_id, payload";
 
+/** `EVENT_COLUMNS` without `expires_at`, the only column the hash does not cover. */
+const HASHED_COLUMNS = EVENT_COLUMNS.replace(" expires_at,", "");
+
 export function rowOf(event: AuditEventDocument): unknown[] {
 	const { metadata } = event;
 	return [
@@ -89,7 +92,7 @@ export class MySqlAuditChainReader implements AuditChainReaderPort {
 		let after = afterSequence ?? 0;
 		while (true) {
 			const [rows] = await this._pool.query<AuditEventRow[]>(
-				`SELECT * FROM ${EVENTS_TABLE} WHERE chain_sequence > ? ORDER BY chain_sequence LIMIT ?`,
+				`SELECT ${HASHED_COLUMNS} FROM ${EVENTS_TABLE} WHERE chain_sequence > ? ORDER BY chain_sequence LIMIT ?`,
 				[after, BATCH_SIZE]
 			);
 			for (const row of rows) {
@@ -125,7 +128,7 @@ export class MySqlChainState implements ChainStatePort {
 
 	async load(): Promise<ChainState> {
 		const [[row]] = await this._pool.query<RowDataPacket[]>(
-			"SELECT * FROM audit_chain_state WHERE id = 1"
+			"SELECT verified_sequence, verified_hash, anchored_sequence, anchored_hash FROM audit_chain_state WHERE id = 1"
 		);
 		const point = (sequence: number | null, hash: string | null) =>
 			sequence === null || hash === null

@@ -1,5 +1,6 @@
 # prometheus chart values of staging-local (deploy/k8s/infra/monitoring-values.yaml first).
 # Kubelet certificates not verified, as staging (issue #851).
 kubeletTLS: {ca_file: null, insecure_skip_verify: true}
-# 7 days and 4 GB instead of 30 days and 40 GB (2.3 GB in 6 days on 2026-11-29).
-server: {retention: 7d, retentionSize: 4GB}
+# 35 days as the base, for the 30-day SLO window and the 30-day paper run (ADR-0098); 15 GB
+# instead of 40 GB: about 13 GB expected (2.3 GB in 6 days on 2026-11-29).
+server: {retentionSize: 15GB}

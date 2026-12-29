@@ -143,8 +143,8 @@ export function evaluateGenomeAllWindows(
 	meta: GenomeFitnessMeta;
 	objectives: { avgPnl: number; sharpe: number; negFlops: number };
 }> {
-	let episodePnl: number[] = [];
-	let pnlCurve: number[] = [];
+	const episodePnl: number[] = [];
+	const pnlCurve: number[] = [];
 	let failed = false;
 
 	let currentGenome = genome;
@@ -167,10 +167,14 @@ export function evaluateGenomeAllWindows(
 			pooled
 		);
 		currentGenome = updatedGenome;
-		// concat, not push(...): a spread of 100k+ values overflows the call stack
+		// push per value, not push(...): a spread of 100k+ values overflows the call stack
 		for (const result of results) {
-			episodePnl = episodePnl.concat(result.episodePnl);
-			pnlCurve = pnlCurve.concat(result.pnlCurve);
+			for (const value of result.episodePnl) {
+				episodePnl.push(value);
+			}
+			for (const value of result.pnlCurve) {
+				pnlCurve.push(value);
+			}
 			failed ||= result.failed;
 		}
 	}

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
 	marketableLimit,
 	type Order,
+	POSITION_EPSILON,
 } from "@trading-model/contracts/order-intent";
 import { applyFill, isStale, reconciliationDiffs } from "../domain/accounting";
 import { FINAL } from "../domain/order";
@@ -58,7 +59,13 @@ export class OrderTracking {
 
 	async submit(order: Order): Promise<void> {
 		this._ctx.move(order, "submitted");
-		await this._ctx.save();
+		try {
+			await this._ctx.save();
+		} catch (error) {
+			// Never sent: a retry of the decision is a new order, not a duplicate.
+			this._ctx.forget(order);
+			throw error;
+		}
 		try {
 			const view = await this._ctx.bounded(
 				this._ctx.deps.broker.submit({
@@ -115,9 +122,6 @@ export class OrderTracking {
 	}
 
 	async expire(order: Order): Promise<void> {
-		if (order.status === "accepted") {
-			return this._ctx.move(order, "expired");
-		}
 		await this._brokerCancel(
 			order,
 			(view) => view.filledQty > order.filledQty || view.status === "cancelled"
@@ -151,7 +155,7 @@ export class OrderTracking {
 				.reduce((total, open) => total + open.quantity - open.filledQty, 0);
 			const quantity = Math.abs(held) - closing;
 			if (
-				quantity <= 0 ||
+				quantity <= POSITION_EPSILON ||
 				!mark?.price ||
 				(symbol !== null && sym !== symbol)
 			) {
@@ -243,9 +247,6 @@ export class OrderTracking {
 	}
 
 	private async _cancelAtBroker(order: Order): Promise<void> {
-		if (order.status === "accepted") {
-			return this._ctx.move(order, "expired");
-		}
 		if (order.status !== "cancel_requested") {
 			this._ctx.move(order, "cancel_requested");
 		}
