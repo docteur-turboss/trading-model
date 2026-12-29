@@ -113,6 +113,9 @@ tests:
         values: '0x59 3600x140'
       - series: 'backup_last_success_timestamp{job="backup-metrics",component="mysql"}'
         values: '0x3100'
+      # A failing second bucket is BackupOffsiteCopyFailed, not a stale archive.
+      - series: 'backup_last_success_timestamp{job="backup-metrics",component="offsite-secondary",run="incremental"}'
+        values: '0x3100'
 
       - series: 'kube_deployment_spec_replicas{job="kube-state-metrics",namespace="trading-model",deployment="mysql-router"}'
         values: '1x10'
@@ -352,6 +355,17 @@ tests:
       - eval_time: 190m
         alertname: BackupIncrementalMissing
         exp_alerts: []
+      - eval_time: 150m
+        alertname: BackupIncrementalStale
+        exp_alerts: []
+      - eval_time: 190m
+        alertname: BackupIncrementalStale
+        exp_alerts:
+          - exp_labels: {severity: critical, component: mysql-binlog, job: backup-metrics, run: incremental}
+            exp_annotations:
+              summary: 'Point-in-time archive stale: mysql-binlog'
+              description: 'No mysql-binlog archive for more than 2 hours (db-backup-incremental runs every 30 min): the 1 h RPO is no longer met.'
+              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
       - eval_time: 5m
         alertname: KubeWorkloadUnavailable
         exp_alerts: []

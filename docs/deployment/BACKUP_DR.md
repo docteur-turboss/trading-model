@@ -312,7 +312,7 @@ and Prometheus scrapes them (job `backup-metrics`).
 
 | Alert                     | Fires when                                                                   |
 | ------------------------- | ---------------------------------------------------------------------------- |
-| `BackupFailed`            | a component's last success is older than 25 h                                |
+| `BackupFailed`            | a component's last success (off-site copies aside) is older than 25 h       |
 | `BackupComponentMissing`  | a component (mysql, checkpoints, risk on K8s) reports nothing |
 | `BackupJobStale`          | the job has not run for 26 h                                                 |
 | `BackupIncrementalStale`  | a binlog archive, a checkpoints or a risk copy last succeeded more than 2 h ago |
