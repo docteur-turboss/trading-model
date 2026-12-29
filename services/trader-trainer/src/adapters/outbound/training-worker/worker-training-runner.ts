@@ -1,11 +1,11 @@
 import path from "node:path";
 import { Worker, type WorkerOptions } from "node:worker_threads";
 import { EpisodeScores } from "@trading-model/model-runtime/episode-scores";
+import type { GenomeFitnessMeta } from "../../../domain/genetic-algorithm/genome-fitness";
 import type {
 	TrainingRunner,
 	TrainingSessionResult,
-} from "../../../application/training-session";
-import type { GenomeFitnessMeta } from "../../../domain/genetic-algorithm/genome-fitness";
+} from "../../../domain/ports/training-runner.port";
 import {
 	encodeWindowSets,
 	type StopMessage,
@@ -62,7 +62,13 @@ export function createWorkerRunner(overrides?: {
 			};
 			const worker = overrides
 				? new Worker(overrides.file, { ...overrides.options, ...options })
-				: new Worker(path.join(__dirname, "training-worker.js"), options);
+				: new Worker(
+						path.join(
+							__dirname,
+							"../../inbound/training-worker/training-worker.js"
+						),
+						options
+					);
 			const stop = (): void =>
 				worker.postMessage({ type: "stop" } satisfies StopMessage);
 			signal?.addEventListener("abort", stop, { once: true });

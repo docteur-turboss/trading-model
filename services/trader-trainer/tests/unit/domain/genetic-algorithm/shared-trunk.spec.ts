@@ -1,10 +1,7 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import { FeatureVector } from "@trading-model/model-runtime/feature-vector";
 import { TradingSymbol } from "@trading-model/primitives/primitives";
-import {
-	runInProcess,
-	type TrainingSessionResult,
-} from "../../../../src/application/training-session";
+import { runInProcess } from "../../../../src/application/training-session";
 import * as pipeline from "../../../../src/domain/genetic-algorithm/evaluation-pipeline";
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
 import { GenerationProcessor } from "../../../../src/domain/genetic-algorithm/generation-processor";
@@ -22,6 +19,7 @@ import {
 	buildModelManifest,
 	type NewModelArtifact,
 } from "../../../../src/domain/model-artifact";
+import type { TrainingSessionResult } from "../../../../src/domain/ports/training-runner.port";
 import { symbolsPerGeneration } from "../../../../src/domain/training-settings";
 import { feedCandles } from "../../../fixtures/market-data.fixture";
 import { makeTrainer } from "../../../fixtures/trainer-deps.fixture";
