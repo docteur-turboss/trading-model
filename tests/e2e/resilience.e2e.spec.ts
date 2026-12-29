@@ -56,12 +56,15 @@ describe("Resilience E2E", () => {
 			}
 			try {
 				await eventually(
-					"the kill switch event in audit_events and new candles after MySQL is back",
+					"the kill switch event in audit_events after MySQL is back",
 					() =>
-						countRows("audit_events", engaged) > before &&
-						persistedCandles("BTCUSDT") > candles
-							? true
-							: undefined,
+						countRows("audit_events", engaged) > before ? true : undefined,
+					WAIT
+				);
+				// Own budget: the stub closes one candle a minute, on top of the audit wait.
+				await eventually(
+					"new candles after MySQL is back",
+					() => (persistedCandles("BTCUSDT") > candles ? true : undefined),
 					WAIT
 				);
 			} finally {
