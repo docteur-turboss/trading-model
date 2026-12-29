@@ -122,9 +122,6 @@ export class OrderTracking {
 	}
 
 	async expire(order: Order): Promise<void> {
-		if (order.status === "accepted") {
-			return this._ctx.move(order, "expired");
-		}
 		await this._brokerCancel(
 			order,
 			(view) => view.filledQty > order.filledQty || view.status === "cancelled"
@@ -250,9 +247,6 @@ export class OrderTracking {
 	}
 
 	private async _cancelAtBroker(order: Order): Promise<void> {
-		if (order.status === "accepted") {
-			return this._ctx.move(order, "expired");
-		}
 		if (order.status !== "cancel_requested") {
 			this._ctx.move(order, "cancel_requested");
 		}
