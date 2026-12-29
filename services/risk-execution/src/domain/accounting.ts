@@ -41,7 +41,10 @@ export function applyFill(
 			model?.version !== order.modelVersion &&
 			!NON_MODEL_VERSIONS.includes(order.modelVersion)
 		) {
-			model = { version: order.modelVersion, flow: 0, qty: 0, peak: 0 };
+			// A new version inherits the position, bought at the mark: its P&L starts at 0.
+			const qty = state.positions[order.symbol] ?? 0;
+			const flow = -qty * (state.marks[order.symbol]?.price ?? 0);
+			model = { version: order.modelVersion, flow, qty, peak: 0 };
 			state.models[order.symbol] = model;
 		}
 		if (model) {
