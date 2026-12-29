@@ -46,7 +46,7 @@ describe("accounting effects (ADR-0064 §4-§5)", () => {
 		expect(s.day.symbols.ETHUSDT).toBeUndefined();
 	});
 
-	it("tracks P&L and drawdown per model version, a new version starting over", () => {
+	it("tracks P&L and drawdown per model version, a new version starting over from the inherited position", () => {
 		const s = newState(CAPITAL, T0);
 		mark(s, "BTCUSDT", 60_000);
 		applyFill(s, order({ modelVersion: "v1" }), fill(0.1, 6_000, 6));
@@ -59,14 +59,12 @@ describe("accounting effects (ADR-0064 §4-§5)", () => {
 		expect(modelPerformance(s)[0]).toMatchObject({ pnl: 94, drawdown: 100 });
 		applyFill(
 			s,
-			order({ clientOrderId: "o2", modelVersion: "v2" }),
-			fill(1, 1, 0)
+			order({ clientOrderId: "o2", side: "sell", modelVersion: "v2" }),
+			fill(0.1, 6_200, 0)
 		);
-		expect(s.models?.BTCUSDT).toMatchObject({
-			version: "v2",
-			flow: -1,
-			qty: 1,
-		});
+		expect(s.models?.BTCUSDT.version).toBe("v2");
+		expect(s.models?.BTCUSDT.qty).toBeCloseTo(0, 12);
+		expect(modelPerformance(s)[0].pnl).toBeCloseTo(100, 9);
 	});
 
 	it("keeps the promoted model through operator and kill-switch fills", () => {
