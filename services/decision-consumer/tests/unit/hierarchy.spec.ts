@@ -8,6 +8,10 @@ jest.mock("@trading-model/contracts/logger-registry", () => ({
 
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
+import {
+	createCandleNorms,
+	updateCandleNorms,
+} from "@trading-model/model-runtime/features/feature-builder";
 import { signalFieldNames } from "@trading-model/model-runtime/features/signal-features";
 import {
 	ActivationType,
@@ -103,6 +107,15 @@ const SIGNALS = [250, 280, 295].map((at, idx) => ({
 	payload: { metric: "pageviews", value: 4 * idx - 3 },
 }));
 const manager = network(managerInputDim(WIDTH, "mean"), 2, 9);
+const trainedNorms = createCandleNorms();
+for (const bar of candlesOf(2)) {
+	updateCandleNorms(trainedNorms, {
+		...bar,
+		close: 2 * bar.close,
+	} as unknown as CandleData);
+}
+// An analyst manifest `normalization`, as the trainer writes it: a training window priced higher.
+const TRAINED = JSON.parse(JSON.stringify({ candle: trainedNorms }));
 const allocator = network(allocatorInputDim([WIDTH]), 2, 5);
 
 const sha = (weights: Float32Array) =>
@@ -132,6 +145,7 @@ function store(
 		badAnalyst?: boolean;
 		noComponents?: boolean;
 		signalAnalyst?: boolean;
+		normalization?: Record<string, unknown>;
 	} = {}
 ) {
 	const entries = [
@@ -156,6 +170,7 @@ function store(
 				over.signalAnalyst && symbol === "analyst.A" ? signalled : net,
 				{
 					role: "analyst",
+					normalization: over.normalization,
 					...(over.signalAnalyst &&
 						symbol === "analyst.A" && {
 							features: {
@@ -251,7 +266,10 @@ function build(
 }
 
 /** The target shares of `replaySectors` itself on the same series, analyst A optionally on `signals`. */
-function replayed(signals?: readonly object[]) {
+function replayed(
+	signals?: readonly object[],
+	normalization?: Record<string, unknown>
+) {
 	let last: { symbol: string; share: number }[] = [];
 	replaySectors({
 		sectors: [
@@ -262,6 +280,7 @@ function replayed(signals?: readonly object[]) {
 					symbol,
 					analyst: signals && idx === 0 ? signalled : net,
 					candles: CANDLES[SYMBOLS[idx]],
+					normalization,
 					signals:
 						signals && idx === 0
 							? {
@@ -390,6 +409,24 @@ describe("hierarchy decisions (ADR-0076 §8)", () => {
 		]);
 	});
 
+	it("continues the candle statistics of each analyst manifest over the window (issue #5135)", async () => {
+		const { tick, risk } = build({
+			trainer: store({ normalization: TRAINED }),
+		});
+		await tick();
+		const targets = replayed(undefined, TRAINED);
+		expect(targets).not.toEqual(replayed());
+		expect(replayed(undefined, {})).toEqual(replayed());
+		const sent = risk.send.mock.calls.map(([intent]) => intent as any);
+		expect(sent).toHaveLength(targets.length);
+		for (const { symbol, share } of targets) {
+			const market = symbol.replace("analyst.", "");
+			const price = Number(CANDLES[market][BARS - 1].close);
+			const intent = sent.find((i) => i.symbol === market);
+			expect(intent.quantity).toBeCloseTo((share * CAPITAL) / price, 6);
+		}
+	});
+
 	it("decides nothing for an allocator that is not admissible", async () => {
 		const { tick, risk } = build({ trainer: store({ admissible: false }) });
 		await tick();
@@ -484,28 +521,39 @@ describe("hierarchy decisions (ADR-0076 §8)", () => {
 		timeout.mockRestore();
 	});
 
-	it("never decides an asset twice on a bar: its own model stays out", async () => {
-		const trainer = store();
-		const { tick, risk } = build({
-			trainer,
-			promoted: [
-				{ symbol: "A", version: "v9" },
-				{ symbol: "allocator.default", version: "v1" },
-			],
-		});
-		await tick();
-		expect(trainer.manifest).not.toHaveBeenCalledWith("A", "v9");
-		const ids = risk.send.mock.calls.map(
-			([intent]) => (intent as any).decisionId
-		);
-		expect(new Set(ids).size).toBe(ids.length);
-		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
-			expect.objectContaining({
-				labels: { reason: "covered-by-hierarchy" },
-				value: 1,
-			}),
-		]);
-	});
+	it.each([
+		["decides", false],
+		["throws", true],
+	])(
+		"never decides an asset twice on a bar: its own model stays out when the allocator %s",
+		async (_, throws) => {
+			const trainer = store();
+			const { tick, risk, highWater } = build({
+				trainer,
+				promoted: [
+					{ symbol: "A", version: "v9" },
+					{ symbol: "allocator.default", version: "v1" },
+				],
+			});
+			if (throws) {
+				highWater.read.mockRejectedValue(new Error("down"));
+			}
+			await tick();
+			expect(trainer.manifest).not.toHaveBeenCalledWith("A", "v9");
+			const ids = risk.send.mock.calls.map(
+				([intent]) => (intent as any).decisionId
+			);
+			expect(new Set(ids).size).toBe(ids.length);
+			expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						labels: { reason: "covered-by-hierarchy" },
+						value: 1,
+					}),
+				])
+			);
+		}
+	);
 
 	it("counts and logs the target risk-execution did not let through", async () => {
 		const { tick } = build({

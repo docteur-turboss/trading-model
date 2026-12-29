@@ -11,7 +11,11 @@ import { applyInputMask } from "./agent/input-mask";
 import { MultiAssetWallet } from "./env/multi-asset-wallet";
 import { FINANCING_RATE_PER_YEAR } from "./env/wallet-config";
 import { EpisodeScores } from "./episode-scores";
-import { type CandleStep, candleSteps } from "./features/feature-builder";
+import {
+	type CandleStep,
+	candleSteps,
+	savedCandleNorms,
+} from "./features/feature-builder";
 import {
 	type SignalSeries,
 	withSignalInputs,
@@ -579,14 +583,18 @@ type SectorReplay = SegmentRatios & {
 
 /** The test steps of each asset by timestamp, pausing after each asset. */
 function* stepMaps(
-	assets: readonly { candles: CandleData[]; signals?: SignalSeries }[],
+	assets: readonly {
+		candles: CandleData[];
+		signals?: SignalSeries;
+		normalization?: Record<string, unknown>;
+	}[],
 	testFrom: number
 ): Sliced<Map<number, CandleStep>[]> {
 	const maps: Map<number, CandleStep>[] = [];
 	for (const asset of assets) {
 		const cleaned = cleanCandles(asset.candles);
 		const steps = withSignalInputs(
-			candleSteps(cleaned, testFrom),
+			candleSteps(cleaned, testFrom, savedCandleNorms(asset.normalization)),
 			cleaned,
 			asset.signals
 		);
@@ -606,6 +614,12 @@ export function* replaySectorsSliced(input: {
 			candles: CandleData[];
 			/** Set for an analyst with signal inputs (ADR-0081 §5). */
 			signals?: SignalSeries;
+			/**
+			 * Analyst manifest `normalization`, set for a decision: its `candle`
+			 * statistics are continued over the window (issue #5135). Unset in an
+			 * evaluation, which normalises from the window's first candle (ADR-0030).
+			 */
+			normalization?: Record<string, unknown>;
 		}[];
 		manager: SectorNetwork;
 		pooling: PoolingMode;
