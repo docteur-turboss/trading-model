@@ -119,6 +119,16 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(restarted.global()).toBe("audit_outbox_overflow");
 	});
 
+	it("an audit event dropped before the state is loaded engages the switch once it is", async () => {
+		const ctx = build({
+			emit: (event) => event === "limits.loaded" && void ctx.svc.auditLost(),
+		});
+		await ctx.svc.start();
+		await ctx.svc.idle();
+		expect(ctx.global()).toBe("audit_outbox_overflow");
+		expect(ctx.state().killSwitch.global).toBe("audit_outbox_overflow");
+	});
+
 	it("a dropped audit event wins over a re-arm queued before it", async () => {
 		const emitted: unknown[] = [];
 		const ctx = await started({
@@ -202,6 +212,15 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		await ctx.svc.tick();
 		expect(exits()).toHaveLength(1);
 		expect(ctx.svc.status().positions.BTCUSDT).toBeCloseTo(0);
+	});
+
+	it("sends no exit order for a floating-point residue of a position", async () => {
+		const ctx = build();
+		ctx.state().positions.BTCUSDT = 1e-17;
+		await ctx.svc.start();
+		await ctx.svc.engage(GLOBAL, "drawdown", "system");
+		await ctx.svc.tick();
+		expect(Object.keys(ctx.state().orders)).toEqual([]);
 	});
 
 	it("an operator reduction covers a short under the kill switch, never past it", async () => {

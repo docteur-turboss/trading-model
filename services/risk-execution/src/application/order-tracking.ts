@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
 	marketableLimit,
 	type Order,
+	POSITION_EPSILON,
 } from "@trading-model/contracts/order-intent";
 import { applyFill, isStale, reconciliationDiffs } from "../domain/accounting";
 import { FINAL } from "../domain/order";
@@ -151,7 +152,7 @@ export class OrderTracking {
 				.reduce((total, open) => total + open.quantity - open.filledQty, 0);
 			const quantity = Math.abs(held) - closing;
 			if (
-				quantity <= 0 ||
+				quantity <= POSITION_EPSILON ||
 				!mark?.price ||
 				(symbol !== null && sym !== symbol)
 			) {
