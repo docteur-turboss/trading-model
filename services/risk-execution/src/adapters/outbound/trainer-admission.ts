@@ -39,7 +39,6 @@ export class TrainerAdmission implements AdmissionPort {
 		if (hit?.version === version && hit.mtimeMs === mtimeMs) {
 			return hit.admission;
 		}
-		this._cache.delete(symbol);
 		const stored = await readModelManifest(this._modelDir, symbol, version);
 		const initialCash = stored?.replay?.simulator.initialCash;
 		const admission = {
