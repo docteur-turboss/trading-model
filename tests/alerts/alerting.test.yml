@@ -871,7 +871,7 @@ tests:
       - eval_time: 200m
         alertname: SLOErrorBudgetLow
         exp_alerts:
-          - exp_labels: {severity: warning, slo: availability, job: model-evaluator}
+          - exp_labels: {severity: warning, slo: availability, job: model-evaluator, source: http}
             exp_annotations:
               summary: 'Error budget of model-evaluator below 20%'
               description: 'Less than 20% of the 30d availability error budget (99%) remains: full change freeze except critical fixes and rollbacks (slo.md, Error Budget Policy).'
@@ -880,19 +880,19 @@ tests:
       - expr: round((1 - slo:sli_error:ratio_rate30d / 0.01) * 100)
         eval_time: 200m
         exp_samples:
-          - labels: '{job="api-gateway"}'
+          - labels: '{job="api-gateway",source="http"}'
             value: 100
-          - labels: '{job="model-evaluator"}'
+          - labels: '{job="model-evaluator",source="http"}'
             value: 10.0
 
-  - name: error budget ignores an old failed hour of a bus-only service
+  - name: error budget weights a quiet failed hour by its traffic
     interval: 5m
     input_series:
-      # Bus service: a 20 min burst with 30% of 5xx, then no HTTP traffic with up 1 for 50h.
+      # One request that fails in a quiet hour, then 1000 requests per step without error for 50h: the budget stays full.
       - series: 'http_requests_total{job="audit-logger",instance="a",path="/c",status="500"}'
-        values: '0+30x4 _x596'
+        values: '0 1x599'
       - series: 'http_requests_total{job="audit-logger",instance="a",path="/c",status="200"}'
-        values: '0+70x4 _x596'
+        values: '0 0 0 0+1000x597'
       - series: 'up{job="audit-logger",instance="a"}'
         values: '1x600'
     alert_rule_test:
