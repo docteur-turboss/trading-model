@@ -125,6 +125,18 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		expect(a.state().orders["rx-crash"].status).toBe("filled");
 	});
 
+	it("crash after the broker filled, before the state recorded it: restart resumes from the broker, never resends", async () => {
+		const a = build();
+		const order = storedOrder("rx-sent", { status: "submitted" });
+		await a.broker.submit(order); // reaches the ledger, the process dies before its next write
+		a.state().orders = { "rx-sent": order };
+		const submit = jest.spyOn(a.broker, "submit");
+		await started({ store: a.store, broker: a.broker });
+		expect(submit).not.toHaveBeenCalled();
+		expect(a.state().orders["rx-sent"].status).toBe("filled");
+		expect((await a.broker.account()).positions.BTCUSDT).toBeCloseTo(0.05);
+	});
+
 	it.each([
 		["paper", "submitted", "expired", null],
 		["paper", "cancel_requested", "expired", null],
