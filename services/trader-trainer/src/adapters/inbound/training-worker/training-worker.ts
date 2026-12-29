@@ -9,7 +9,7 @@ import {
 	type TelemetryMethod,
 	type WireWindowSet,
 	type WorkerMessage,
-} from "./messages";
+} from "../../outbound/training-worker/messages";
 
 /** Entry of the training worker thread: runs one session, reports to the parent. */
 const port = parentPort;

@@ -863,8 +863,19 @@ groups:
   - name: trading-model-slo-budget
     interval: 5m
     rules:
+      # Budget weighted by traffic (5xx / requests summed on 30d). Probe fallback = own series (source="probe"), only while up is 0 and no request came in the last hour.
+      - record: slo:sli_requests:increase1h
+        expr: sum by (job) (increase(http_requests_total{path!~"/ping|/health/ready|/metrics"}[1h]))
+      - record: slo:sli_errors:increase1h
+        expr: sum by (job) (increase(http_requests_total{status=~"5..",path!~"/ping|/health/ready|/metrics"}[1h])) or slo:sli_requests:increase1h * 0
       - record: slo:sli_error:ratio_rate30d
-        expr: avg_over_time(slo:sli_error:ratio_rate1h[30d])
+        expr: sum_over_time(slo:sli_errors:increase1h[30d]) / sum_over_time(slo:sli_requests:increase1h[30d])
+        labels:
+          source: http
+      - record: slo:sli_error:ratio_rate30d
+        expr: 1 - avg by (job) (label_replace(avg_over_time(probe_success[30d]), "job", "$1", "service", "(.*)")) and on (job) min_over_time(up[1h]) == 0 unless on (job) slo:sli_requests:increase1h > 0
+        labels:
+          source: probe
       - alert: SLOErrorBudgetLow
         expr: (1 - slo:sli_error:ratio_rate30d / 0.01) * 100 < 20
         for: 1h
