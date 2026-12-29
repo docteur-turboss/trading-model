@@ -14,7 +14,7 @@ bun run deps:check              # knip (knip.json): every import declared, src i
 bun run api:check               # Documented routes reach real routes + every service-to-service route has a caller, no WebSocket server (ADR-0029)
 bun run api:write               # Generate the OpenAPI into docs/services/openapi/ (git-ignored, ADR-0021)
 bun run contracts:check          # Bus message JSON Schema snapshot (docs/services/events/schemas.json) up to date; contracts:write regenerates, contracts:compat compares with the last release tag (ADR-0061)
-bun run test:contract           # Cross-service contracts, real code on both sides: messages (publisher → bus → subscriber, in process), dead letters
+bun run test:contract           # Cross-service contracts, real code on both sides: messages (publisher → bus → subscriber, in process)
 bun run arch:check              # dependency-cruiser (.dependency-cruiser.cjs): no runtime import cycle, every src file reachable from a service main/bin, layer rules (ADR-0015), no deep or self package import, packages in build order (ADR-0016, ADR-0029)
 bun run compose-ports:check   # Gate: fails when a docker-compose*.yml publishes a port without host 127.0.0.1 (short or long form); the E2E job also checks `docker ps` after start (issue #844); also fails when `tests/load/docker-compose.isolate.yml` does not list exactly the services of `docker-compose.yml` (+ `binance-stub`, issue #3772)
 bun run config:check            # Gate: fails on an env var no deployment sets that gates code, read but never parsed, or with no row in `docs/deployment/ENV.md`, or a compose `${X:?}` with no uncommented `X=` line (may be empty) in `.env.example` (ADR-0029)

@@ -29,7 +29,7 @@ Zod 4.5.4 is installed in every workspace and exports JSON Schema natively (`z.t
 ### 1. Who owns which schema
 
 - **A route's schemas belong to the service that serves it.** Each service declares its HTTP routes, public and service-to-service alike, in one registry module in its inbound HTTP adapter: `src/adapters/inbound/http/api-routes.ts` (or `src/adapters/inbound/api-routes.ts` where the service has no `http/` folder). An entry gives the method, the path, and the Zod schemas of the path params, query, body and of each response status. Zod belongs in an inbound adapter (ADR-0015); domain and application code receive parsed values.
-- **A payload exchanged between workspaces** (today `DlqEntry`; next the message envelope checked by message-manager's `PUBLISH_SCHEMA`) keeps its type in `contracts` and gets **one** Zod schema in `@trading-model/contracts`, under `src/wire/`, used by both the producer and the consumer. A contract test (`tests/contract`) runs the real producer against the real consumer's validation.
+- **A payload exchanged between workspaces** (today `DlqEntry`; next the message envelope checked by message-manager's `PUBLISH_SCHEMA`) keeps its type in `contracts` and gets **one** Zod schema in `@trading-model/contracts`, under `src/wire/`, used by both the producer and the consumer. The schema snapshot checks it (`bun run contracts:check`, `contracts:compat`, ADR-0061); `tests/contract` checks transport only, not the payload.
 - **The gateway does not know the schemas.** `PUBLIC_ROUTES` stays the allowlist of what the gateway proxies. The OpenAPI joins the allowlist with the services' registries.
 
 ### 2. One declaration per route
