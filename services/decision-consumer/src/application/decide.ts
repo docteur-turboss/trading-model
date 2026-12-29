@@ -551,16 +551,17 @@ async function decideHierarchy(
 	markDecided(ctx, model.symbol, bar);
 }
 
-/** Loads, audits (fail closed) and decides the allocator; answers the symbols it decides. */
+/** Loads, audits (fail closed) and decides the allocator; its symbols join `covered` once loaded, even if the bar then fails. */
 async function runAllocator(
 	ctx: Ctx,
 	model: PromotedModel,
-	highWater: NonNullable<Deps["highWater"]>
+	highWater: NonNullable<Deps["highWater"]>,
+	covered: Set<string>
 ) {
 	let hierarchy = ctx.hierarchies.get(model.symbol);
 	if (!hierarchy) {
 		if (ctx.refused.get(model.symbol) === model.version) {
-			return [];
+			return;
 		}
 		const result = await loadHierarchy(ctx.deps.trainer, model).catch(
 			(error: unknown) => {
@@ -577,14 +578,16 @@ async function runAllocator(
 		if (typeof result === "string") {
 			ctx.refused.set(model.symbol, model.version);
 			skip(ctx, model, result);
-			return [];
+			return;
 		}
 		hierarchy = result;
 		ctx.hierarchies.set(model.symbol, hierarchy);
 	}
+	for (const symbol of hierarchySymbols(hierarchy)) {
+		covered.add(symbol);
+	}
 	await auditOnce(ctx, model, hierarchy.manifest.weights.sha256);
 	await decideHierarchy(ctx, model, hierarchy, highWater);
-	return hierarchySymbols(hierarchy);
 }
 
 /**
@@ -624,11 +627,9 @@ export function createDecisionTick(deps: Deps) {
 		const covered = new Set<string>();
 		for (const model of deps.promoted) {
 			if (highWater && model.symbol === ALLOCATOR_MODEL_SYMBOL) {
-				await guarded(model, async () => {
-					for (const symbol of await runAllocator(ctx, model, highWater)) {
-						covered.add(symbol);
-					}
-				});
+				await guarded(model, () =>
+					runAllocator(ctx, model, highWater, covered)
+				);
 			}
 		}
 		// Models of one symbol stay in order (its sends and `decided` mark); symbols run in parallel.
