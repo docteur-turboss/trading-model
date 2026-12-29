@@ -111,7 +111,12 @@ tests:
       # `for`. A daily-job series, however old, is not an incremental archive.
       - series: 'backup_last_success_timestamp{job="backup-metrics",component="mysql-binlog",run="incremental"}'
         values: '0x59 3600x140'
+      - series: 'backup_last_success_timestamp{job="backup-metrics",component="manifest",run="incremental"}'
+        values: '0x59 3600x140'
       - series: 'backup_last_success_timestamp{job="backup-metrics",component="mysql"}'
+        values: '0x3100'
+      # A failing second bucket is BackupOffsiteCopyFailed, not a stale archive.
+      - series: 'backup_last_success_timestamp{job="backup-metrics",component="offsite-secondary",run="incremental"}'
         values: '0x3100'
 
       - series: 'kube_deployment_spec_replicas{job="kube-state-metrics",namespace="trading-model",deployment="mysql-router"}'
@@ -352,6 +357,22 @@ tests:
       - eval_time: 190m
         alertname: BackupIncrementalMissing
         exp_alerts: []
+      - eval_time: 150m
+        alertname: BackupIncrementalStale
+        exp_alerts: []
+      - eval_time: 190m
+        alertname: BackupIncrementalStale
+        exp_alerts:
+          - exp_labels: {severity: critical, component: mysql-binlog, job: backup-metrics, run: incremental}
+            exp_annotations:
+              summary: 'Point-in-time archive stale: mysql-binlog'
+              description: 'No mysql-binlog archive for more than 2 hours (db-backup-incremental runs every 30 min): the 1 h RPO is no longer met.'
+              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
+          - exp_labels: {severity: critical, component: manifest, job: backup-metrics, run: incremental}
+            exp_annotations:
+              summary: 'Point-in-time archive stale: manifest'
+              description: 'No manifest archive for more than 2 hours (db-backup-incremental runs every 30 min): the 1 h RPO is no longer met.'
+              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
       - eval_time: 5m
         alertname: KubeWorkloadUnavailable
         exp_alerts: []
@@ -871,7 +892,7 @@ tests:
       - eval_time: 200m
         alertname: SLOErrorBudgetLow
         exp_alerts:
-          - exp_labels: {severity: warning, slo: availability, job: model-evaluator}
+          - exp_labels: {severity: warning, slo: availability, job: model-evaluator, source: http}
             exp_annotations:
               summary: 'Error budget of model-evaluator below 20%'
               description: 'Less than 20% of the 30d availability error budget (99%) remains: full change freeze except critical fixes and rollbacks (slo.md, Error Budget Policy).'
@@ -880,25 +901,55 @@ tests:
       - expr: round((1 - slo:sli_error:ratio_rate30d / 0.01) * 100)
         eval_time: 200m
         exp_samples:
-          - labels: '{job="api-gateway"}'
+          - labels: '{job="api-gateway",source="http"}'
             value: 100
-          - labels: '{job="model-evaluator"}'
+          - labels: '{job="model-evaluator",source="http"}'
             value: 10.0
 
-  - name: error budget ignores an old failed hour of a bus-only service
+  - name: error budget weights a quiet failed hour by its traffic
     interval: 5m
     input_series:
-      # Bus service: a 20 min burst with 30% of 5xx, then no HTTP traffic with up 1 for 50h.
+      # One request that fails in a quiet hour, then 1000 requests per step without error for 50h: the budget stays full.
       - series: 'http_requests_total{job="audit-logger",instance="a",path="/c",status="500"}'
-        values: '0+30x4 _x596'
+        values: '0 1x599'
       - series: 'http_requests_total{job="audit-logger",instance="a",path="/c",status="200"}'
-        values: '0+70x4 _x596'
+        values: '0 0 0 0+1000x597'
       - series: 'up{job="audit-logger",instance="a"}'
         values: '1x600'
     alert_rule_test:
       - eval_time: 50h
         alertname: SLOErrorBudgetLow
         exp_alerts: []
+
+  - name: error budget probe fallback only for a service without requests
+    interval: 5m
+    input_series:
+      # api-gateway: down 4h, no request, probes fail -> source="probe". audit-logger: one restart (up 0) but traffic keeps flowing -> no probe series.
+      - series: 'up{job="api-gateway",instance="a"}'
+        values: '1x12 0x60'
+      - series: 'probe_success{job="blackbox-exporter",service="api-gateway",instance="a"}'
+        values: '0x72'
+      - series: 'up{job="audit-logger",instance="a"}'
+        values: '1x12 0 1x59'
+      - series: 'probe_success{job="blackbox-exporter",service="audit-logger",instance="a"}'
+        values: '0x72'
+      - series: 'http_requests_total{job="audit-logger",instance="a",path="/c",status="200"}'
+        values: '0+100x72'
+    alert_rule_test:
+      - eval_time: 6h
+        alertname: SLOErrorBudgetLow
+        exp_alerts:
+          - exp_labels: {severity: warning, slo: availability, job: api-gateway, source: probe}
+            exp_annotations:
+              summary: 'Error budget of api-gateway below 20%'
+              description: 'Less than 20% of the 30d availability error budget (99%) remains: full change freeze except critical fixes and rollbacks (slo.md, Error Budget Policy).'
+              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#slo-error-budget-low'
+    promql_expr_test:
+      - expr: slo:sli_error:ratio_rate30d{source="probe"}
+        eval_time: 6h
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate30d{job="api-gateway",source="probe"}'
+            value: 1
 
   - name: scenarios on disjoint metrics (11)
     interval: 5m

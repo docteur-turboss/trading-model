@@ -42,27 +42,34 @@ export class EncoderNetwork {
 		}));
 	}
 
-	forward(input: Float32Array): EncoderContext {
+	/** `reuse`: a context of this network the caller no longer reads; its arrays are overwritten. */
+	forward(input: Float32Array, reuse?: EncoderContext): EncoderContext {
 		const encoders = this._encoders.map((encoder, index) => {
 			const { inputs } = encoder;
-			const own = new Float32Array(inputs.length);
+			const own =
+				reuse?.encoders[index].input ?? new Float32Array(inputs.length);
 			for (let i = 0; i < inputs.length; i++) {
 				own[i] = input[inputs[i]];
 			}
-			return this._parts[index].forward.forward(own);
+			return this._parts[index].forward.forward(own, reuse?.encoders[index]);
 		});
 		const state = input.subarray(this._marketSize);
-		const headInput = new Float32Array(
-			encoders.reduce((sum, context) => sum + context.output.length, 0) +
-				state.length
-		);
+		const headInput =
+			reuse?.head.input ??
+			new Float32Array(
+				encoders.reduce((sum, context) => sum + context.output.length, 0) +
+					state.length
+			);
 		let offset = 0;
 		for (const context of encoders) {
 			headInput.set(context.output, offset);
 			offset += context.output.length;
 		}
 		headInput.set(state, offset);
-		const head = this._parts[encoders.length].forward.forward(headInput);
+		const head = this._parts[encoders.length].forward.forward(
+			headInput,
+			reuse?.head
+		);
 		return { encoders, head, output: head.output };
 	}
 

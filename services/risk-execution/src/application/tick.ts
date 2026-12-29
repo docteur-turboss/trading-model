@@ -18,9 +18,7 @@ export async function runTick(
 	ctx.markPrices(prices);
 	rollDay(ctx.state, now, limits.haltAgeMs);
 	for (const order of Object.values(ctx.state.orders).filter(isOpen)) {
-		if (order.status !== "accepted") {
-			await orders.resolve(order);
-		}
+		await orders.resolve(order);
 		if (isOpen(order) && now - order.createdAt > limits.orderTtlMs) {
 			await orders.expire(order);
 		}

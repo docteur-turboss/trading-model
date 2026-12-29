@@ -170,7 +170,7 @@ describe("admission of a model (ADR-0069)", () => {
 		}));
 	};
 	const testMeta = (barsPerYear: number) =>
-		({ evaluatedOn: "test", pnlCurve: CURVE, barsPerYear }) as never;
+		({ evaluatedOn: "test", pnlCurve: CURVE, barsPerYear, trades: 1 }) as never;
 
 	it.each([
 		["above every threshold and buy and hold", 100, [5, 4, 3, 2], true],
@@ -199,7 +199,12 @@ describe("admission of a model (ADR-0069)", () => {
 		"test drawdown of %s on 1000 cash: admissible %s (5 % cap)",
 		(scale, ok) => {
 			const curve = new EpisodeScores(CURVE.values.map((v) => v * scale));
-			const meta = { evaluatedOn: "test", pnlCurve: curve, barsPerYear: 100 };
+			const meta = {
+				evaluatedOn: "test",
+				pnlCurve: curve,
+				barsPerYear: 100,
+				trades: 1,
+			};
 			expect(
 				assessAdmission(meta as never, bars([5, 4, 3, 2]), 1)?.admissible
 			).toBe(ok);
@@ -237,8 +242,8 @@ describe("admission of a model (ADR-0069)", () => {
 		}
 	);
 
-	it("is never admissible when the model never traded", () => {
-		const meta = { ...(testMeta(100) as object), trades: 0 } as never;
+	it.each([0, undefined])("is never admissible when trades is %s", (trades) => {
+		const meta = { ...(testMeta(100) as object), trades } as never;
 		expect(assessAdmission(meta, bars([5, 4, 3, 2]), 1)?.admissible).toBe(
 			false
 		);

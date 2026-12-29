@@ -23,6 +23,7 @@ import {
 import { mutateWeights } from "./evolution-engine";
 import type { WindowSet } from "./generation-types";
 import type { LamarckGenome, MarketStep } from "./genome";
+import { encoded } from "./rl-backend";
 import type { DeepReadonly } from "./shared-types";
 
 /** One bar every asset of the sector has: each analyst's signal at the widest N, each asset's next-bar return. */
@@ -75,7 +76,7 @@ export function sectorBars(
 		);
 		const signals = rows.map(([step], idx) =>
 			toAssetSignal(
-				nets[idx].forward(step.features.toFloat32Array(), 0).output,
+				nets[idx].forward(encoded(step.features), 0).output,
 				width,
 				(analysts[idx] as Partial<AnalystGenome>).analyst
 			)

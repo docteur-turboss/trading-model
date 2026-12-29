@@ -1,7 +1,11 @@
+import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, jest } from "@jest/globals";
 
 const read = jest.fn<(...args: any[]) => any>();
 jest.mock("@trading-model/model-runtime/model-artifact-reader", () => ({
+	MANIFEST_FILE: "manifest.json",
 	readModelManifest: (...args: unknown[]) => read(...args),
 }));
 
@@ -43,5 +47,26 @@ describe("TrainerAdmission reads the artifact store", () => {
 	it("rejects an unreadable manifest, so the caller fails closed", async () => {
 		read.mockRejectedValueOnce(new SyntaxError("Unexpected end of JSON input"));
 		await expect(admission()).rejects.toThrow(SyntaxError);
+	});
+
+	it("reads an unchanged manifest once, and again once rewritten or removed", async () => {
+		const root = await mkdtemp(join(tmpdir(), "admission-"));
+		const file = join(root, "BTCUSDT", "v1", "manifest.json");
+		await mkdir(join(root, "BTCUSDT", "v1"), { recursive: true });
+		await writeFile(file, "{}");
+		const adapter = new TrainerAdmission(root);
+		read.mockReset().mockResolvedValue({ admission: { admissible: true } });
+		await adapter.admission("BTCUSDT", "v1");
+		await adapter.admission("BTCUSDT", "v1");
+		expect(read).toHaveBeenCalledTimes(1);
+		await utimes(file, 1, 1);
+		await adapter.admission("BTCUSDT", "v1");
+		expect(read).toHaveBeenCalledTimes(2);
+		await rm(root, { recursive: true });
+		read.mockResolvedValue(undefined);
+		expect(await adapter.admission("BTCUSDT", "v1")).toMatchObject({
+			admissible: false,
+		});
+		expect(read).toHaveBeenCalledTimes(3);
 	});
 });

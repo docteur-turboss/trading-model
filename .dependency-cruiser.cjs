@@ -12,7 +12,7 @@ const ENTRIES = readdirSync(join(__dirname, "services"))
 		const { main, bin = {} } = require(`./services/${name}/package.json`);
 		return [main, ...Object.values(bin)].map((target) => `^services/${name}/${target.replace(/^\.\/dist\/(.*)\.js$/, "src/$1.ts")}$`);
 	});
-ENTRIES.push("^services/trader-trainer/src/adapters/outbound/training-worker/training-worker\\.ts$");
+ENTRIES.push("^services/trader-trainer/src/adapters/inbound/training-worker/training-worker\\.ts$");
 /** A service src directory named `dir` at any depth. */
 const layer = (dir) => `^services/[^/]+/src/(${dir}/|.*/${dir}/)`;
 
@@ -36,13 +36,7 @@ module.exports = {
 			// A bin (signal-backfill) wires its adapters by dynamic import, as a composition root.
 			to: { path: "/(adapters|infrastructure)/", dependencyTypesNot: ["dynamic-import"] },
 		},
-		{
-			name: "outbound-not-to-application",
-			severity: "error",
-			// Baseline: the trainer worker runs application/training-session in its thread (issue #4783 follow-up).
-			from: { path: "/src/adapters/outbound/", pathNot: "/trader-trainer/src/adapters/outbound/training-worker/" },
-			to: { path: "/src/application/" },
-		},
+		{ name: "outbound-not-to-application", severity: "error", from: { path: "/src/adapters/outbound/" }, to: { path: "/src/application/" } },
 		{
 			name: "domain-pure",
 			severity: "error",

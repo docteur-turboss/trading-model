@@ -75,6 +75,18 @@ describe("env", () => {
 		expect(consoleSpy.mock.calls.flat().join(" ")).toContain(name);
 	});
 
+	it("should refuse an http BINANCE_BASE_URL with a dotted host in production only", () => {
+		const url = "http://api.binance.com";
+		expect(load({ BINANCE_BASE_URL: url }).BINANCE_BASE_URL).toBe(url);
+		expect(() =>
+			load({ BINANCE_BASE_URL: url, NODE_ENV: "production" })
+		).toThrow();
+		const stub = "http://binance-stub:8080";
+		expect(
+			load({ BINANCE_BASE_URL: stub, NODE_ENV: "production" }).BINANCE_BASE_URL
+		).toBe(stub);
+	});
+
 	it("should refuse binance.vision in production only (ADR-0026)", () => {
 		const vision = "https://data-api.binance.vision";
 		expect(load({ BINANCE_BASE_URL: vision }).BINANCE_BASE_URL).toBe(vision);

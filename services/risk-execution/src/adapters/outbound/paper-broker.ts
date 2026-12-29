@@ -25,7 +25,7 @@ interface Ledger {
  * shortcut: fills are all-or-nothing, partial fills come with a real adapter.
  */
 export class PaperBroker implements BrokerPort {
-	private _ledger: Ledger | null = null;
+	private _ledger: Promise<Ledger> | null = null;
 	private _saved: Promise<unknown> = Promise.resolve();
 
 	constructor(
@@ -36,12 +36,16 @@ export class PaperBroker implements BrokerPort {
 		private readonly _now: () => number = Date.now
 	) {}
 
-	private async _load(): Promise<Ledger> {
-		this._ledger ??= (await this._store.load()) ?? {
-			cash: this._capital,
-			positions: {},
-			orders: {},
-		};
+	// The promise, not the ledger: two first calls must share one loaded object.
+	private _load(): Promise<Ledger> {
+		this._ledger ??= this._store.load().then(
+			(ledger) => ledger ?? { cash: this._capital, positions: {}, orders: {} },
+			(error: unknown) => {
+				// A failed load is not kept: the next call reads the store again.
+				this._ledger = null;
+				throw error;
+			}
+		);
 		return this._ledger;
 	}
 
@@ -96,7 +100,17 @@ export class PaperBroker implements BrokerPort {
 				(ledger.positions[order.symbol] ?? 0) + sign * order.quantity;
 		}
 		ledger.orders[order.clientOrderId] = view;
-		await this._save(ledger);
+		try {
+			await this._save(ledger);
+		} catch (error) {
+			// Not written: undo this fill only, a concurrent call may have changed the ledger.
+			if (marketable) {
+				ledger.cash += sign * view.quoteQty + view.fee;
+				ledger.positions[order.symbol] -= sign * order.quantity;
+			}
+			delete ledger.orders[order.clientOrderId];
+			throw error;
+		}
 		return view;
 	}
 

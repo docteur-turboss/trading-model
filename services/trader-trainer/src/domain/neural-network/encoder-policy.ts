@@ -29,8 +29,15 @@ export class EncoderPolicy {
 		this._layers = [...encoders, head].flatMap((part) => part.layers);
 	}
 
-	forward(input: Float32Array): EncoderContext {
-		return this._network.forward(input);
+	forward(
+		input: Float32Array,
+		slot?: 0 | 1 | { output: Float32Array }
+	): EncoderContext {
+		// A numeric slot has no scratch here: only a previous result is reused.
+		return this._network.forward(
+			input,
+			typeof slot === "object" ? (slot as EncoderContext) : undefined
+		);
 	}
 
 	trainFrom(context: { output: Float32Array }, targets: Float32Array): void {
