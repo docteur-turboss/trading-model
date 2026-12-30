@@ -1,4 +1,5 @@
 export enum ServiceInstanceName {
+	AdminInterfaceService = "admin-interface",
 	ApiGatewayService = "api-gateway",
 	AuditLoggerService = "audit-logger",
 	DecisionConsumerService = "decision-consumer",

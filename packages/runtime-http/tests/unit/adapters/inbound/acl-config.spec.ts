@@ -8,6 +8,7 @@ describe("DEFAULT_ACL", () => {
 		[ServiceInstanceName.TraderTrainerService, ["api-gateway"]],
 		[ServiceInstanceName.AuditLoggerService, ["api-gateway"]],
 		[ServiceInstanceName.ApiGatewayService, ["edge-proxy"]],
+		[ServiceInstanceName.AdminInterfaceService, ["edge-proxy"]],
 		// Only the decision consumer (and the operator) sends intents.
 		[
 			ServiceInstanceName.RiskExecutionService,

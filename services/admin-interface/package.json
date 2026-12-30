@@ -1,0 +1,29 @@
+{
+  "name": "admin-interface",
+  "version": "3.14.1",
+  "description": "Owner's admin interface: serves the page and its static files over mTLS (ADR-0100)",
+  "license": "ISC",
+  "type": "commonjs",
+  "main": "./dist/application/index.js",
+  "scripts": {
+    "test": "jest",
+    "test:coverage": "jest --coverage",
+    "build": "tsc"
+  },
+  "dependencies": {
+    "@trading-model/primitives": "*",
+    "@trading-model/runtime-http": "*",
+    "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "@jest/globals": "^30.5.2",
+    "@types/express": "^5.0.6",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^26.6.12",
+    "jest": "^30.5.2",
+    "jest-environment-node": "^30.5.2",
+    "ts-jest": "^29.4.15",
+    "ts-node": "^10.9.2",
+    "typescript": "^6.0.3"
+  }
+}

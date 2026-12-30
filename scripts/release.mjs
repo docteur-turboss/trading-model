@@ -57,6 +57,7 @@ const GITMOJI_MAP = {
 };
 
 const SCOPE_TO_PACKAGE = {
+	"admin-interface": "services/admin-interface",
 	http: "packages/runtime-http",
 	"messaging-client": "packages/messaging-client",
 	broker: "packages/messaging-client",
