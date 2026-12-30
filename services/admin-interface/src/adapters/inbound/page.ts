@@ -1,46 +1,101 @@
-/** Sections of the shared layout, in the order of the mockups (docs/design/admin-interface). */
+/** Product name, written once: the page title, the menu and the phone header read it from here. */
+const PRODUCT_NAME = "Sentinelle";
+
+/** Sections of the shared layout, in the order of the mockups (docs/design/admin-interface); `icon` is an SVG path, `short` the phone tab label. */
 export const SECTIONS = [
-	{ path: "/", label: "Accueil", tab: true },
-	{ path: "/taches", label: "Tâches", tab: false },
-	{ path: "/portefeuille", label: "Portefeuille", tab: true },
-	{ path: "/infrastructure", label: "Infrastructure", tab: true },
-	{ path: "/risque", label: "Risque", tab: true },
-	{ path: "/journal", label: "Journal", tab: false },
+	{
+		path: "/",
+		label: "Accueil",
+		tab: true,
+		icon: "M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10",
+	},
+	{
+		path: "/taches",
+		label: "Tâches",
+		tab: false,
+		icon: "M9 6h12M9 12h12M9 18h12M3 6l1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17",
+	},
+	{
+		path: "/portefeuille",
+		label: "Portefeuille",
+		tab: true,
+		icon: "M3 7h16a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2zM3 7V5a2 2 0 012-2h12M16 14h2",
+	},
+	{
+		path: "/infrastructure",
+		label: "Infrastructure",
+		short: "Infra",
+		tab: true,
+		icon: "M12 7v5M12 12l-6 6M12 12l6 6M12 3a2 2 0 100 4 2 2 0 000-4zM5 18a2 2 0 100 4 2 2 0 000-4zM19 18a2 2 0 100 4 2 2 0 000-4z",
+	},
+	{
+		path: "/risque",
+		label: "Risque",
+		tab: true,
+		icon: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",
+	},
+	{
+		path: "/journal",
+		label: "Journal",
+		tab: false,
+		icon: "M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3zM5 17a3 3 0 013-3h11",
+	},
 ];
 
-const link = (section: (typeof SECTIONS)[number]) =>
-	`<li><a href="${section.path}">${section.label}</a></li>`;
+const FLASK =
+	"M9 3h6M10 3v6L4.5 19a1.5 1.5 0 001.3 2h12.4a1.5 1.5 0 001.3-2L14 9V3M7.5 15h9";
+const drawIcon = (path: string) =>
+	`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
 
-/** The shell of every page: side menu on a computer, four tabs on a phone, mode badge, update time. */
-export const PAGE_HTML = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sentinelle</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script></head><body><nav class="menu" aria-label="Navigation principale"><strong>Sentinelle</strong><ul>${SECTIONS.map(link).join("")}</ul></nav><header><span class="badge">Simulation</span><span id="updated" hidden>Mis à jour à <time></time></span></header><main id="main"></main><nav class="tabs" aria-label="Onglets"><ul>${SECTIONS.filter(
+const link = (section: (typeof SECTIONS)[number], tab = false) =>
+	`<li><a href="${section.path}">${drawIcon(section.icon)}<span>${tab ? (section.short ?? section.label) : section.label}</span></a></li>`;
+
+/** The shell of every page: side menu on a computer, four tabs on a phone, title, mode badge, update time. */
+export const PAGE_HTML = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${PRODUCT_NAME}</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script></head><body><nav class="menu" aria-label="Navigation principale"><strong>${PRODUCT_NAME}</strong><ul>${SECTIONS.map((section) => link(section)).join("")}</ul></nav><header><h1 id="title"></h1><span class="brand">${PRODUCT_NAME}</span><div class="status"><span class="badge">${drawIcon(FLASK)}Simulation</span><span id="updated" hidden><i class="dot"></i><span class="lbl">Mis à jour à </span><time></time></span></div></header><main id="main"></main><nav class="tabs" aria-label="Onglets"><ul>${SECTIONS.filter(
 	(section) => section.tab
 )
-	.map(link)
+	.map((section) => link(section, true))
 	.join("")}</ul></nav></body></html>`;
 
 /** Design tokens of design-system.md as CSS variables; green, orange and red are for states only. */
-export const PAGE_CSS = `:root{--bg:#0d141c;--surface:#192028;--surface-high:#242b33;--text:#dce3ee;--text-2:#c3c6d1;--line:#43474f;--primary:#a7c8ff;--ok:#4ae176;--warn:#ffb95f;--error:#ffb3ad;--gap-xs:4px;--gap-sm:8px;--gap-md:12px;--gap-lg:16px;--gap-xl:24px;--radius:6px;--radius-sm:4px;--text-size:14px;--menu-width:224px;--tabs-height:56px}
+export const PAGE_CSS = `@font-face{font-family:"Red Hat Display";font-weight:600;font-display:swap;src:url(/fonts/red-hat-display-600.woff2) format("woff2")}
+@font-face{font-family:"Commissioner";font-weight:400;font-display:swap;src:url(/fonts/commissioner-400.woff2) format("woff2")}
+@font-face{font-family:"Commissioner";font-weight:500;font-display:swap;src:url(/fonts/commissioner-500.woff2) format("woff2")}
+@font-face{font-family:"Red Hat Mono";font-weight:400;font-display:swap;src:url(/fonts/red-hat-mono-400.woff2) format("woff2")}
+:root{--font-display:"Red Hat Display",system-ui,sans-serif;--font-mono:"Red Hat Mono",ui-monospace,monospace;--bg:#0d141c;--surface:#192028;--surface-high:#242b33;--text:#dce3ee;--text-2:#c3c6d1;--line:#43474f;--primary:#a7c8ff;--ok:#4ae176;--warn:#ffb95f;--error:#ffb3ad;--gap-xs:4px;--gap-sm:8px;--gap-md:12px;--gap-lg:16px;--gap-xl:24px;--radius:6px;--radius-sm:4px;--text-size:14px;--menu-width:224px;--tabs-height:56px}
 @media (max-width:899px){:root{--text-size:15px}}
-body{margin:0;background:var(--bg);color:var(--text);font:400 var(--text-size)/1.5 system-ui,sans-serif}
+body{margin:0;background:var(--bg);color:var(--text);font:400 var(--text-size)/1.5 Commissioner,system-ui,sans-serif}
 a{color:var(--text-2);text-decoration:none;border-radius:var(--radius-sm)}
 a:hover{color:var(--text)}
 a:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
 a[aria-current=page]{color:var(--text);background:var(--surface-high)}
+svg{flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 ul{list-style:none;margin:0;padding:0}
-header{display:flex;align-items:center;gap:var(--gap-lg);padding:var(--gap-md) var(--gap-lg);border-bottom:1px solid var(--line)}
+header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--gap-sm) var(--gap-md);padding:var(--gap-md) var(--gap-lg);border-bottom:1px solid var(--line)}
+h1,.brand,.menu strong{margin:0;font:600 16px/22px var(--font-display)}
+h1{display:none}
+.lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#updated[hidden]{display:none}
+.status,.badge,#updated{display:flex;align-items:center;gap:var(--gap-sm)}
+.status{flex-wrap:wrap;gap:var(--gap-md)}
 .badge{border:1px solid var(--line);border-radius:var(--radius-sm);padding:var(--gap-xs) var(--gap-sm);font-weight:500}
-time{font-variant-numeric:tabular-nums}
+.badge svg{width:16px;height:16px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--warn)}
+time{font:400 var(--text-size) var(--font-mono);font-variant-numeric:tabular-nums}
 main{padding:var(--gap-lg)}
-.menu a,.tabs a{display:block;min-height:44px;box-sizing:border-box;padding:var(--gap-sm) var(--gap-md);line-height:28px}
+.menu a,.tabs a{display:flex;align-items:center;box-sizing:border-box;font-weight:500}
+.menu a{gap:var(--gap-sm);height:40px;padding:0 var(--gap-sm)}
 .menu{display:none;position:fixed;inset:0 auto 0 0;width:var(--menu-width);box-sizing:border-box;padding:var(--gap-xl) var(--gap-lg);border-right:1px solid var(--line)}
 .menu strong{display:block;margin-bottom:var(--gap-xl)}
 .tabs{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--line)}
-.tabs ul{display:grid;grid-template-columns:repeat(4,1fr);text-align:center}
-.tabs a{min-height:var(--tabs-height)}
+.tabs ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.tabs a{flex-direction:column;justify-content:center;gap:var(--gap-xs);min-height:var(--tabs-height);padding:var(--gap-sm) var(--gap-xs)}
+.tabs a[aria-current=page]{color:var(--primary);background:none}
 body{padding-bottom:var(--tabs-height)}
-@media (min-width:900px){.menu{display:block}.tabs{display:none}body{padding:0 0 0 var(--menu-width)}}`;
+@media (min-width:900px){.menu{display:block}.tabs,.brand{display:none}h1{display:block}header{margin:0 var(--gap-xl);padding:var(--gap-lg) 0 var(--gap-md)}.lbl{position:static;width:auto;height:auto;clip-path:none}body{padding:0 0 0 var(--menu-width)}}`;
 
 /** Marks the current section, and shows the time of the last answer (its `Date` header) or that the update failed. */
-export const PAGE_JS = `for(const a of document.querySelectorAll("nav a"))if(a.pathname===location.pathname)a.setAttribute("aria-current","page");
+export const PAGE_JS = `const title=document.getElementById("title");
+for(const a of document.querySelectorAll("nav a"))if(a.pathname===location.pathname){a.setAttribute("aria-current","page");if(a.closest(".menu"))title.textContent=a.textContent}
 const u=document.getElementById("updated");
 fetch("/api/tasks").then((r)=>{const d=new Date(r.headers.get("date"));if(!r.ok||isNaN(d))throw new Error("no answer");u.querySelector("time").textContent=d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}).catch(()=>{u.textContent="Mise à jour impossible"}).finally(()=>{u.hidden=false});`;
