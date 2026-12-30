@@ -1058,6 +1058,55 @@
 			},
 			"cash": {
 				"type": "number"
+			},
+			"analysts": {
+				"type": "array",
+				"items": {
+					"type": "object",
+					"properties": {
+						"sector": {
+							"type": "string",
+							"minLength": 1
+						},
+						"symbol": {
+							"type": "string",
+							"minLength": 1
+						},
+						"output": {
+							"type": "string",
+							"enum": [
+								"distribution",
+								"vector"
+							]
+						},
+						"view": {
+							"type": "number"
+						},
+						"confidence": {
+							"type": "number",
+							"minimum": 0,
+							"maximum": 1
+						},
+						"horizon": {
+							"type": "integer",
+							"exclusiveMinimum": 0,
+							"maximum": 9007199254740991
+						},
+						"bar": {
+							"type": "integer",
+							"minimum": -9007199254740991,
+							"maximum": 9007199254740991
+						}
+					},
+					"required": [
+						"sector",
+						"symbol",
+						"output",
+						"view",
+						"confidence",
+						"bar"
+					]
+				}
 			}
 		},
 		"required": [
@@ -1066,7 +1115,8 @@
 			"bar",
 			"sectors",
 			"assets",
-			"cash"
+			"cash",
+			"analysts"
 		]
 	},
 	"decision.promotion.loaded": {

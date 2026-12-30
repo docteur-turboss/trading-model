@@ -10,13 +10,17 @@ import {
 } from "@trading-model/model-runtime/neural-network/type";
 import {
 	allocatorInputDim,
+	analystView,
 	managerInputDim,
 	replaySectors,
 } from "@trading-model/model-runtime/sector-replay";
 import { mountRoute } from "@trading-model/runtime-http/api-route/mount-route";
 import { ResponseProtocol } from "@trading-model/runtime-http/response-protocol";
 import express, { Router } from "express";
-import { DecisionEvent } from "../../packages/contracts/src/decision-events";
+import {
+	DECISION_EVENT_VALIDATORS,
+	DecisionEvent,
+} from "../../packages/contracts/src/decision-events";
 import { RedisMessageJournal } from "../../packages/messaging-client/src/bus/redis-journal";
 import { StreamRedis } from "../../packages/messaging-client/tests/fixtures/stream-redis";
 import { createMessageHandler } from "../../services/audit-logger/src/adapters/inbound/subscription/audit-subscriber";
@@ -333,6 +337,7 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 		await new Promise((resolve) => setTimeout(resolve, 50));
 		await auditLogger.stop();
 		let share = 0;
+		let signal: number[] = [];
 		replaySectors({
 			sectors: [
 				{
@@ -346,8 +351,9 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 			allocator: { network: allocator, limits: ALLOCATOR_LIMITS },
 			testFrom: 0,
 			simulator: { ...SIMULATOR, maxExposureFraction: 0.1 },
-			onBar: ({ targets }) => {
+			onBar: ({ targets, signals }) => {
 				share = targets[0].share;
+				signal = signals[0];
 			},
 		});
 		expect(decided()).toEqual([
@@ -365,6 +371,15 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 					],
 					assets: [{ symbol: "BTCUSDT", share }],
 					cash: 1 - share,
+					analysts: [
+						{
+							sector: "sector.s",
+							symbol: "BTCUSDT",
+							output: "distribution",
+							...analystView(signal),
+							bar: BAR,
+						},
+					],
 				},
 			}),
 		]);
@@ -376,5 +391,34 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 		const target = (share * CAPITAL) / 60_000;
 		expect(quantity).toBeLessThanOrEqual(target);
 		expect(quantity).toBeGreaterThan(0.98 * target);
+	});
+
+	it("keeps a decision of 2 400 assets under 1 MiB (#5210)", () => {
+		const symbols = Array.from({ length: 2400 }, (_, idx) => `ASSET${idx}USDT`);
+		const decision = DECISION_EVENT_VALIDATORS[
+			DecisionEvent.AllocationDecided
+		].parse({
+			symbol: "allocator.default",
+			version: "v1",
+			bar: BAR,
+			sectors: [{ symbol: "sector.s", before: 1 / 3, after: 1 / 7 }],
+			assets: symbols.map((symbol) => ({
+				symbol,
+				share: 1 / 2401,
+				reason: "below-min-gap",
+			})),
+			cash: 1 / 2401,
+			analysts: symbols.map((symbol) => ({
+				sector: "sector.crypto.layer-1",
+				symbol,
+				output: "vector",
+				view: -0.5,
+				confidence: 1 / 3,
+				horizon: 24,
+				bar: BAR,
+			})),
+		});
+		// Measured 2026-12-30: 569 189 bytes, linear in the assets (about 240 per asset).
+		expect(Buffer.byteLength(JSON.stringify(decision))).toBeLessThan(2 ** 20);
 	});
 });

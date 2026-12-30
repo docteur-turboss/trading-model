@@ -34,6 +34,23 @@ export const DECISION_EVENT_VALIDATORS = {
 		assets: z.array(share.extend({ reason: z.string().min(1).optional() })),
 		/** 1 minus the asset shares. */
 		cash: z.number(),
+		/**
+		 * View of each analyst on the bar: a vector analyst's score in [-1, 1], else its class
+		 * index from the lowest; `confidence`, the share it gives that view (not its accuracy).
+		 */
+		analysts: z.array(
+			z.object({
+				sector: z.string().min(1),
+				symbol: z.string().min(1),
+				output: z.enum(["distribution", "vector"]),
+				view: z.number(),
+				confidence: z.number().min(0).max(1),
+				/** Bars ahead the view is about. */
+				horizon: z.number().int().positive().optional(),
+				/** Open time of the candle the analyst read (ms). */
+				bar: z.number().int(),
+			})
+		),
 	}),
 };
 
