@@ -1,0 +1,332 @@
+<!DOCTYPE html><html lang="fr"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Journal — Sentinelle Sim</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#A7C8FF',
+        'on-primary': '#003060',
+        'primary-container': '#4A6FA5',
+        'on-primary-container': '#EDF1FF',
+        'secondary': '#BAC7E1',
+        'on-secondary': '#243145',
+        'secondary-container': '#3A475D',
+        'on-secondary-container': '#A8B6CF',
+        'tertiary': '#EDC065',
+        'on-tertiary': '#412D00',
+        'tertiary-container': '#8C6814',
+        'on-tertiary-container': '#FFF0D9',
+        'error': '#FFB3AD',
+        'on-error': '#68000A',
+        'error-container': '#930013',
+        'on-error-container': '#FFDAD7',
+        'ok': '#4AE176',
+        'on-ok': '#003915',
+        'ok-container': '#005321',
+        'on-ok-container': '#6BFF8F',
+        'warn': '#FFB95F',
+        'on-warn': '#472A00',
+        'warn-container': '#653E00',
+        'on-warn-container': '#FFDDB8',
+        'background': '#0D141C',
+        'on-background': '#DCE3EE',
+        'surface': '#0D141C',
+        'surface-dim': '#0D141C',
+        'surface-bright': '#333A43',
+        'surface-container-lowest': '#080F16',
+        'surface-container-low': '#151C24',
+        'surface-container': '#192028',
+        'surface-container-high': '#242B33',
+        'surface-container-highest': '#2E353E',
+        'on-surface': '#DCE3EE',
+        'surface-variant': '#43474F',
+        'on-surface-variant': '#C3C6D1',
+        'outline': '#8D919A',
+        'outline-variant': '#43474F',
+        'inverse-surface': '#DCE3EE',
+        'inverse-on-surface': '#2A313A',
+        'inverse-primary': '#395F94',
+      },
+      borderRadius: {
+        'xs': '2px',
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '24px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Red Hat Display"', 'sans-serif'],
+        'headline': ['"Red Hat Display"', 'sans-serif'],
+        'title': ['"Commissioner"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '46px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-lg': ['22px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'body-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-md': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-lg': ['20px', { lineHeight: '26px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'modal-enter': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'modal-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'modal-enter': 'ease-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+  <div class="min-h-[1024px] flex flex-col lg:flex-row max-w-[1440px] mx-auto" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- NAVIGATION COMMUNE À GAUCHE, FINE -->
+    <aside aria-label="Navigation principale" class="lg:w-56 shrink-0 border-b lg:border-b-0 lg:border-r border-outline-variant px-gutter-lg py-gutter-xl flex flex-col justify-between gap-gutter-xl">
+      <div class="flex flex-col gap-gutter-xl">
+        <div class="flex items-center gap-gutter-sm px-gutter-sm">
+          <span class="w-2.5 h-2.5 rounded-full bg-error shrink-0" aria-hidden="true"></span>
+          <span data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Sentinelle</span>
+        </div>
+
+        <nav aria-label="Sections">
+          <ul class="flex flex-row lg:flex-col flex-wrap gap-gutter-xs">
+            <li>
+              <a href="../accueil-desktop/Accueil.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low font-label text-label-lg transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">home</span>
+                <span data-design-text-token="label-lg">Accueil</span>
+              </a>
+            </li>
+            <li>
+              <a href="../taches-desktop/Taches.html" class="flex items-center justify-between gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low font-label text-label-lg transition-colors duration-state-change">
+                <span class="flex items-center gap-gutter-sm">
+                  <span class="material-symbols-outlined text-title-md" aria-hidden="true">checklist</span>
+                  <span data-design-text-token="label-lg">Tâches</span>
+                </span>
+                <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface-variant tabular-nums">(2)</span>
+              </a>
+            </li>
+            <li>
+              <a href="../portefeuille-desktop/Portefeuille.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low font-label text-label-lg transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">account_balance_wallet</span>
+                <span data-design-text-token="label-lg">Portefeuille</span>
+              </a>
+            </li>
+            <li>
+              <a href="../infrastructure-desktop/Infrastructure.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low font-label text-label-lg transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">hub</span>
+                <span data-design-text-token="label-lg">Infrastructure</span>
+              </a>
+            </li>
+            <li>
+              <a href="../risque-desktop/Risque.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low font-label text-label-lg transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">shield</span>
+                <span data-design-text-token="label-lg">Risque</span>
+              </a>
+            </li>
+            <li>
+              <a href="Journal.html" aria-current="page" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm bg-surface-container-high text-on-surface font-label text-label-lg">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">receipt_long</span>
+                <span data-design-text-token="label-lg">Journal</span>
+              </a>
+            </li>
+          </ul>
+        </nav>
+      </div>
+    </aside>
+
+    <!-- CONTENU PRINCIPAL -->
+    <div class="flex-1 min-h-[1024px] flex flex-col justify-between px-gutter-xl py-gutter-xl gap-gutter-xl" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+      <!-- BARRE SUPÉRIEURE DROITE COMMUNE -->
+      <header class="flex items-center justify-between gap-gutter-md border-b border-outline-variant pb-gutter-md">
+        <span data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Journal</span>
+
+        <div class="flex items-center gap-gutter-lg text-on-surface-variant shrink-0">
+          <span role="status" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-surface-container border border-outline-variant text-on-surface-variant">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">science</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Simulation</span>
+          </span>
+          <div class="flex items-center gap-gutter-sm" title="Reconnexion en cours">
+            <span class="w-2 h-2 rounded-full bg-warn shrink-0" aria-label="Reconnexion en cours"></span>
+            <span data-design-text-token="body-md" class="font-body text-body-md">Mis à jour à <time datetime="14:05" class="font-mono text-mono-md tabular-nums text-on-surface">14:05</time></span>
+          </div>
+        </div>
+      </header>
+
+      <!-- FILTRES + TABLEAU D'HISTORIQUE -->
+      <main class="flex-1 flex flex-col justify-between gap-gutter-lg">
+        <div class="flex flex-col gap-gutter-lg">
+          <div class="flex flex-wrap items-center justify-between gap-gutter-md border-b border-outline-variant pb-gutter-sm">
+            <div role="tablist" aria-label="Filtres du journal" class="flex flex-wrap items-center gap-gutter-sm">
+              <button type="button" role="tab" data-filter="tout" aria-selected="true" class="log-tab px-gutter-md py-gutter-xs rounded-xs bg-surface-container-high text-on-surface font-label text-label-md transition-colors duration-state-change">
+                <span data-design-text-token="label-md">Tout</span>
+              </button>
+              <button type="button" role="tab" data-filter="actions" aria-selected="false" class="log-tab px-gutter-md py-gutter-xs rounded-xs text-on-surface-variant hover:text-on-surface font-label text-label-md transition-colors duration-state-change">
+                <span data-design-text-token="label-md">Mes actions</span>
+              </button>
+              <button type="button" role="tab" data-filter="systeme" aria-selected="false" class="log-tab px-gutter-md py-gutter-xs rounded-xs text-on-surface-variant hover:text-on-surface font-label text-label-md transition-colors duration-state-change">
+                <span data-design-text-token="label-md">Système</span>
+              </button>
+              <button type="button" role="tab" data-filter="connexions" aria-selected="false" class="log-tab px-gutter-md py-gutter-xs rounded-xs text-on-surface-variant hover:text-on-surface font-label text-label-md transition-colors duration-state-change">
+                <span data-design-text-token="label-md">Connexions</span>
+              </button>
+            </div>
+            <span id="log-count" data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface-variant tabular-nums">6</span>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full border-collapse text-left">
+              <thead>
+                <tr class="border-b border-outline-variant text-on-surface-variant">
+                  <th scope="col" data-design-text-token="label-md" class="py-gutter-sm pr-gutter-lg font-label text-label-md">Heure</th>
+                  <th scope="col" data-design-text-token="label-md" class="py-gutter-sm pr-gutter-lg font-label text-label-md">Qui</th>
+                  <th scope="col" data-design-text-token="label-md" class="py-gutter-sm pr-gutter-lg font-label text-label-md">Action</th>
+                  <th scope="col" data-design-text-token="label-md" class="py-gutter-sm pr-gutter-lg font-label text-label-md">Motif</th>
+                  <th scope="col" data-design-text-token="label-md" class="py-gutter-sm font-label text-label-md">Résultat</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-outline-variant/60">
+                <tr data-category="systeme" class="log-row">
+                  <td data-design-text-token="mono-md" class="py-gutter-md pr-gutter-lg font-mono text-mono-md text-on-surface-variant tabular-nums">14:02</td>
+                  <td data-design-text-token="body-md" class="py-gutter-md pr-gutter-lg font-body text-body-md text-on-surface">Système</td>
+                  <td data-design-text-token="body-md" class="py-gutter-md pr-gutter-lg font-body text-body-md text-error">arrêt global</td>
+                  <td data-design-text-token="body-md" class="py-gutter-md pr-gutter-lg font-body text-body-md text-on-surface-variant">données trop anciennes</td>
+                  <td data-design-text-token="body-md" class="py-gutter-md font-body text-body-md text-on-surface">appliqué</td>
+                </tr>
+
+                <tr data-category="systeme" class="log-row">
+                  <td data-design-text-token="mono-md" class="py-gutter-md pr-gutter-lg font-mono text-mono-md text-on-surface-variant tabular-nums">14:02</td>
+                  <td data-design-text-token="body-md" class="py-gutter-md pr-gutter-lg font-body text-body-md text-on-surface">Système</td>
+                  <td data-design-text-token="body-md" class="py-gutter-md pr-gutter-lg font-body text-body-md text-warn">arrêt de BTCUSDT</td>
+                  <td data-design-text-token="body-md" class="py-gutter-md pr-gutter-lg font-body text-body-md text-on-surface-variant">données trop anciennes</td>
+                  <td data-design-text-token="body-md" class="py-gutter-md font-body text-body-md text-on-surface">appliqué</td>
+                </tr>
+
+                <tr data-category="systeme" class="log-row">
+                  <td data-design-text-token="mono-md" class="py-gutter-md pr-gutter-lg font-mono text-mono-md text-on-surface-variant tabular-nums">13:19</td>
+                  <td data-design-text-token="mono-md" class="py-gutter-md pr-gutter-lg font-mono text-mono-md text-on-surface">trader-trainer</td>
+                  <td data-design-text-token="body-md" class="py-gutter-md pr-gutter-lg font-body text-body-md text-on-surface">modèle BTCUSDT publié</td>
+                  <td data-design-text-token="body-md" class="py-gutter-md pr-gutter-lg font-body text-body-md text-on-surface-variant">—</td>
+                  <td data-design-text-token="body-md" class="py-gutter-md font-body text-body-md text-on-surface-variant">non admis</td>
+                </tr>
+
+                <tr data-category="systeme" class="log-row">
+                  <td data-design-text-token="mono-md" class="py-gutter-md pr-gutter-lg font-mono text-mono-md text-on-surface-variant tabular-nums">09:02</td>
+                  <td data-design-text-token="mono-md" class="py-gutter-md pr-gutter-lg font-mono text-mono-md text-on-surface">risk-execution</td>
+                  <td data-design-text-token="body-md" class="py-gutter-md pr-gutter-lg font-body text-body-md text-on-surface">limites de risque chargées</td>
+                  <td data-design-text-token="body-md" class="py-gutter-md pr-gutter-lg font-body text-body-md text-on-surface-variant">—</td>
+                  <td data-design-text-token="body-md" class="py-gutter-md font-body text-body-md text-on-surface-variant">—</td>
+                </tr>
+
+                <tr data-category="actions connexions" class="log-row">
+                  <td data-design-text-token="mono-md" class="py-gutter-md pr-gutter-lg font-mono text-mono-md text-on-surface-variant tabular-nums">08:55</td>
+                  <td data-design-text-token="body-md" class="py-gutter-md pr-gutter-lg font-body text-body-md text-on-surface">Administrateur</td>
+                  <td data-design-text-token="body-md" class="py-gutter-md pr-gutter-lg font-body text-body-md text-on-surface">connexion</td>
+                  <td data-design-text-token="body-md" class="py-gutter-md pr-gutter-lg font-body text-body-md text-on-surface-variant">—</td>
+                  <td data-design-text-token="body-md" class="py-gutter-md font-body text-body-md text-ok">empreinte vérifiée</td>
+                </tr>
+
+                <tr data-category="connexions" class="log-row">
+                  <td data-design-text-token="mono-md" class="py-gutter-md pr-gutter-lg font-mono text-mono-md text-on-surface-variant tabular-nums">08:54</td>
+                  <td data-design-text-token="body-md" class="py-gutter-md pr-gutter-lg font-body text-body-md text-on-surface">Inconnu</td>
+                  <td data-design-text-token="body-md" class="py-gutter-md pr-gutter-lg font-body text-body-md text-error">connexion refusée</td>
+                  <td data-design-text-token="body-md" class="py-gutter-md pr-gutter-lg font-body text-body-md text-on-surface-variant">—</td>
+                  <td data-design-text-token="body-md" class="py-gutter-md font-body text-body-md text-error">refusée</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- MENTION EN BAS -->
+        <footer class="border-t border-outline-variant pt-gutter-md flex items-center gap-gutter-sm text-on-surface-variant">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">lock</span>
+          <span data-design-text-token="body-md" class="font-body text-body-md">Le journal ne peut pas être modifié depuis cette interface</span>
+        </footer>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var tabs = document.querySelectorAll('.log-tab');
+      var rows = document.querySelectorAll('.log-row');
+      var countEl = document.getElementById('log-count');
+      tabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          var filter = tab.getAttribute('data-filter');
+          tabs.forEach(function (t) {
+            var s = t === tab;
+            t.setAttribute('aria-selected', s ? 'true' : 'false');
+            t.classList.toggle('bg-surface-container-high', s);
+            t.classList.toggle('text-on-surface', s);
+            t.classList.toggle('text-on-surface-variant', !s);
+          });
+          var visible = 0;
+          rows.forEach(function (row) {
+            var cats = row.getAttribute('data-category') || '';
+            var show = filter === 'tout' || cats.indexOf(filter) !== -1;
+            row.hidden = !show;
+            if (show) visible++;
+          });
+          if (countEl) countEl.textContent = String(visible);
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

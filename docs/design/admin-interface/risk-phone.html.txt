@@ -1,0 +1,314 @@
+<!DOCTYPE html><html lang="fr"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Risque — Téléphone — Sentinelle Sim</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#A7C8FF',
+        'on-primary': '#003060',
+        'primary-container': '#4A6FA5',
+        'on-primary-container': '#EDF1FF',
+        'secondary': '#BAC7E1',
+        'on-secondary': '#243145',
+        'secondary-container': '#3A475D',
+        'on-secondary-container': '#A8B6CF',
+        'tertiary': '#EDC065',
+        'on-tertiary': '#412D00',
+        'tertiary-container': '#8C6814',
+        'on-tertiary-container': '#FFF0D9',
+        'error': '#FFB3AD',
+        'on-error': '#68000A',
+        'error-container': '#930013',
+        'on-error-container': '#FFDAD7',
+        'ok': '#4AE176',
+        'on-ok': '#003915',
+        'ok-container': '#005321',
+        'on-ok-container': '#6BFF8F',
+        'warn': '#FFB95F',
+        'on-warn': '#472A00',
+        'warn-container': '#653E00',
+        'on-warn-container': '#FFDDB8',
+        'background': '#0D141C',
+        'on-background': '#DCE3EE',
+        'surface': '#0D141C',
+        'surface-dim': '#0D141C',
+        'surface-bright': '#333A43',
+        'surface-container-lowest': '#080F16',
+        'surface-container-low': '#151C24',
+        'surface-container': '#192028',
+        'surface-container-high': '#242B33',
+        'surface-container-highest': '#2E353E',
+        'on-surface': '#DCE3EE',
+        'surface-variant': '#43474F',
+        'on-surface-variant': '#C3C6D1',
+        'outline': '#8D919A',
+        'outline-variant': '#43474F',
+        'inverse-surface': '#DCE3EE',
+        'inverse-on-surface': '#2A313A',
+        'inverse-primary': '#395F94',
+      },
+      borderRadius: {
+        'xs': '2px',
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '24px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Red Hat Display"', 'sans-serif'],
+        'headline': ['"Red Hat Display"', 'sans-serif'],
+        'title': ['"Commissioner"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '46px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-lg': ['22px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'body-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-md': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-lg': ['20px', { lineHeight: '26px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'modal-enter': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'modal-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'modal-enter': 'ease-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased min-h-[884px]" data-stitch-vh="min-h-[884px]===min-h-screen">
+  <div class="min-h-[884px] w-full max-w-md mx-auto flex flex-col justify-between" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- EN-TÊTE MOBILE SOBRE -->
+    <header class="flex items-center justify-between gap-gutter-sm px-gutter-lg py-gutter-md border-b border-outline-variant">
+      <div class="flex items-center gap-gutter-sm">
+        <span class="w-2.5 h-2.5 rounded-full bg-error shrink-0" aria-hidden="true"></span>
+        <span data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Risque</span>
+      </div>
+
+      <div class="flex items-center gap-gutter-md shrink-0">
+        <span role="status" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-surface-container border border-outline-variant text-on-surface-variant">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">science</span>
+          <span data-design-text-token="body-md" class="font-body text-body-md">Simulation</span>
+        </span>
+        <div class="flex items-center gap-gutter-xs" title="Reconnexion en cours">
+          <span class="w-2 h-2 rounded-full bg-warn shrink-0" aria-label="Reconnexion en cours"></span>
+          <time datetime="14:05" data-design-text-token="title-md" class="font-mono text-title-md tabular-nums text-on-surface">14:05</time>
+        </div>
+      </div>
+    </header>
+
+    <!-- CONTENU PRINCIPAL -->
+    <main class="flex-1 flex flex-col gap-gutter-xl pt-gutter-xl">
+
+      <!-- ÉTAT DE L'ARRÊT GLOBAL -->
+      <section aria-label="État de l&#39;arrêt global" class="px-gutter-lg pb-gutter-md border-b border-outline-variant">
+        <div class="flex items-start gap-gutter-sm text-error">
+          <span class="w-2.5 h-2.5 rounded-full bg-error shrink-0 mt-1.5" aria-hidden="true"></span>
+          <span data-design-text-token="title-md" class="font-title text-title-md">Arrêt global actif depuis 14:02, cause : données trop anciennes</span>
+        </div>
+      </section>
+
+      <!-- LES 4 LIMITES EN JAUGES -->
+      <section aria-labelledby="limits-heading" class="px-gutter-lg flex flex-col gap-gutter-md pb-gutter-lg border-b border-outline-variant">
+        <h2 id="limits-heading" data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Limites</h2>
+
+        <div class="flex flex-col gap-gutter-md">
+          <div class="flex flex-col gap-gutter-xs">
+            <div class="flex items-baseline justify-between gap-gutter-sm">
+              <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Perte du jour</span>
+              <span data-design-text-token="title-md" class="font-mono text-title-md text-on-surface tabular-nums">0,00 % <span class="text-on-surface-variant">/ 1 %</span></span>
+            </div>
+            <div class="w-full h-3 bg-surface-container-highest rounded-xs overflow-hidden">
+              <div class="h-full bg-ok" style="width: 0%;"></div>
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-gutter-xs">
+            <div class="flex items-baseline justify-between gap-gutter-sm">
+              <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Baisse depuis le plus haut</span>
+              <span data-design-text-token="title-md" class="font-mono text-title-md text-on-surface tabular-nums">0,00 % <span class="text-on-surface-variant">/ 3 %</span></span>
+            </div>
+            <div class="w-full h-3 bg-surface-container-highest rounded-xs overflow-hidden">
+              <div class="h-full bg-ok" style="width: 0%;"></div>
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-gutter-xs">
+            <div class="flex items-baseline justify-between gap-gutter-sm">
+              <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Perte cumulée</span>
+              <span data-design-text-token="title-md" class="font-mono text-title-md text-on-surface tabular-nums">0,00 % <span class="text-on-surface-variant">/ 5 %</span></span>
+            </div>
+            <div class="w-full h-3 bg-surface-container-highest rounded-xs overflow-hidden">
+              <div class="h-full bg-ok" style="width: 0%;"></div>
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-gutter-xs">
+            <div class="flex items-baseline justify-between gap-gutter-sm">
+              <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Exposition</span>
+              <span data-design-text-token="title-md" class="font-mono text-title-md text-on-surface tabular-nums">0,00 % <span class="text-on-surface-variant">/ 10 %</span></span>
+            </div>
+            <div class="w-full h-3 bg-surface-container-highest rounded-xs overflow-hidden">
+              <div class="h-full bg-ok" style="width: 0%;"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- LES 3 ACTIONS GRISÉES AVEC LEUR RAISON -->
+      <section aria-labelledby="actions-heading" class="px-gutter-lg flex flex-col gap-gutter-md">
+        <h2 id="actions-heading" data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Actions</h2>
+
+        <div class="flex flex-col gap-gutter-md">
+          <div class="flex flex-col gap-gutter-xs">
+            <button type="button" disabled class="min-h-12 w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-sm bg-transparent text-error border border-error font-title text-title-md disabled:opacity-40 disabled:cursor-not-allowed">
+              <span class="material-symbols-outlined text-headline-md" aria-hidden="true">power_settings_new</span>
+              <span data-design-text-token="title-md">Arrêt d&#39;urgence</span>
+            </button>
+            <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant">Déjà actif</span>
+          </div>
+
+          <div class="flex flex-col gap-gutter-xs">
+            <button type="button" disabled class="min-h-12 w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-sm bg-surface-container-low text-on-surface border border-outline-variant font-title text-title-md disabled:opacity-40 disabled:cursor-not-allowed">
+              <span class="material-symbols-outlined text-headline-md" aria-hidden="true">restart_alt</span>
+              <span data-design-text-token="title-md">Réarmer</span>
+            </button>
+            <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant">Possible dès que les données sont à jour</span>
+          </div>
+
+          <div class="flex flex-col gap-gutter-xs">
+            <button type="button" disabled class="min-h-12 w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-sm bg-surface-container-low text-on-surface border border-outline-variant font-title text-title-md disabled:opacity-40 disabled:cursor-not-allowed">
+              <span class="material-symbols-outlined text-headline-md" aria-hidden="true">compress</span>
+              <span data-design-text-token="title-md">Réduire une position</span>
+            </button>
+            <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant">Aucune position</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- FEUILLE QUI MONTE DU BAS : APERÇU CONFIRMER LE RÉARMEMENT -->
+      <section aria-labelledby="sheet-title" class="bg-surface-container-high border-t border-outline-variant rounded-t-lg px-gutter-lg pt-gutter-md pb-gutter-xl flex flex-col gap-gutter-lg">
+        <div class="w-10 h-1 rounded-full bg-outline mx-auto" aria-hidden="true"></div>
+
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-primary text-headline-md" aria-hidden="true">verified_user</span>
+          <h2 id="sheet-title" data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">
+            Aperçu : confirmer le réarmement
+          </h2>
+        </div>
+
+        <fieldset class="flex flex-col gap-gutter-sm">
+          <legend data-design-text-token="title-md" class="font-title text-title-md text-on-surface-variant pb-gutter-xs">
+            Motif obligatoire
+          </legend>
+          <label class="min-h-12 flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-sm bg-surface-container border border-outline-variant cursor-pointer">
+            <input type="radio" name="rearm-reason" value="donnees" checked class="text-primary bg-surface-container-lowest border-outline focus:ring-primary">
+            <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Données de nouveau à jour</span>
+          </label>
+          <label class="min-h-12 flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-sm bg-surface-container border border-outline-variant cursor-pointer">
+            <input type="radio" name="rearm-reason" value="cause" class="text-primary bg-surface-container-lowest border-outline focus:ring-primary">
+            <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Cause vérifiée</span>
+          </label>
+          <label class="min-h-12 flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-sm bg-surface-container border border-outline-variant cursor-pointer">
+            <input type="radio" name="rearm-reason" value="autre" class="text-primary bg-surface-container-lowest border-outline focus:ring-primary">
+            <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Autre</span>
+          </label>
+        </fieldset>
+
+        <button type="button" class="min-h-12 w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-sm bg-primary text-on-primary font-title text-title-md hover:bg-primary/90 transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">fingerprint</span>
+          <span data-design-text-token="title-md">Confirmer avec mon empreinte</span>
+        </button>
+      </section>
+
+    </main>
+
+    <!-- NAVIGATION EN BAS À 4 ONGLETS -->
+    <nav aria-label="Navigation principale" class="sticky bottom-0 z-20 bg-surface border-t border-outline-variant">
+      <ul class="grid grid-cols-4">
+        <li>
+          <a href="../accueil-mobile/AccueilMobile.html" class="min-h-12 px-gutter-xs py-gutter-sm flex flex-col items-center justify-center gap-gutter-xs text-on-surface-variant hover:text-on-surface">
+            <span class="material-symbols-outlined text-headline-md" aria-hidden="true">home</span>
+            <span data-design-text-token="body-md" class="font-body text-body-md">Accueil</span>
+          </a>
+        </li>
+        <li>
+          <a href="../portefeuille-mobile/PortefeuilleMobile.html" class="min-h-12 px-gutter-xs py-gutter-sm flex flex-col items-center justify-center gap-gutter-xs text-on-surface-variant hover:text-on-surface">
+            <span class="material-symbols-outlined text-headline-md" aria-hidden="true">account_balance_wallet</span>
+            <span data-design-text-token="body-md" class="font-body text-body-md">Portefeuille</span>
+          </a>
+        </li>
+        <li>
+          <a href="../console-mobile/ConsoleObservationMobile.html" class="min-h-12 px-gutter-xs py-gutter-sm flex flex-col items-center justify-center gap-gutter-xs text-on-surface-variant hover:text-on-surface">
+            <span class="material-symbols-outlined text-headline-md" aria-hidden="true">hub</span>
+            <span data-design-text-token="body-md" class="font-body text-body-md">Infra</span>
+          </a>
+        </li>
+        <li>
+          <a href="RisqueMobile.html" aria-current="page" class="min-h-12 px-gutter-xs py-gutter-sm flex flex-col items-center justify-center gap-gutter-xs text-primary bg-surface-container-low">
+            <span class="material-symbols-outlined text-headline-md" aria-hidden="true">shield</span>
+            <span data-design-text-token="title-md" class="font-title text-title-md">Risque</span>
+          </a>
+        </li>
+      </ul>
+    </nav>
+
+  </div>
+
+
+</body></html>

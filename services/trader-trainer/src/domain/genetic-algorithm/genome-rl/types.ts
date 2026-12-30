@@ -48,10 +48,7 @@ export interface DecisionGenome {
 
 /** How a population decides: every bar (false), on events, anchored and/or with the extra detectors. */
 export type EventDrivenMode =
-	| boolean
-	| "anchored"
-	| "extended"
-	| "anchored+extended";
+	boolean | "anchored" | "extended" | "anchored+extended";
 
 interface HorizonGenome {
 	maxEpisodeLength: PositiveInt;

@@ -1,0 +1,549 @@
+<!DOCTYPE html><html lang="fr"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Infrastructure — Sentinelle Sim</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#A7C8FF',
+        'on-primary': '#003060',
+        'primary-container': '#4A6FA5',
+        'on-primary-container': '#EDF1FF',
+        'secondary': '#BAC7E1',
+        'on-secondary': '#243145',
+        'secondary-container': '#3A475D',
+        'on-secondary-container': '#A8B6CF',
+        'tertiary': '#EDC065',
+        'on-tertiary': '#412D00',
+        'tertiary-container': '#8C6814',
+        'on-tertiary-container': '#FFF0D9',
+        'error': '#FFB3AD',
+        'on-error': '#68000A',
+        'error-container': '#930013',
+        'on-error-container': '#FFDAD7',
+        'ok': '#4AE176',
+        'on-ok': '#003915',
+        'ok-container': '#005321',
+        'on-ok-container': '#6BFF8F',
+        'warn': '#FFB95F',
+        'on-warn': '#472A00',
+        'warn-container': '#653E00',
+        'on-warn-container': '#FFDDB8',
+        'background': '#0D141C',
+        'on-background': '#DCE3EE',
+        'surface': '#0D141C',
+        'surface-dim': '#0D141C',
+        'surface-bright': '#333A43',
+        'surface-container-lowest': '#080F16',
+        'surface-container-low': '#151C24',
+        'surface-container': '#192028',
+        'surface-container-high': '#242B33',
+        'surface-container-highest': '#2E353E',
+        'on-surface': '#DCE3EE',
+        'surface-variant': '#43474F',
+        'on-surface-variant': '#C3C6D1',
+        'outline': '#8D919A',
+        'outline-variant': '#43474F',
+        'inverse-surface': '#DCE3EE',
+        'inverse-on-surface': '#2A313A',
+        'inverse-primary': '#395F94',
+      },
+      borderRadius: {
+        'xs': '2px',
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '24px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Red Hat Display"', 'sans-serif'],
+        'headline': ['"Red Hat Display"', 'sans-serif'],
+        'title': ['"Commissioner"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '46px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-lg': ['22px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'body-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-md': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-lg': ['20px', { lineHeight: '26px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'modal-enter': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'modal-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'modal-enter': 'ease-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+  <div class="min-h-[1024px] flex flex-col lg:flex-row max-w-[1440px] mx-auto" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- NAVIGATION COMMUNE À GAUCHE, FINE -->
+    <aside aria-label="Navigation principale" class="lg:w-56 shrink-0 border-b lg:border-b-0 lg:border-r border-outline-variant px-gutter-lg py-gutter-xl flex flex-col justify-between gap-gutter-xl">
+      <div class="flex flex-col gap-gutter-xl">
+        <div class="flex items-center gap-gutter-sm px-gutter-sm">
+          <span class="w-2.5 h-2.5 rounded-full bg-error shrink-0" aria-hidden="true"></span>
+          <span data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Sentinelle</span>
+        </div>
+
+        <nav aria-label="Sections">
+          <ul class="flex flex-row lg:flex-col flex-wrap gap-gutter-xs">
+            <li>
+              <a href="../accueil-desktop/Accueil.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low font-label text-label-lg transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">home</span>
+                <span data-design-text-token="label-lg">Accueil</span>
+              </a>
+            </li>
+            <li>
+              <a href="../taches-desktop/Taches.html" class="flex items-center justify-between gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low font-label text-label-lg transition-colors duration-state-change">
+                <span class="flex items-center gap-gutter-sm">
+                  <span class="material-symbols-outlined text-title-md" aria-hidden="true">checklist</span>
+                  <span data-design-text-token="label-lg">Tâches</span>
+                </span>
+                <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface-variant tabular-nums">(2)</span>
+              </a>
+            </li>
+            <li>
+              <a href="../portefeuille-desktop/Portefeuille.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low font-label text-label-lg transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">account_balance_wallet</span>
+                <span data-design-text-token="label-lg">Portefeuille</span>
+              </a>
+            </li>
+            <li>
+              <a href="Infrastructure.html" aria-current="page" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm bg-surface-container-high text-on-surface font-label text-label-lg">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">hub</span>
+                <span data-design-text-token="label-lg">Infrastructure</span>
+              </a>
+            </li>
+            <li>
+              <a href="../risque-desktop/Risque.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low font-label text-label-lg transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">shield</span>
+                <span data-design-text-token="label-lg">Risque</span>
+              </a>
+            </li>
+            <li>
+              <a href="../journal-desktop/Journal.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low font-label text-label-lg transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">receipt_long</span>
+                <span data-design-text-token="label-lg">Journal</span>
+              </a>
+            </li>
+          </ul>
+        </nav>
+      </div>
+    </aside>
+
+    <!-- CONTENU PRINCIPAL -->
+    <div class="flex-1 min-h-[1024px] flex flex-col justify-between px-gutter-xl py-gutter-xl gap-gutter-lg" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+      <!-- BARRE SUPÉRIEURE DROITE COMMUNE -->
+      <header class="flex items-center justify-between gap-gutter-md border-b border-outline-variant pb-gutter-md">
+        <span data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Infrastructure</span>
+
+        <div class="flex items-center gap-gutter-lg text-on-surface-variant shrink-0">
+          <span role="status" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-surface-container border border-outline-variant text-on-surface-variant">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">science</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Simulation</span>
+          </span>
+          <div class="flex items-center gap-gutter-sm" title="Reconnexion en cours">
+            <span class="w-2 h-2 rounded-full bg-warn shrink-0" aria-label="Reconnexion en cours"></span>
+            <span data-design-text-token="body-md" class="font-body text-body-md">Mis à jour à <time datetime="14:05" class="font-mono text-mono-md tabular-nums text-on-surface">14:05</time></span>
+          </div>
+        </div>
+      </header>
+
+      <!-- FLUX DES SERVICES + JOURNAL D'AUDIT + SOCLE -->
+      <section aria-labelledby="flow-heading" class="border-b border-outline-variant pb-gutter-lg flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between gap-gutter-md">
+          <h2 id="flow-heading" data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">
+            Flux d&#39;exécution
+          </h2>
+          <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant">
+            Cliquez sur une étape pour afficher ses détails
+          </span>
+        </div>
+
+        <div class="flex flex-col lg:flex-row lg:items-start gap-gutter-md">
+          <!-- Deux entrées discrètes à gauche de Collecte -->
+          <div class="flex lg:flex-col justify-center gap-gutter-sm lg:pt-4 lg:pr-gutter-sm shrink-0">
+            <div class="flex items-center gap-gutter-xs text-on-surface-variant">
+              <span class="w-2 h-2 rounded-full bg-warn shrink-0" aria-hidden="true"></span>
+              <span data-design-text-token="body-md" class="font-body text-body-md">Binance</span>
+            </div>
+            <div class="flex items-center gap-gutter-xs text-on-surface-variant">
+              <span class="w-2 h-2 rounded-full bg-ok shrink-0" aria-hidden="true"></span>
+              <span data-design-text-token="body-md" class="font-body text-body-md whitespace-nowrap">24 sources de signaux</span>
+            </div>
+          </div>
+
+          <div class="hidden lg:flex items-center pt-9 shrink-0" aria-hidden="true">
+            <div class="w-6 h-1 bg-warn"></div>
+          </div>
+
+          <!-- Ligne principale de 4 étapes + losange + branche Évaluation -->
+          <div class="flex-1 relative">
+            <div class="hidden md:block absolute top-9 left-[12.5%] right-[12.5%] h-1 bg-outline" aria-hidden="true"></div>
+
+            <!-- Petit losange Promotion manuelle -->
+            <div class="hidden md:flex flex-col items-center absolute top-7 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
+              <span class="w-5 h-5 rotate-45 bg-surface-container-high border-2 border-outline block"></span>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant mt-gutter-sm whitespace-nowrap">Promotion manuelle</span>
+            </div>
+
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-gutter-md relative z-10">
+              <!-- 1. Collecte -->
+              <button type="button" data-stage="collecte" class="flow-node group flex flex-col items-center gap-gutter-xs text-center focus-visible:ring-2 focus-visible:ring-primary rounded-sm">
+                <span class="relative w-[72px] h-[72px] rounded-full bg-surface-container border-2 border-warn flex items-center justify-center text-warn group-hover:bg-surface-container-high transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-[28px]" aria-hidden="true">download</span>
+                </span>
+                <span data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Collecte</span>
+                <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface-variant">financial-scraper</span>
+                <span data-design-text-token="body-md" class="font-mono text-body-md text-warn tabular-nums">BTCUSDT +18 min</span>
+              </button>
+
+              <!-- 2. Entraînement + branche Évaluation -->
+              <div class="flex flex-col items-center">
+                <button type="button" data-stage="entrainement" class="flow-node group flex flex-col items-center gap-gutter-xs text-center focus-visible:ring-2 focus-visible:ring-primary rounded-sm">
+                  <span class="relative w-[72px] h-[72px] rounded-full bg-surface-container border border-outline flex items-center justify-center text-on-surface group-hover:border-primary group-hover:bg-surface-container-high transition-colors duration-state-change">
+                    <span class="material-symbols-outlined text-[28px]" aria-hidden="true">model_training</span>
+                    <span class="absolute top-0.5 right-0.5 w-3 h-3 rounded-full bg-ok" aria-label="Service opérationnel"></span>
+                  </span>
+                  <span data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Entraînement</span>
+                  <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface-variant">trader-trainer</span>
+                  <span data-design-text-token="body-md" class="font-mono text-body-md text-on-surface-variant tabular-nums">Génération 42 / 50</span>
+                </button>
+
+                <div class="w-0.5 h-4 bg-outline my-gutter-xs" aria-hidden="true"></div>
+                <button type="button" data-stage="evaluation" class="flow-node group flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded-sm border border-outline-variant bg-surface-container-low hover:border-primary transition-colors duration-state-change">
+                  <span class="w-2.5 h-2.5 rounded-full bg-ok shrink-0" aria-label="Service opérationnel"></span>
+                  <span class="flex flex-col items-start text-left">
+                    <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">Évaluation</span>
+                    <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface-variant whitespace-nowrap">model-evaluator</span>
+                    <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant whitespace-nowrap">Rejoue chaque modèle</span>
+                  </span>
+                </button>
+              </div>
+
+              <!-- 3. Décision -->
+              <button type="button" data-stage="decision" class="flow-node group flex flex-col items-center gap-gutter-xs text-center focus-visible:ring-2 focus-visible:ring-primary rounded-sm self-start">
+                <span class="relative w-[72px] h-[72px] rounded-full bg-surface-container border border-outline flex items-center justify-center text-on-surface-variant group-hover:border-primary group-hover:bg-surface-container-high transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-[28px]" aria-hidden="true">psychology</span>
+                </span>
+                <span data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Décision</span>
+                <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface-variant">decision-consumer</span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant">Aucun modèle promu</span>
+              </button>
+
+              <!-- 4. Risque et ordres -->
+              <button type="button" data-stage="risque" class="flow-node group flex flex-col items-center gap-gutter-xs text-center focus-visible:ring-2 focus-visible:ring-primary rounded-sm self-start">
+                <span class="relative w-[72px] h-[72px] rounded-full bg-surface-container border-2 border-error flex items-center justify-center text-error group-hover:bg-surface-container-high transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-[28px]" aria-hidden="true">shield</span>
+                </span>
+                <span data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Risque et ordres</span>
+                <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface-variant">risk-execution</span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-error">Arrêt global</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Détails au clic -->
+        <div id="flow-detail-bar" hidden class="border-t border-outline-variant/60 pt-gutter-sm flex flex-wrap items-center justify-between gap-gutter-md">
+          <div class="flex items-center gap-gutter-sm">
+            <span id="flow-detail-title" data-design-text-token="title-md" class="font-title text-title-md text-on-surface"></span>
+            <span class="text-outline-variant" aria-hidden="true">·</span>
+            <span id="flow-detail-desc" data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant"></span>
+          </div>
+          <div class="flex items-center gap-gutter-md">
+            <span id="flow-detail-time" data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface-variant tabular-nums"></span>
+            <button id="flow-detail-close" type="button" aria-label="Fermer les détails" class="text-on-surface-variant hover:text-on-surface">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Journal d'audit + Socle -->
+        <div class="border-t border-outline-variant/60 pt-gutter-sm flex flex-wrap items-center justify-between gap-gutter-md">
+          <div class="flex flex-wrap items-center gap-gutter-sm">
+            <span class="w-2.5 h-2.5 rounded-full bg-ok shrink-0" aria-label="Journal actif"></span>
+            <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">Journal d&#39;audit</span>
+            <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface-variant">audit-logger</span>
+            <span class="text-outline-variant" aria-hidden="true">·</span>
+            <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant">Reçoit : Entraînement · Décision · Risque</span>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-gutter-md text-on-surface-variant">
+            <span data-design-text-token="body-md" class="font-body text-body-md">Socle :</span>
+            <span class="inline-flex items-center gap-gutter-xs">
+              <span class="w-2 h-2 rounded-full bg-ok" aria-hidden="true"></span>
+              <span data-design-text-token="mono-md" class="font-mono text-mono-md">api-gateway</span>
+            </span>
+            <span class="inline-flex items-center gap-gutter-xs">
+              <span class="w-2 h-2 rounded-full bg-ok" aria-hidden="true"></span>
+              <span data-design-text-token="mono-md" class="font-mono text-mono-md">MySQL</span>
+            </span>
+            <span class="inline-flex items-center gap-gutter-xs">
+              <span class="w-2 h-2 rounded-full bg-ok" aria-hidden="true"></span>
+              <span data-design-text-token="mono-md" class="font-mono text-mono-md">Redis</span>
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <!-- CORPS INFÉRIEUR : MOTEUR V2 PLEINE LARGEUR (GAUCHE) + FIL EN DIRECT (DROITE) -->
+      <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-stretch">
+
+        <!-- MOTEUR V2 (8 cols) : schéma à étages avec liens continus + seulement Génération 42 / 50 et Prochaine session 16:00 pour ETHUSDT -->
+        <section aria-labelledby="moteur-heading" class="lg:col-span-8 flex flex-col justify-between gap-gutter-md">
+          <div class="flex flex-wrap items-center justify-between gap-gutter-md border-b border-outline-variant pb-gutter-sm">
+            <h2 id="moteur-heading" data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Moteur V2</h2>
+            <div class="flex flex-wrap items-center gap-gutter-lg">
+              <span data-design-text-token="body-md" class="font-body text-body-md text-primary">En cours d&#39;entraînement : ETHUSDT</span>
+              <span class="text-outline-variant" aria-hidden="true">·</span>
+              <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface tabular-nums">Génération 42 / 50</span>
+              <span class="text-outline-variant" aria-hidden="true">·</span>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant">Prochaine session <span class="font-mono text-mono-md text-on-surface tabular-nums">16:00</span></span>
+            </div>
+          </div>
+
+          <!-- Schéma à étages pleine largeur, lu de bas en haut, avec liens continus -->
+          <div class="flex-1 flex flex-col justify-between gap-0 py-gutter-xs" role="img" aria-label="Architecture Moteur V2 en 4 étages lus de bas en haut avec liens continus">
+
+            <!-- Étage 4 : Allocateur -->
+            <div class="px-gutter-lg py-gutter-sm rounded-sm border border-outline bg-surface-container flex items-center justify-between gap-gutter-md">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Allocateur</span>
+              <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface-variant tabular-nums">perte max 4 %, VaR 1 %</span>
+            </div>
+
+            <!-- Liens continus Étage 4 <-> Étage 3 -->
+            <svg viewBox="0 0 600 28" preserveAspectRatio="none" class="w-full h-7 text-outline" aria-hidden="true">
+              <line x1="150" y1="28" x2="150" y2="14" stroke="currentColor" stroke-width="1.5"></line>
+              <line x1="450" y1="28" x2="450" y2="14" stroke="currentColor" stroke-width="1.5"></line>
+              <line x1="150" y1="14" x2="450" y2="14" stroke="currentColor" stroke-width="1.5"></line>
+              <line x1="300" y1="14" x2="300" y2="0" stroke="currentColor" stroke-width="1.5"></line>
+            </svg>
+
+            <!-- Étage 3 : Gestionnaires de secteur -->
+            <div class="grid grid-cols-2 gap-gutter-lg">
+              <div class="px-gutter-md py-gutter-sm rounded-sm border border-outline bg-surface-container text-center">
+                <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Crypto</span>
+              </div>
+              <div class="px-gutter-md py-gutter-sm rounded-sm border border-outline bg-surface-container text-center">
+                <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Technologie</span>
+              </div>
+            </div>
+
+            <!-- Liens continus Étage 3 <-> Étage 2 (Crypto -> BTCUSDT & ETHUSDT, Technologie -> AAPL) -->
+            <svg viewBox="0 0 600 28" preserveAspectRatio="none" class="w-full h-7 text-outline" aria-hidden="true">
+              <line x1="95" y1="28" x2="95" y2="14" stroke="currentColor" stroke-width="1.5"></line>
+              <line x1="300" y1="28" x2="300" y2="14" stroke="currentColor" stroke-width="1.5"></line>
+              <line x1="95" y1="14" x2="300" y2="14" stroke="currentColor" stroke-width="1.5"></line>
+              <line x1="150" y1="14" x2="150" y2="0" stroke="currentColor" stroke-width="1.5"></line>
+              <line x1="505" y1="28" x2="450" y2="0" stroke="currentColor" stroke-width="1.5"></line>
+            </svg>
+
+            <!-- Étage 2 : Analystes (ETHUSDT surligné en bleu) -->
+            <div class="grid grid-cols-3 gap-gutter-md">
+              <div class="px-gutter-md py-gutter-sm rounded-sm border border-outline-variant bg-surface-container text-center">
+                <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface">BTCUSDT</span>
+              </div>
+              <div class="px-gutter-md py-gutter-sm rounded-sm border-2 border-primary bg-primary-container/30 text-center">
+                <span data-design-text-token="mono-md" class="font-mono text-mono-md text-primary">ETHUSDT</span>
+              </div>
+              <div class="px-gutter-md py-gutter-sm rounded-sm border border-outline-variant bg-surface-container text-center">
+                <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface">AAPL</span>
+              </div>
+            </div>
+
+            <!-- Liens continus Étage 2 <-> Étage 1 (Encodeurs) -->
+            <svg viewBox="0 0 600 24" preserveAspectRatio="none" class="w-full h-6 text-outline-variant" aria-hidden="true">
+              <line x1="95" y1="0" x2="95" y2="12" stroke="currentColor" stroke-width="1.5"></line>
+              <line x1="300" y1="0" x2="300" y2="24" stroke="currentColor" stroke-width="1.5"></line>
+              <line x1="505" y1="0" x2="505" y2="12" stroke="currentColor" stroke-width="1.5"></line>
+              <line x1="95" y1="12" x2="505" y2="12" stroke="currentColor" stroke-width="1.5"></line>
+            </svg>
+
+            <!-- Étage 1 (bas) : Encodeurs (8 pastilles sur une ligne) -->
+            <div class="flex flex-col gap-gutter-xs border-t border-outline-variant pt-gutter-sm">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Encodeurs</span>
+              <div class="flex flex-wrap items-center gap-gutter-xs">
+                <span data-design-text-token="label-md" class="px-gutter-sm py-0.5 rounded-xs bg-surface-container text-on-surface-variant font-label text-label-md border border-outline-variant">bougie</span>
+                <span data-design-text-token="label-md" class="px-gutter-sm py-0.5 rounded-xs bg-surface-container text-on-surface-variant font-label text-label-md border border-outline-variant">fenêtre</span>
+                <span data-design-text-token="label-md" class="px-gutter-sm py-0.5 rounded-xs bg-surface-container text-on-surface-variant font-label text-label-md border border-outline-variant">signaux</span>
+                <span data-design-text-token="label-md" class="px-gutter-sm py-0.5 rounded-xs bg-surface-container text-on-surface-variant font-label text-label-md border border-outline-variant">5 min</span>
+                <span data-design-text-token="label-md" class="px-gutter-sm py-0.5 rounded-xs bg-surface-container text-on-surface-variant font-label text-label-md border border-outline-variant">15 min</span>
+                <span data-design-text-token="label-md" class="px-gutter-sm py-0.5 rounded-xs bg-surface-container text-on-surface-variant font-label text-label-md border border-outline-variant">1 h</span>
+                <span data-design-text-token="label-md" class="px-gutter-sm py-0.5 rounded-xs bg-surface-container text-on-surface-variant font-label text-label-md border border-outline-variant">carnet d&#39;ordres</span>
+                <span data-design-text-token="label-md" class="px-gutter-sm py-0.5 rounded-xs bg-surface-container text-on-surface-variant font-label text-label-md border border-outline-variant">échanges</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- FIL EN DIRECT (4 cols, à droite du moteur) -->
+        <aside aria-labelledby="feed-heading" class="lg:col-span-4 lg:border-l lg:border-outline-variant lg:pl-gutter-xl flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between gap-gutter-sm border-b border-outline-variant pb-gutter-sm">
+            <h2 id="feed-heading" data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Fil en direct</h2>
+            <span id="feed-count" data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface-variant tabular-nums">6</span>
+          </div>
+
+          <div role="tablist" aria-label="Filtres du fil en direct" class="flex flex-wrap items-center gap-gutter-xs border-b border-outline-variant/60 pb-gutter-sm">
+            <button type="button" role="tab" data-filter="tout" aria-selected="true" class="feed-tab px-gutter-sm py-gutter-xs rounded-xs bg-surface-container-high text-on-surface font-label text-label-md transition-colors duration-state-change">
+              <span data-design-text-token="label-md">Tout</span>
+            </button>
+            <button type="button" role="tab" data-filter="problemes" aria-selected="false" class="feed-tab px-gutter-sm py-gutter-xs rounded-xs text-on-surface-variant hover:text-on-surface font-label text-label-md transition-colors duration-state-change">
+              <span data-design-text-token="label-md">Problèmes</span>
+            </button>
+            <button type="button" role="tab" data-filter="ordres" aria-selected="false" class="feed-tab px-gutter-sm py-gutter-xs rounded-xs text-on-surface-variant hover:text-on-surface font-label text-label-md transition-colors duration-state-change">
+              <span data-design-text-token="label-md">Ordres</span>
+            </button>
+            <button type="button" role="tab" data-filter="entrainement" aria-selected="false" class="feed-tab px-gutter-sm py-gutter-xs rounded-xs text-on-surface-variant hover:text-on-surface font-label text-label-md transition-colors duration-state-change">
+              <span data-design-text-token="label-md">Entraînement</span>
+            </button>
+          </div>
+
+          <ul id="feed-list" class="flex-1 flex flex-col justify-between divide-y divide-outline-variant/50">
+            <li data-category="problemes" class="feed-item py-gutter-sm flex items-center gap-gutter-md">
+              <span class="w-2.5 h-2.5 rounded-full bg-error shrink-0" aria-label="Arrêt global"></span>
+              <time data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface-variant tabular-nums shrink-0">14:02</time>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-error">Arrêt global : données trop anciennes</span>
+            </li>
+            <li data-category="problemes" class="feed-item py-gutter-sm flex items-center gap-gutter-md">
+              <span class="w-2.5 h-2.5 rounded-full bg-warn shrink-0" aria-label="Problème"></span>
+              <time data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface-variant tabular-nums shrink-0">14:02</time>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-warn">BTCUSDT arrêté : données trop anciennes</span>
+            </li>
+            <li data-category="tout" class="feed-item py-gutter-sm flex items-center gap-gutter-md">
+              <span class="w-2.5 h-2.5 rounded-full bg-transparent shrink-0" aria-hidden="true"></span>
+              <time data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface-variant tabular-nums shrink-0">13:47</time>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Dernière bougie BTCUSDT enregistrée</span>
+            </li>
+            <li data-category="entrainement" class="feed-item py-gutter-sm flex items-center gap-gutter-md">
+              <span class="w-2.5 h-2.5 rounded-full bg-transparent shrink-0" aria-hidden="true"></span>
+              <time data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface-variant tabular-nums shrink-0">13:20</time>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Modèle BTCUSDT rejoué par l&#39;évaluateur</span>
+            </li>
+            <li data-category="entrainement" class="feed-item py-gutter-sm flex items-center gap-gutter-md">
+              <span class="w-2.5 h-2.5 rounded-full bg-transparent shrink-0" aria-hidden="true"></span>
+              <time data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface-variant tabular-nums shrink-0">13:19</time>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Modèle BTCUSDT publié, non admis</span>
+            </li>
+            <li data-category="ordres" class="feed-item py-gutter-sm flex items-center gap-gutter-md">
+              <span class="w-2.5 h-2.5 rounded-full bg-transparent shrink-0" aria-hidden="true"></span>
+              <time data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface-variant tabular-nums shrink-0">09:02</time>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Limites de risque chargées</span>
+            </li>
+          </ul>
+        </aside>
+
+      </main>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var stageDetails = {
+        collecte: { title: "Collecte (financial-scraper)", desc: "Binance et 24 sources de signaux. Données BTCUSDT en retard (+18 min).", time: "Dernière bougie : 13:47" },
+        entrainement: { title: "Entraînement (trader-trainer)", desc: "Moteur V2 en cours sur ETHUSDT — génération 42 / 50.", time: "Prochaine session : 16:00" },
+        evaluation: { title: "Évaluation (model-evaluator)", desc: "Rejoue chaque modèle indépendamment, sans lien vers Décision.", time: "Dernier rejeu BTCUSDT : 13:20" },
+        decision: { title: "Décision (decision-consumer)", desc: "Aucun modèle promu. En attente de promotion manuelle.", time: "État : inactif" },
+        risque: { title: "Risque et ordres (risk-execution)", desc: "Arrêt global actif depuis 14:02 : données BTCUSDT trop anciennes.", time: "Ordres ouverts : 0" }
+      };
+      var detailBar = document.getElementById('flow-detail-bar');
+      var detailTitle = document.getElementById('flow-detail-title');
+      var detailDesc = document.getElementById('flow-detail-desc');
+      var detailTime = document.getElementById('flow-detail-time');
+      document.querySelectorAll('.flow-node').forEach(function (node) {
+        node.addEventListener('click', function () {
+          var info = stageDetails[node.getAttribute('data-stage')];
+          if (!info) return;
+          detailTitle.textContent = info.title;
+          detailDesc.textContent = info.desc;
+          detailTime.textContent = info.time;
+          detailBar.hidden = false;
+        });
+      });
+      document.getElementById('flow-detail-close').addEventListener('click', function () { detailBar.hidden = true; });
+
+      var tabs = document.querySelectorAll('.feed-tab');
+      var items = document.querySelectorAll('.feed-item');
+      var countEl = document.getElementById('feed-count');
+      tabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          var filter = tab.getAttribute('data-filter');
+          tabs.forEach(function (t) {
+            var s = t === tab;
+            t.setAttribute('aria-selected', s ? 'true' : 'false');
+            t.classList.toggle('bg-surface-container-high', s);
+            t.classList.toggle('text-on-surface', s);
+            t.classList.toggle('text-on-surface-variant', !s);
+          });
+          var visible = 0;
+          items.forEach(function (item) {
+            var cats = item.getAttribute('data-category') || '';
+            var show = filter === 'tout' || cats.indexOf(filter) !== -1;
+            item.hidden = !show;
+            if (show) visible++;
+          });
+          if (countEl) countEl.textContent = String(visible);
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>
