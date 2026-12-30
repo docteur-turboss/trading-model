@@ -40,7 +40,13 @@ export const DECISION_API = {
 						sectors: Decided.sectors,
 						assets: Decided.assets.optional(),
 						cash: Decided.cash.optional(),
-						analysts: Decided.analysts.optional(),
+						analysts: Decided.analysts.element
+							.extend({
+								judged: z.number().int().min(0),
+								reliability: z.number().min(0).max(1).optional(),
+							})
+							.array()
+							.optional(),
 					}),
 				]),
 			}),
