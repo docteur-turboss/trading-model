@@ -4,7 +4,4 @@ import type { RiskEvent } from "./risk-events";
 import type { TrainingEvent } from "./training-events";
 
 export type EventEnumMap =
-	| `${TrainingEvent}`
-	| `${DlqEvent}`
-	| `${RiskEvent}`
-	| `${DecisionEvent}`;
+	`${TrainingEvent}` | `${DlqEvent}` | `${RiskEvent}` | `${DecisionEvent}`;
