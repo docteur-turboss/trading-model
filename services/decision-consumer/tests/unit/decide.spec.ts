@@ -97,6 +97,7 @@ function build(
 		signals,
 		risk,
 		audit,
+		engine: { record: jest.fn() },
 		windowBars: 50,
 		trainedBarsOnly: over.trainedBarsOnly,
 		allocatedCapital: 1_000_000,

@@ -188,6 +188,7 @@ export class GenerationProcessor {
 		};
 		this._cfg.onGeneration?.(ctx);
 		this._telemetry.stagnationUpdated(ctx.stagnation);
+		this._telemetry.bestFitnessUpdated?.(ctx.bestFitness);
 		return ctx;
 	}
 

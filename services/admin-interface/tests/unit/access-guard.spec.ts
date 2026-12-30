@@ -77,4 +77,53 @@ describe("access guard", () => {
 			expect(await status(token(), config)).toBe(403);
 		}
 	);
+	it("accepts a trailing slash on the issuer and another case on the address", async () => {
+		expect(
+			await status(token(), {
+				issuer: `${ISSUER}/`,
+				audience: AUD,
+				email: EMAIL.toUpperCase(),
+			})
+		).toBe(200);
+	});
+	it("reads the keys once for concurrent requests, and not again right after a failure", async () => {
+		const fetchKeys = jest.fn<() => Promise<{ keys: (typeof jwk)[] }>>(() =>
+			Promise.reject(new Error("down"))
+		);
+		const guard = createAccessGuard(
+			{ issuer: ISSUER, audience: AUD, email: EMAIL },
+			fetchKeys,
+			() => NOW
+		);
+		const call = () =>
+			guard(
+				{ header: () => token() } as unknown as Request,
+				{ status: jest.fn().mockReturnThis(), json: jest.fn() } as unknown as Response,
+				jest.fn()
+			);
+		await Promise.all([call(), call(), call()]);
+		await call();
+		expect(fetchKeys).toHaveBeenCalledTimes(1);
+	});
+	it("rereads the keys for an unknown key id once the minute has passed", async () => {
+		let at = NOW;
+		const fetchKeys = jest.fn(async () => ({ keys: [jwk] }));
+		const guard = createAccessGuard(
+			{ issuer: ISSUER, audience: AUD, email: EMAIL },
+			fetchKeys,
+			() => at
+		);
+		const call = () =>
+			guard(
+				{ header: () => token({}, privateKey, { kid: "k2" }) } as unknown as Request,
+				{ status: jest.fn().mockReturnThis(), json: jest.fn() } as unknown as Response,
+				jest.fn()
+			);
+		await call();
+		await call();
+		expect(fetchKeys).toHaveBeenCalledTimes(1);
+		at += 61_000;
+		await call();
+		expect(fetchKeys).toHaveBeenCalledTimes(2);
+	});
 });

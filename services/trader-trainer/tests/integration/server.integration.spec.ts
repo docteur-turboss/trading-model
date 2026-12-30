@@ -14,8 +14,9 @@ import express from "express";
 
 import { TRAINER_API } from "../../src/adapters/inbound/http/api-routes";
 import { TRAINER_ROUTES } from "../../src/adapters/inbound/http/routes";
-import type { Trainer } from "../../src/application/trainer";
+import type { Trainer, TrainerDeps } from "../../src/application/trainer";
 import { MarketDataBuffer } from "../../src/domain/market-data-buffer";
+import { feedCandles } from "../fixtures/market-data.fixture";
 import { makeTrainer } from "../fixtures/trainer-deps.fixture";
 import { AGENT, listen } from "../support/app-fixtures";
 
@@ -37,14 +38,18 @@ function snapshot(generationContext: unknown) {
 describe("Server routes", () => {
 	let trainer: Trainer;
 	let server: Awaited<ReturnType<typeof listen>>;
+	let buffer: MarketDataBuffer;
+	let onRun: TrainerDeps["runner"];
 
 	beforeEach(async () => {
-		trainer = makeTrainer(new MarketDataBuffer({ maxSize: 500 }));
+		buffer = new MarketDataBuffer({ maxSize: 500 });
+		trainer = makeTrainer(buffer, { runner: (...args) => onRun(...args) });
 		const models = {
 			latest: async () => undefined,
 			list: async () => [],
 			count: async () => 0,
 			manifest: async () => undefined,
+			allocation: async () => undefined,
 			save: async () => {
 				throw new Error("not used");
 			},
@@ -75,8 +80,36 @@ describe("Server routes", () => {
 				training: false,
 				symbol: "",
 				generation: 0,
+				stage: null,
+				sector: null,
+				bestScore: null,
+				startedAt: null,
+				endedAt: null,
 			},
 		});
+	});
+
+	it("GET /training-status should name the stage of the training in flight, then keep how the last one ended", async () => {
+		feedCandles(buffer, "BTCUSDT", 130);
+		let during: unknown;
+		onRun = async (_windowSets, _settings, telemetry) => {
+			telemetry?.bestFitnessUpdated?.(1.5);
+			during = (await get(TRAINER_API.trainingStatus, "/training-status")).body;
+			throw new Error("runner failed");
+		};
+
+		await trainer.train("BTCUSDT" as never);
+
+		expect(during).toMatchObject({
+			data: { training: true, stage: "asset", bestScore: 1.5, endedAt: null },
+		});
+		const done = await get(TRAINER_API.trainingStatus, "/training-status");
+		expect(done.body).toMatchObject({
+			data: { training: false, stage: null, bestScore: 1.5 },
+		});
+		expect((done.body as { data: { endedAt: unknown } }).data.endedAt).toEqual(
+			expect.any(String)
+		);
 	});
 
 	it("GET /best-agent should return 404 when no agent has been trained", async () => {

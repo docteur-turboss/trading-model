@@ -49,6 +49,7 @@ import type {
 } from "../domain/training-types";
 import { type LastModel, ModelArtifactService } from "./model-artifact-service";
 import { SectorHierarchy } from "./sector-hierarchy";
+import { TrainingTracker } from "./training-progress";
 
 export type { BestAgentSummary };
 
@@ -87,6 +88,7 @@ export class Trainer {
 	/** Symbol of the session in flight (`_lastInfo` only changes when it ends). */
 	private _trainingSymbol?: TradingSymbol;
 
+	private readonly _progress = new TrainingTracker();
 	private readonly _artifacts: ModelArtifactService;
 	private readonly _hierarchy: SectorHierarchy;
 
@@ -95,8 +97,11 @@ export class Trainer {
 		private readonly _deps: TrainerDeps
 	) {
 		this._artifacts = new ModelArtifactService(_dataBuffer, _deps);
-		this._hierarchy = new SectorHierarchy(_deps, this._artifacts, (...model) =>
-			this._publishNew(...model)
+		this._hierarchy = new SectorHierarchy(
+			_deps,
+			this._artifacts,
+			(...model) => this._publishNew(...model),
+			this._progress
 		);
 	}
 
@@ -107,6 +112,11 @@ export class Trainer {
 	/** Symbol of the session in flight, else of the last completed one. */
 	getCurrentSymbol(): TradingSymbol {
 		return this._trainingSymbol ?? this._lastInfo.symbol;
+	}
+
+	/** Stage, sector, best score and times of the training in flight, or of the last one. */
+	getProgress() {
+		return this._progress.snapshot();
 	}
 
 	getGeneration(): number {
@@ -263,6 +273,7 @@ export class Trainer {
 		const abort = new AbortController();
 		this._trainingSymbol = symbol;
 		TRAINING_STATUS.set(1);
+		this._progress.begin();
 		const start = performance.now();
 		const done = (async (): Promise<TrainingResult> => {
 			try {
@@ -275,6 +286,7 @@ export class Trainer {
 			} finally {
 				TRAINING_DURATION_SECONDS.observe((performance.now() - start) / 1000);
 				TRAINING_STATUS.set(0);
+				this._progress.end();
 				this._trainingSymbol = undefined;
 				this._session = undefined;
 			}
@@ -288,10 +300,11 @@ export class Trainer {
 		windowSets: WindowSet[],
 		signal: AbortSignal
 	): Promise<TrainingSessionResult> {
+		this._progress.stage("asset");
 		const result = await this._deps.runner(
 			windowSets,
 			{ ...this._deps.settings, costs: this._deps.dailyCosts(symbol) },
-			this._deps.telemetry,
+			this._progress.telemetry(this._deps.telemetry),
 			signal
 		);
 		const publishedMask = result.bestGenome.network.inputMask;

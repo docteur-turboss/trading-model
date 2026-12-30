@@ -13,6 +13,8 @@ export interface AccessConfig {
 }
 
 const KEYS_TTL_MS = 5 * 60_000;
+/** Minimum delay between two key reads: after a failure, and for an unknown `kid` (key rotation). */
+const KEYS_RETRY_MS = 60_000;
 const decode = (part: string) => Buffer.from(part, "base64url");
 const json = (part: string): Record<string, unknown> =>
 	JSON.parse(decode(part).toString("utf8"));
@@ -36,12 +38,45 @@ export function createAccessGuard(
 	},
 	now: () => number = Date.now
 ) {
-	let cache:
-		| { at: number; keys: (JsonWebKey & { kid?: string })[] }
-		| undefined;
+	let keys: (JsonWebKey & { kid?: string })[] = [];
+	let readAt = Number.NEGATIVE_INFINITY;
+	let failedAt = Number.NEGATIVE_INFINITY;
+	let reading: Promise<void> | undefined;
+
+	/** One read at a time, shared by concurrent requests; none for a minute after a failure. */
+	function readKeys(issuer: string) {
+		if (now() - failedAt < KEYS_RETRY_MS) {
+			throw new Error("keys unavailable");
+		}
+		reading ??= fetchKeys(`${issuer}/cdn-cgi/access/certs`)
+			.then(
+				(body) => {
+					keys = body.keys;
+					readAt = now();
+				},
+				(error) => {
+					failedAt = now();
+					throw error;
+				}
+			)
+			.finally(() => {
+				reading = undefined;
+			});
+		return reading;
+	}
+
+	async function keyFor(issuer: string, kid: unknown) {
+		const age = now() - readAt;
+		if (age > KEYS_TTL_MS || (age > KEYS_RETRY_MS && !keys.some((k) => k.kid === kid))) {
+			await readKeys(issuer);
+		}
+		return keys.find((key) => key.kid === kid);
+	}
 
 	async function check(token: string | undefined): Promise<string | undefined> {
-		const { issuer, audience, email } = config;
+		const issuer = config.issuer?.replace(/\/+$/, "");
+		const email = config.email?.toLowerCase();
+		const { audience } = config;
 		if (!(issuer && audience && email)) {
 			return "not-configured";
 		}
@@ -54,13 +89,7 @@ export function createAccessGuard(
 		if (header.alg !== "RS256") {
 			return "bad-alg";
 		}
-		if (!cache || now() - cache.at > KEYS_TTL_MS) {
-			cache = {
-				at: now(),
-				keys: (await fetchKeys(`${issuer}/cdn-cgi/access/certs`)).keys,
-			};
-		}
-		const jwk = cache.keys.find((key) => key.kid === header.kid);
+		const jwk = await keyFor(issuer, header.kid);
 		if (!jwk) {
 			return "unknown-key";
 		}
@@ -85,7 +114,7 @@ export function createAccessGuard(
 		if (typeof claims.exp !== "number" || claims.exp * 1000 <= now()) {
 			return "expired";
 		}
-		return claims.email === email ? undefined : "other-identity";
+		return typeof claims.email === "string" && claims.email.toLowerCase() === email ? undefined : "other-identity";
 	}
 
 	return async (req: Request, res: Response, next: NextFunction) => {

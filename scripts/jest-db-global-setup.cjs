@@ -11,11 +11,11 @@ const { composeImage } = require("./compose-image.cjs");
 
 const STARTERS = {
 	async redis() {
-		const container = await new RedisContainer(composeImage("redis")).start();
+		const container = await new RedisContainer(composeImage("redis")).withResourcesQuota({ memory: 0.25 }).start();
 		return { container, env: { TEST_REDIS_URL: container.getConnectionUrl() } };
 	},
 	async mysql() {
-		const container = await new MySqlContainer(composeImage("mysql")).start();
+		const container = await new MySqlContainer(composeImage("mysql")).withResourcesQuota({ memory: 1 }).start();
 		return { container, env: { TEST_MYSQL_URI: container.getConnectionUri(), TEST_MYSQL_ROOT_URI: container.getConnectionUri(true) } };
 	},
 };

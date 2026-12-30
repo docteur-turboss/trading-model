@@ -54,6 +54,22 @@ describe("FileModelArtifactStore", () => {
 		await rm(root, { recursive: true, force: true });
 	});
 
+	it("keeps the allocation next to the manifest, absent for other versions", async () => {
+		const allocation = {
+			segment: "validation" as const,
+			from: 1,
+			to: 2,
+			timestamps: [1, 2],
+			shares: [[0.5], [0.25]],
+		};
+		const kept = await store.save({ ...artifact([1]), allocation });
+		clock = new Date("2026-10-29T10:15:31.123Z");
+		const plain = await store.save(artifact([2]));
+
+		expect(await store.allocation("BTCUSDT", kept.version)).toEqual(allocation);
+		expect(await store.allocation("BTCUSDT", plain.version)).toBeUndefined();
+	});
+
 	it("writes the weights as float32 little-endian and the manifest next to them", async () => {
 		const summary = await store.save(artifact([0.5, -0.25, 1]));
 

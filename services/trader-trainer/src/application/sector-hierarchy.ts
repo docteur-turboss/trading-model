@@ -14,6 +14,7 @@ import type { TrainingSessionResult } from "../domain/ports/training-runner.port
 import type { BestAgentSummary } from "../domain/training-state";
 import type { ModelArtifactService } from "./model-artifact-service";
 import type { TrainerDeps } from "./trainer";
+import type { TrainingTracker } from "./training-progress";
 
 /** Analyst, sector and allocator models trained after an asset model (ADR-0076). */
 export class SectorHierarchy {
@@ -48,7 +49,8 @@ export class SectorHierarchy {
 			symbol: TradingSymbol,
 			summary: BestAgentSummary,
 			ref: StoredModelRef
-		) => Promise<void>
+		) => Promise<void>,
+		private readonly _progress: TrainingTracker
 	) {}
 
 	/**
@@ -61,10 +63,11 @@ export class SectorHierarchy {
 		windowSets: WindowSet[],
 		signal: AbortSignal
 	): Promise<void> {
+		this._progress.stage("analyst");
 		const result = await this._deps.runner(
 			windowSets,
 			{ ...this._deps.settings, analyst: true },
-			undefined,
+			this._progress.telemetry(),
 			signal
 		);
 		const component = await this._storeComposite(
@@ -105,13 +108,14 @@ export class SectorHierarchy {
 		const members = [...this._analysts.values()].filter(
 			(analyst) => analyst.sector === sector
 		);
+		this._progress.stage("sector", sector);
 		const result = await this._deps.runner(
 			members.map((analyst) => analyst.windowSet),
 			{
 				...this._deps.settings,
 				sectorAnalysts: members.map((analyst) => analyst.genome),
 			},
-			undefined,
+			this._progress.telemetry(),
 			signal
 		);
 		const component = await this._storeComposite(
@@ -145,6 +149,7 @@ export class SectorHierarchy {
 		signal: AbortSignal
 	): Promise<void> {
 		const sectors = [...this._managers.values()];
+		this._progress.stage("allocator");
 		const result = await this._deps.runner(
 			sectors.flatMap((sector) =>
 				sector.members.map((member) => member.windowSet)
@@ -156,7 +161,7 @@ export class SectorHierarchy {
 					manager: sector.genome,
 				})),
 			},
-			undefined,
+			this._progress.telemetry(),
 			signal
 		);
 		await this._storeComposite(
@@ -227,6 +232,7 @@ export class SectorHierarchy {
 				bestFitness: fitness,
 				bestFitnessMeta: result.bestFitnessMeta,
 				generation: NonNegativeInt.of(result.generation),
+				allocation: result.allocation,
 			},
 			windowSets,
 			summary,

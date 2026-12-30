@@ -11,6 +11,8 @@ export const ENV = validateEnv(
 		CF_ACCESS_ISSUER: z.string().optional(),
 		CF_ACCESS_AUDIENCE: z.string().optional(),
 		CF_ACCESS_EMAIL: z.string().optional(),
+		/** Alertmanager read by `GET /api/alerts` (read only). */
+		ALERTMANAGER_URL: z.url().default("http://alertmanager:9093"),
 		TASKS_CACHE_SECONDS: z.coerce.number().int().positive().default(180),
 	})
 );

@@ -1,3 +1,4 @@
+import type { AllocationTrace } from "../genetic-algorithm/allocator";
 import type { GaTelemetry } from "../genetic-algorithm/ga-telemetry";
 import type { WindowSet } from "../genetic-algorithm/generation-types";
 import type {
@@ -12,6 +13,8 @@ export interface TrainingSessionResult {
 	bestFitness: number;
 	bestFitnessMeta?: GenomeFitnessMeta;
 	generation: number;
+	/** Allocator session: shares of the best allocator on the validation segment. */
+	allocation?: AllocationTrace;
 	/** Input masks of the final population (FEATURE_INPUT_MASK_GENE). */
 	inputMasks?: boolean[][];
 	/** FEATURE_SHARED_TRUNK: weights (trunk + own head) and test score of each symbol of the group. */

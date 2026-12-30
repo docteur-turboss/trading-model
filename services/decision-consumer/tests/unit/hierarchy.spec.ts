@@ -302,6 +302,7 @@ function build(
 		signals,
 		risk,
 		audit,
+		engine: { record: jest.fn() },
 		windowBars: BARS,
 		allocatedCapital: CAPITAL,
 		orderLimits: {

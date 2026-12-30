@@ -19,6 +19,7 @@ import {
 	WEIGHTS_FILE,
 } from "@trading-model/model-runtime/model-artifact-reader";
 import { MODEL_ARTIFACTS_TOTAL } from "../../config/metrics";
+import type { AllocationTrace } from "../../domain/genetic-algorithm/allocator";
 import {
 	buildModelManifest,
 	type ModelManifest,
@@ -29,6 +30,7 @@ import {
 } from "../../domain/model-artifact";
 import type { ModelArtifactStorePort } from "../../domain/ports/model-artifact-store.port";
 
+const ALLOCATION_FILE = "allocation.json";
 const TMP_PREFIX = ".tmp-";
 /** A temporary directory older than this was left by a crash mid-write. */
 const STALE_TMP_MS = 60 * 60 * 1000;
@@ -134,6 +136,12 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 				join(tmp, MANIFEST_FILE),
 				`${JSON.stringify(manifest, null, 2)}\n`
 			);
+			if (artifact.allocation) {
+				await writeDurable(
+					join(tmp, ALLOCATION_FILE),
+					JSON.stringify(artifact.allocation)
+				);
+			}
 			await syncDir(tmp);
 			await this._moveIntoPlace(tmp, target);
 			await syncDir(symbolDir);
@@ -205,6 +213,19 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 		return json
 			? (JSON.parse(json.toString("utf8")) as ModelManifest)
 			: undefined;
+	}
+
+	async allocation(
+		symbol: string,
+		version: string
+	): Promise<AllocationTrace | undefined> {
+		const json = await readModelFile(
+			this._options.root,
+			symbol,
+			version,
+			ALLOCATION_FILE
+		);
+		return json ? JSON.parse(json.toString("utf8")) : undefined;
 	}
 
 	/** `undefined` for a name that is not a valid symbol: no path escapes the root. */

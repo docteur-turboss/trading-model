@@ -234,6 +234,8 @@ cluster() {
 		# A failed create (kindest/node pull) leaves a half-made cluster: drop it between attempts.
 		retry 3 bash -c '"$0" delete cluster --name "$1" >/dev/null 2>&1; "$0" create cluster --name "$1" --wait 180s' "$KIND" "$CLUSTER"
 	fi
+	# Same cap as the staging node (STAGING_LOCAL.md, memory budget) on a workstation; GitHub runners are disposable.
+	[ -n "${CI:-}" ] || docker update --memory 9g --memory-swap 9g "${CLUSTER}-control-plane" >/dev/null
 	# Prerequisite of mysql-tls.yaml (ADR-0060), as on a real cluster (deploy/staging-local/bootstrap.sh).
 	kubectl config use-context "kind-${CLUSTER}" >/dev/null
 	retry 3 kubectl apply -f "https://github.com/cert-manager/cert-manager/releases/download/${CERT_MANAGER}/cert-manager.yaml"
@@ -949,12 +951,12 @@ verify_db_ingress() {
 	done
 }
 
-# The admin page answers over mTLS, with the pod's own SVID (no public route yet, ADR-0100).
+# Without Cloudflare Access configuration the admin page refuses everyone (403, issue #5202), over mTLS with the pod's own SVID.
 verify_admin_page() {
-	log "admin-interface: the page answers"
+	log "admin-interface: the page refuses without Cloudflare Access"
 	# shellcheck disable=SC2016 # runs in the pod
-	$KN exec deploy/admin-interface -c admin-interface -- node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/";require("https").get("https://localhost:3000/",{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),rejectUnauthorized:false},r=>{let b="";r.on("data",c=>b+=c).on("end",()=>process.exit(r.statusCode===200&&b.includes("<html")?0:1))}).on("error",()=>process.exit(1))' ||
-		fail "  the admin page did not answer 200 with HTML" || return
+	$KN exec deploy/admin-interface -c admin-interface -- node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/";require("https").get("https://localhost:3000/",{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),rejectUnauthorized:false},r=>{let b="";r.on("data",c=>b+=c).on("end",()=>process.exit(r.statusCode===403&&!b.includes("<html")?0:1))}).on("error",()=>process.exit(1))' ||
+		fail "  the admin page did not refuse with 403 (no Cloudflare Access configured)" || return
 }
 
 # Redis TLS (issue #930, ADR-0047): verified by name on 6380, clear port closed.
@@ -1188,7 +1190,7 @@ verify_backup() {
 	$KN apply -f "$ROOT/tests/k8s/backup-s3.yaml"
 	rollout deployment/backup-s3 120
 	local key recipient
-	key="$(docker run --rm --entrypoint age-keygen ghcr.io/trading-model/backup-tools:latest 2>/dev/null)"
+	key="$(docker run --rm --memory 64m --entrypoint age-keygen ghcr.io/trading-model/backup-tools:latest 2>/dev/null)"
 	recipient="$(echo "$key" | sed -n 's/^# public key: //p')"
 	$KN create configmap backup-encryption --from-literal=BACKUP_AGE_RECIPIENTS="$recipient" \
 		--dry-run=client -o yaml | $K apply -f -

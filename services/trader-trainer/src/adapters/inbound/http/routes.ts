@@ -39,6 +39,7 @@ export const TRAINER_ROUTES = (
 
 	mountRoute(router, TRAINER_API.trainingStatus, () =>
 		ok({
+			...trainer.getProgress(),
 			training: trainer.isTraining(),
 			symbol: trainer.getCurrentSymbol(),
 			generation: trainer.getGeneration(),
@@ -96,6 +97,13 @@ export const TRAINER_ROUTES = (
 	mountRoute(router, TRAINER_API.getModel, async ({ params }) => {
 		const manifest = await models.manifest(params.symbol, params.version);
 		return manifest ? ok(manifest) : notFound("No such model version.");
+	});
+
+	mountRoute(router, TRAINER_API.getAllocation, async ({ params }) => {
+		const allocation = await models.allocation(params.symbol, params.version);
+		return allocation
+			? ok(allocation)
+			: notFound("No allocation for this version.");
 	});
 
 	return router;
