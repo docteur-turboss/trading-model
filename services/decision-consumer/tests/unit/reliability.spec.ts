@@ -24,22 +24,21 @@ const advice = (bar: number, view: number) => [
 ];
 
 describe("right or wrong", () => {
-	const vector = (view: number) => ({ output: "vector" as const, view });
-	const classed = (view: number) => ({ output: "distribution" as const, view });
+	const score = { output: "vector", bounds: [] } as const;
+	const classes = { output: "distribution", bounds: [0.001, 0.003] } as const;
 
 	it("a score is right with the sign of the return, neutral included", () => {
-		expect(isRight(vector(1), [], 0.01)).toBe(true);
-		expect(isRight(vector(1), [], -0.01)).toBe(false);
-		expect(isRight(vector(0), [], 0)).toBe(true);
-		expect(isRight(vector(0), [], 0.01)).toBe(false);
+		expect(isRight({ ...score, view: 1 }, 0.01)).toBe(true);
+		expect(isRight({ ...score, view: 1 }, -0.01)).toBe(false);
+		expect(isRight({ ...score, view: 0 }, 0)).toBe(true);
+		expect(isRight({ ...score, view: 0 }, 0.01)).toBe(false);
 	});
 
 	it("a class is right when the return falls within its bounds", () => {
-		const bounds = [0.001, 0.003];
-		expect(isRight(classed(0), bounds, 0.0005)).toBe(true);
-		expect(isRight(classed(1), bounds, 0.002)).toBe(true);
-		expect(isRight(classed(1), bounds, 0.003)).toBe(false);
-		expect(isRight(classed(2), bounds, 0.003)).toBe(true);
+		expect(isRight({ ...classes, view: 0 }, 0.0005)).toBe(true);
+		expect(isRight({ ...classes, view: 1 }, 0.002)).toBe(true);
+		expect(isRight({ ...classes, view: 1 }, 0.003)).toBe(false);
+		expect(isRight({ ...classes, view: 2 }, 0.003)).toBe(true);
 	});
 });
 

@@ -5,7 +5,9 @@ import type { CandleData } from "@trading-model/contracts/market-data.types";
 const MIN_JUDGED = 20;
 const WINDOW = 100;
 
-type Advised = Pick<AllocationDecided["analysts"][number], "output" | "view">;
+type Judged = Pick<AllocationDecided["analysts"][number], "output" | "view"> & {
+	bounds: readonly number[];
+};
 
 /**
  * Right or wrong, as in training: a distribution advice is right when the real return over its
@@ -14,19 +16,14 @@ type Advised = Pick<AllocationDecided["analysts"][number], "output" | "view">;
  * score (0) is right only when the price did not move.
  */
 export const isRight = (
-	{ output, view }: Advised,
-	bounds: readonly number[],
+	{ output, view, bounds }: Judged,
 	change: number
 ): boolean =>
 	output === "vector"
 		? Math.sign(view) === Math.sign(change)
 		: bounds.filter((bound) => change >= bound).length === view;
 
-interface Advice extends Advised {
-	end: number;
-	price: number;
-	bounds: readonly number[];
-}
+type Advice = Judged & { end: number; price: number };
 
 /** What `update` reads on a bar: its candles and the class bounds of each analyst, by market symbol. */
 export interface Market {
@@ -64,7 +61,7 @@ export class Reliability {
 				// A missing candle (gap): the advice cannot be judged, it is dropped.
 				const now = close(one.end);
 				if (Number.isFinite(now)) {
-					seen.rights.push(isRight(one, one.bounds, now / one.price - 1));
+					seen.rights.push(isRight(one, now / one.price - 1));
 				}
 			}
 			seen.pending = seen.pending.filter((one) => one.end > last);
