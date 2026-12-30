@@ -8,7 +8,11 @@ import {
 	RISK_INTENT_DURATION_SECONDS,
 	RISK_MODEL_TEST_DRAWDOWN_RATIO,
 } from "../config/metrics";
-import { type KillTarget, modelPerformance } from "../domain/accounting";
+import {
+	isStale,
+	type KillTarget,
+	modelPerformance,
+} from "../domain/accounting";
 import { HARD_CEILINGS, type RiskLimits } from "../domain/limits";
 import type {
 	AdmissionPort,
@@ -196,12 +200,9 @@ export class RiskExecution {
 		const open = Object.keys(state.positions)
 			.filter((sym) => Math.abs(state.positions[sym]) > POSITION_EPSILON)
 			.sort();
-		const isStale = (sym: string) => {
-			const mark = state.marks[sym];
-			return (
-				!mark || now - mark.at > (mark.maxAgeMs ?? this._d.limits.haltAgeMs)
-			);
-		};
+		const markStale = (sym: string) =>
+			!state.marks[sym] ||
+			isStale(state.marks[sym], now, this._d.limits.haltAgeMs);
 		const page = open
 			.filter((sym) => !after || sym > after)
 			.slice(0, limit + 1);
@@ -214,7 +215,7 @@ export class RiskExecution {
 				price: mark?.price ?? null,
 				value: mark ? quantity * mark.price : null,
 				priceAt: mark ? new Date(mark.at).toISOString() : null,
-				stale: isStale(symbol),
+				stale: markStale(symbol),
 			};
 		});
 		return {
@@ -222,7 +223,7 @@ export class RiskExecution {
 			cash: state.cash,
 			equity: equity(state),
 			dailyPnl: equity(state) - state.day.startEquity,
-			stale: open.some(isStale),
+			stale: open.some(markStale),
 			positions: rows,
 			nextCursor: page.length > limit ? rows[rows.length - 1].symbol : null,
 		};
