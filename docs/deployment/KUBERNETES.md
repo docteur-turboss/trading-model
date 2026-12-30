@@ -15,9 +15,9 @@ Manifests: `deploy/k8s/` (Kustomize base, `overlays/<env>`, node agents in `over
   `verticalpodautoscalers.autoscaling.k8s.io` (VPA, recommendations only: `updateMode: "Off"`,
   the HPAs own scaling, on CPU), cert-manager
   (`ClusterIssuer` `letsencrypt-prod`) and an `IngressClass` named `nginx`
-- Prometheus Operator CRDs (kept one release for the N-1 rollback, no longer used; Helm never upgrades CRDs) and the cert-manager CSI driver
+- The cert-manager CSI driver
   `csi.cert-manager.io` (SPIFFE volumes of every pod, ADR-0011; chart `cert-manager-csi-driver`,
-  `deploy/k8s/csi-driver/values.yaml`): `deploy.yml` applies both, pinned, with `release.sh cluster-prereqs`
+  `deploy/k8s/csi-driver/values.yaml`): `deploy.yml` applies it, pinned, with `release.sh cluster-prereqs`
 - metrics-server (APIService `v1beta1.metrics.k8s.io` `Available`), which the CPU HPAs read; checked when the render has an HPA
 - `deploy.yml` derives these from the rendered overlay (`deploy/k8s/scripts/check-prereqs.sh`) and
   refuses, listing what is missing, before the first apply
@@ -152,7 +152,7 @@ Stores and users: [databases.md](../architecture/databases.md); topology:
 
 - Charts prometheus (Prometheus, Alertmanager, kube-state-metrics; no operator, ADR-0011), grafana and
   prometheus-blackbox-exporter, archives in `deploy/k8s/charts/` (rendered offline by
-  `release.sh`; update = `helm pull <chart> --version <v> --repo <url> -d deploy/k8s/charts`, delete the old `.tgz`, change its path in `release.sh`; same for the CRDs and CSI driver);
+  `release.sh`; update = `helm pull <chart> --version <v> --repo <url> -d deploy/k8s/charts`, delete the old `.tgz`, change its path in `release.sh`; same for the CSI driver);
   Loki, Jaeger, the OTel collector, node-exporter and alloy stay plain manifests
 - **Prometheus** `kubelet` / `cadvisor` jobs: the staging overlays skip the kubelet
   certificate check ([runbook-infrastructure](../operations/runbooks/runbook-infrastructure.md))

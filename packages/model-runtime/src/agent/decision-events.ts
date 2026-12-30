@@ -1,6 +1,7 @@
 import type { FeatureVector } from "../feature-vector";
 import { FEATURE_DIM } from "../feature-vector-codec";
 import { MARKET_GROUP_FIELDS, MARKET_GROUPS } from "../features/market-groups";
+import { drain, SLICE_BARS, type Sliced } from "../sliced";
 import { AGENT_STATE_DIM } from "./agent-state";
 
 /** What the event detectors read of a bar. */
@@ -328,6 +329,13 @@ export function barsSinceInput(barsSince?: number): number | undefined {
  * the same steps, horizon and mask, to compute once for many episodes.
  */
 export function playEpisode<Step extends MarketStep>(
+	...args: Parameters<typeof playEpisodeSliced<Step>>
+): { pnl: number; bars: number[] } {
+	return drain(playEpisodeSliced(...args));
+}
+
+/** {@link playEpisode} paused every {@link SLICE_BARS} bars. */
+export function* playEpisodeSliced<Step extends MarketStep>(
 	steps: readonly Step[],
 	horizon: HorizonGenome,
 	agent: {
@@ -338,7 +346,7 @@ export function playEpisode<Step extends MarketStep>(
 	pnlCurve: number[],
 	inputMask?: readonly boolean[],
 	bars = decisionBars(steps, horizon, inputMask)
-): { pnl: number; bars: number[] } {
+): Sliced<{ pnl: number; bars: number[] }> {
 	const eventDriven = isEventDriven(horizon);
 	let rank = 0;
 	const startPnl = agent.pnl();
@@ -358,6 +366,9 @@ export function playEpisode<Step extends MarketStep>(
 		}
 		pnlCurve.push(pnl - lastPnl);
 		lastPnl = pnl;
+		if (index % SLICE_BARS === SLICE_BARS - 1) {
+			yield;
+		}
 	}
 	return { pnl: lastPnl - startPnl, bars };
 }
