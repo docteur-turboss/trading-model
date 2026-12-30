@@ -28,6 +28,18 @@ describe("served files hold no external resource and no secret", () => {
 	});
 });
 
+describe("shared layout", () => {
+	it("links the six sections, four of them as tabs", () => {
+		expect(STATIC_FILES["/"].body.match(/<a href=/g)).toHaveLength(10);
+	});
+	it("keeps text at 14 px, 15 px on a phone", () => {
+		const css = STATIC_FILES["/app.css"].body;
+		expect(css).toContain("--text-size:14px");
+		expect(css).toContain("(max-width:899px){:root{--text-size:15px}");
+		expect(css).not.toMatch(/font-size:\s*1[0-3]px/);
+	});
+});
+
 describe("static router", () => {
 	let base: string;
 	let server: ReturnType<ReturnType<typeof express>["listen"]>;
@@ -41,7 +53,7 @@ describe("static router", () => {
 		server.close();
 	});
 
-	it.each(["/", "/app.css"])("serves %s", async (path) => {
+	it.each(Object.keys(STATIC_FILES))("serves %s", async (path) => {
 		const res = await fetch(base + path);
 		expect(res.status).toBe(200);
 		expect(res.headers.get("content-security-policy")).toBe(
