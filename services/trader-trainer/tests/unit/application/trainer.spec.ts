@@ -561,6 +561,60 @@ describe("model artifacts (ADR-0022)", () => {
 		);
 	});
 
+	it("exposes the stage, start and best score of the session in flight, then how it ended (issue #5238)", async () => {
+		await useTrainedGenome();
+		const seen: any[] = [];
+		let calls = 0;
+		const { trainer } = publishing(undefined, {
+			settings: { ...SETTINGS, sectorManager: true, generations: 1 },
+			runner: (windowSets, settings, telemetry, signal) => {
+				telemetry?.bestFitnessUpdated?.(2.5);
+				seen.push(trainer.getProgress());
+				return ++calls === 1
+					? runInProcess(windowSets, settings, telemetry, signal)
+					: Promise.reject(new Error("worker exited"));
+			},
+		});
+
+		await trainer.train(BTC);
+
+		expect(seen.map((p) => p.stage)).toEqual(["asset", "analyst"]);
+		expect(seen[0]).toMatchObject({
+			training: true,
+			bestScore: 2.5,
+			endedAt: null,
+		});
+		expect(seen[0].startedAt).toEqual(expect.any(String));
+		expect(trainer.getProgress()).toMatchObject({
+			training: false,
+			stage: null,
+			bestScore: 2.5,
+			endedAt: expect.any(String),
+		});
+	});
+
+	it("forgets the previous best score when a session starts, and ends a failed session (issue #5238)", async () => {
+		const seen: any[] = [];
+		const { trainer } = publishing(undefined, {
+			runner: async (_w, _s, telemetry) => {
+				seen.push(trainer.getProgress().bestScore);
+				telemetry?.bestFitnessUpdated?.(3);
+				throw new Error("runner failed");
+			},
+		});
+
+		await trainer.train(BTC);
+		await trainer.train(BTC);
+
+		expect(seen).toEqual([null, null]);
+		expect(trainer.getProgress()).toMatchObject({
+			training: false,
+			stage: null,
+			bestScore: 3,
+			endedAt: expect.any(String),
+		});
+	});
+
 	it("stores the replay window: first candle open, first test step, last candle close (ADR-0079)", async () => {
 		await useTrainedGenome();
 		const models = fakeStore();

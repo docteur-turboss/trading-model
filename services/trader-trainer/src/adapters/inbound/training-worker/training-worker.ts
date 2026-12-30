@@ -29,6 +29,7 @@ const telemetry: GaTelemetry = {
 		forward("workerHeapUsed")(getHeapStatistics().used_heap_size);
 	},
 	stagnationUpdated: forward("stagnationUpdated"),
+	bestFitnessUpdated: forward("bestFitnessUpdated"),
 	evaluationFailed: forward("evaluationFailed"),
 	genomeEvaluated: forward("genomeEvaluated"),
 	timeBudgetExceeded: forward("timeBudgetExceeded"),

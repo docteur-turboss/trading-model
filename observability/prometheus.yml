@@ -95,6 +95,9 @@ scrape_configs:
       - targets: ['https://decision-consumer:3000/ping']
         labels:
           service: decision-consumer
+      - targets: ['https://admin-interface:3000/ping']
+        labels:
+          service: admin-interface
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target

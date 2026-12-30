@@ -72,3 +72,14 @@ kubectl logs -n "$NS" -l app.kubernetes.io/component=edge-proxy --tail=50
 ```
 
 Compose: `docker compose ps edge-proxy`.
+
+## Admin interface down
+
+**Alert:** `AdminInterfaceDown` (critical, 2 min): the blackbox probe of `https://admin-interface:3000/ping` fails. A normal restart is shorter than the 2 min delay.
+
+```bash
+kubectl get deploy,pods -n "$NS" -l app.kubernetes.io/component=admin-interface
+kubectl logs -n "$NS" -l app.kubernetes.io/component=admin-interface --tail=50
+```
+
+Compose: `docker compose ps admin-interface`.
