@@ -1188,7 +1188,7 @@ verify_backup() {
 	$KN apply -f "$ROOT/tests/k8s/backup-s3.yaml"
 	rollout deployment/backup-s3 120
 	local key recipient
-	key="$(docker run --rm --entrypoint age-keygen ghcr.io/trading-model/backup-tools:latest 2>/dev/null)"
+	key="$(docker run --rm --memory 64m --entrypoint age-keygen ghcr.io/trading-model/backup-tools:latest 2>/dev/null)"
 	recipient="$(echo "$key" | sed -n 's/^# public key: //p')"
 	$KN create configmap backup-encryption --from-literal=BACKUP_AGE_RECIPIENTS="$recipient" \
 		--dry-run=client -o yaml | $K apply -f -
