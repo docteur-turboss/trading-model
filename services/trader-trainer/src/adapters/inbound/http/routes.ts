@@ -98,5 +98,12 @@ export const TRAINER_ROUTES = (
 		return manifest ? ok(manifest) : notFound("No such model version.");
 	});
 
+	mountRoute(router, TRAINER_API.getAllocation, async ({ params }) => {
+		const allocation = await models.allocation(params.symbol, params.version);
+		return allocation
+			? ok(allocation)
+			: notFound("No allocation for this version.");
+	});
+
 	return router;
 };

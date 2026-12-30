@@ -1,3 +1,4 @@
+import type { AllocationTrace } from "../genetic-algorithm/allocator";
 import type {
 	ModelManifest,
 	ModelSummary,
@@ -14,4 +15,9 @@ export interface ModelArtifactStorePort {
 	count(symbol: string): Promise<number>;
 	latest(symbol: string): Promise<ModelManifest | undefined>;
 	manifest(symbol: string, version: string): Promise<ModelManifest | undefined>;
+	/** Shares of an allocator version on its validation segment; absent for other versions. */
+	allocation(
+		symbol: string,
+		version: string
+	): Promise<AllocationTrace | undefined>;
 }

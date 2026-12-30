@@ -5,6 +5,7 @@ import type { ModelManifestData } from "@trading-model/model-runtime/model-manif
 import {
 	ALLOCATOR_LEVERAGE_LIMITS,
 	ALLOCATOR_RISK_LIMITS,
+	type AllocationTrace,
 } from "./genetic-algorithm/allocator";
 import { EVAL_EPSILON } from "./genetic-algorithm/evaluation-phase";
 import type { LamarckGenome } from "./genetic-algorithm/genome-fitness";
@@ -92,6 +93,7 @@ export interface NewModelArtifact {
 	window?: ModelReplayWindow;
 	components?: ModelComponent[];
 	role?: ModelManifest["role"];
+	allocation?: AllocationTrace;
 }
 
 export function modelVersion(createdAt: Date, sha256: string): string {

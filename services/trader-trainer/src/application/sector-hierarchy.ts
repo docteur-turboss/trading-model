@@ -227,6 +227,7 @@ export class SectorHierarchy {
 				bestFitness: fitness,
 				bestFitnessMeta: result.bestFitnessMeta,
 				generation: NonNegativeInt.of(result.generation),
+				allocation: result.allocation,
 			},
 			windowSets,
 			summary,

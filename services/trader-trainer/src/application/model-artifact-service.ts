@@ -196,6 +196,7 @@ export class ModelArtifactService {
 				window: this._replayWindow(result.symbol, last),
 				components,
 				role,
+				allocation: result.allocation,
 			});
 			MODEL_ARTIFACTS_TOTAL.inc({ result: "stored" });
 			const admissible = admission?.admissible ?? false;
