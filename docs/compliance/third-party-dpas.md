@@ -177,7 +177,7 @@ Chosen by the operator on 2026-12-28 for `BACKUP_S3_SECONDARY_BUCKET` of `stagin
 | Processor? | Storage only; the data is ciphertext to the provider. Backblaze is the controller of the operator's account data ([privacy notice](https://www.backblaze.com/company/policy/privacy)) |
 | Mechanism | US provider: its [DPA for EEA/EU residents](https://www.backblaze.com/company/dpa.html) provides for transfers outside the EEA, even with a bucket in the EU, under the Standard Contractual Clauses (Module 1 for an individual account, as here; Module 2 for an organisation). Backblaze also declares its EU-US Data Privacy Framework certification ([GDPR notice](https://www.backblaze.com/company/policy/gdpr)) |
 | DPA | In place, nothing to sign: it is an addendum to the Terms of Service, accepted when the account is created ([Backblaze help](https://help.backblaze.com/hc/en-us/articles/360004146953-Data-Processing-Addendum)). Account created by the operator on 2026-12-28 |
-| Retention | Staging: `daily/` 7 days, `weekly/` 85 days, `monthly/` 1830 days, each plus 1 day before deletion. Production needs 30 days for `daily/` and a default Object Lock retention ([BACKUP_DR.md](../deployment/BACKUP_DR.md#off-site-immutability), issue #1148) |
+| Retention | Staging: `daily/` 7 days, `weekly/` 85 days, `monthly/` 1830 days, each plus 1 day before deletion; default Object Lock retention 7 days. Production needs 30 days for both `daily/` and the lock ([BACKUP_DR.md](../deployment/BACKUP_DR.md#off-site-immutability), issue #1148) |
 
 ### Audit-anchor S3 bucket (ADR-0027)
 

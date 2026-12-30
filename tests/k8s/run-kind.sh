@@ -38,7 +38,7 @@ CERT_MANAGER="v1.21.3" # same as deploy/staging-local/bootstrap.sh
 CURL_IMAGE="curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69" # multi-arch index, as realip.test.sh
 API_KEY="dev-token-0123456789abcdef0123456789abcdef" # secret of the AUTH_TOKENS key svc-dev:read+audit:read+risk:admin+risk:rearm:<secret> injected by ci-render.mjs
 SERVICES="$(bash "$ROOT/deploy/k8s/scripts/release.sh" deployments | grep -vx edge-proxy | tr '\n' ' ')" # nginx
-# First-party images: the IMAGES of deploy.yml.
+# First-party images with a workload (the IMAGES of deploy.yml, minus admin-interface until #5201).
 IMAGES="$SERVICES backup-tools db-migrate"
 PREVIOUS_REF="${KIND_PREVIOUS_REF:-HEAD^1}"
 # Release N-1 checkout, image digests: kept between the

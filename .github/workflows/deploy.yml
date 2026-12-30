@@ -29,7 +29,7 @@ permissions:
 env:
   IMAGES: >-
     financial-scraper trader-trainer
-    admin-interface api-gateway audit-logger model-evaluator risk-execution decision-consumer backup-tools db-migrate
+    api-gateway audit-logger model-evaluator risk-execution decision-consumer admin-interface backup-tools db-migrate
 
 defaults: { run: { shell: bash } }
 
@@ -259,6 +259,11 @@ jobs:
           : > "$RUNNER_TEMP/image-digests"
           for img in $IMAGES; do
             if ! digest=$(retry3 docker buildx imagetools inspect "$REGISTRY/$img:$RESOLVED_TAG" --format '{{.Manifest.Digest}}'); then
+              # admin-interface has no Deployment yet (#5201) and releases before v3.15.1 never published it.
+              if [ "${{ inputs.rollback }}" = true ] && [ "$img" = admin-interface ]; then
+                echo "::warning::$img has no image tagged $RESOLVED_TAG and no workload in the chart: skipped for the rollback"
+                continue
+              fi
               missing="$missing $img"
               continue
             fi
