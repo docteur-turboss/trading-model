@@ -4,7 +4,7 @@ import { DurationMs } from "@trading-model/primitives/primitives";
 import { type DailyRow, dailyRow } from "../domain/accounting";
 import { transition } from "../domain/order";
 import type { MarketPrice } from "../domain/ports";
-import { pruneFinalOrders, type RiskState, utcDate } from "../domain/state";
+import { pruneFinalOrders, type RiskState } from "../domain/state";
 import type { RiskExecutionDeps } from "./risk-execution";
 
 /** A mark rising more than `priceBandPct` times this from the previous one needs a second read. */
@@ -147,13 +147,14 @@ export class ExecutionContext {
 		}
 	}
 
-	/** Upserts today's row (one per UTC day, so a restart keeps one); a failure is reported, never thrown. Called inside `run`. */
+	/** Upserts the row of the accounting day (`state.day.date`, one per UTC day, so a restart keeps one); a failure is reported, never thrown. Called inside `run`. */
 	async recordDaily(): Promise<void> {
 		const { daily } = this.deps;
 		if (!daily || this.dailyUnreadable || this.broken) {
 			return;
 		}
-		const date = utcDate(this.now());
+		// The accounting day, not the clock: `rollDay` defers the roll while a held mark is stale.
+		const { date } = this.state.day;
 		try {
 			this.daily[date] = dailyRow(this.state, this.daily[date]);
 			await this.bounded(daily.save(this.daily), "daily statement write");

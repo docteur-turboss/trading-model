@@ -276,6 +276,17 @@ describe("accounting effects (ADR-0064 §4-§5)", () => {
 		expect(restarted.svc.history({}).days).toMatchObject([
 			{ date: today, cash: CAPITAL - 1_000, loss: 1_000, invested: 0 },
 		]);
+		const s = (restarted.svc as any)._ctx.state as RiskState;
+		s.positions = { BTCUSDT: 1 };
+		s.marks.BTCUSDT = { price: 1_000, at: world.clock };
+		world.clock += 86_400_000; // past midnight, the held mark is stale: no roll, no row for J+1
+		await restarted.svc.tick();
+		expect(Object.keys(daily.value ?? {})).toEqual([today]);
+		world.clock += 86_400_000;
+		s.positions = {};
+		await restarted.svc.tick();
+		const later = new Date(world.clock).toISOString().slice(0, 10);
+		expect(Object.keys(daily.value ?? {})).toEqual([today, later]);
 
 		const broken = new MemoryStore<Record<string, DailyRow>>();
 		broken.value = { "2026-01-01": daily.value?.[today] as DailyRow };
