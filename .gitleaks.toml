@@ -37,12 +37,14 @@ commits = [
   "87da2538b5b77fc50833a89e98e1a26e80a383e0",
   "cbfee54afc8226169d203f99b9652e5f1fcd8cb4",
   "1fa5e93090b2710be9b8437478a6c3d2453dd827",
+  "74c3dc893668d6af565dd6efedb201d1407a85ab", # fake secrets of the admin-interface negative check
 ]
 paths = [
   '''packages/crypto/tests/token-validator\.spec\.ts$''',
   '''packages/(runtime-)?http/tests/unit/config/http-tls-loader\.spec\.ts$''',
   '''packages/certificate-utils/tests/generate-key-pair\.spec\.ts$''',
   '''services/certificate-authority/tests/unit/ca\.spec\.ts$''',
+  '''services/admin-interface/tests/unit/static-router\.spec\.ts$''',
   # fichier retiré, gardé pour le scan de l'historique (ci.yml --log-opts=--all)
   '''services/message-manager/tests/unit/messaging/core/dlq-client\.spec\.ts$''',
 ]
