@@ -27,6 +27,7 @@ export const PUBLIC_ROUTES = [
 	"GET /v1/trader-trainer/best-agent",
 	"GET /v1/trader-trainer/models/:symbol",
 	"GET /v1/trader-trainer/models/:symbol/:version",
+	"GET /v1/trader-trainer/models/:symbol/:version/allocation",
 	"GET /v1/trader-trainer/training-agents",
 	"GET /v1/trader-trainer/training-agents/:symbol",
 	"GET /v1/trader-trainer/training-status",
