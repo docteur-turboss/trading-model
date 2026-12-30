@@ -588,7 +588,16 @@ async function decideHierarchy(
 		cash: 1 - shares.reduce((sum, { share }) => sum + share, 0),
 		analysts,
 	};
-	ctx.deps.engine.record(event, ctx.now());
+	ctx.deps.engine.record(event, ctx.now(), {
+		intervalMs,
+		candles,
+		classes: new Map(
+			hierarchySymbols(hierarchy).map((symbol, idx) => [
+				symbol,
+				assets[idx].analyst.genome.network.outputDim,
+			])
+		),
+	});
 	// Not awaited: a bus down neither blocks nor delays the next decision; the bar is not decided again.
 	ctx.deps.audit.allocationDecided(event).catch((error: unknown) => {
 		getLogger().warn("Allocation decision not published", {

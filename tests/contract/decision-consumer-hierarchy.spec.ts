@@ -406,7 +406,7 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 			// The restart's decision is the last one: its order was already filled.
 			assets: [{ ...payload.assets[0], reason: "no-room" }],
 			cash: payload.cash,
-			analysts: payload.analysts,
+			analysts: payload.analysts.map((one: object) => ({ ...one, judged: 0 })),
 		});
 		const { data: sectorsOnly } = await read("?level=sectors");
 		expect(sectorsOnly.analysts).toBeUndefined();
