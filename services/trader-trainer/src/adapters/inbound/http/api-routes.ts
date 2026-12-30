@@ -86,6 +86,16 @@ const TrainerState = {
 	generation: z.number().int(),
 };
 
+/** Where the training stands; all null before the first one. Added to the status (ADR-0061). */
+const TrainingProgress = {
+	stage: z.enum(["asset", "analyst", "sector", "allocator"]).nullable(),
+	sector: z.string().nullable(),
+	bestScore: z.number().nullable(),
+	startedAt: z.iso.datetime().nullable(),
+	/** null while a training runs. */
+	endedAt: z.iso.datetime().nullable(),
+};
+
 export const TRAINER_API = {
 	bestAgent: defineRoute({
 		method: "GET",
@@ -101,8 +111,13 @@ export const TRAINER_API = {
 	trainingStatus: defineRoute({
 		method: "GET",
 		path: "/v1/training-status",
-		summary: "Whether a training runs, on which symbol and generation",
-		responses: { 200: z.object({ data: z.object(TrainerState) }) },
+		summary:
+			"Whether a training runs: symbol, generation, stage, sector, best score, start and end",
+		responses: {
+			200: z.object({
+				data: z.object({ ...TrainerState, ...TrainingProgress }),
+			}),
+		},
 	}),
 	trainingAgents: defineRoute({
 		method: "GET",

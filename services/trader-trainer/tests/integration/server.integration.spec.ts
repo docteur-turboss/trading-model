@@ -15,6 +15,7 @@ import express from "express";
 import { TRAINER_API } from "../../src/adapters/inbound/http/api-routes";
 import { TRAINER_ROUTES } from "../../src/adapters/inbound/http/routes";
 import type { Trainer } from "../../src/application/trainer";
+import type { TrainingTracker } from "../../src/application/training-progress";
 import { MarketDataBuffer } from "../../src/domain/market-data-buffer";
 import { makeTrainer } from "../fixtures/trainer-deps.fixture";
 import { AGENT, listen } from "../support/app-fixtures";
@@ -76,8 +77,40 @@ describe("Server routes", () => {
 				training: false,
 				symbol: "",
 				generation: 0,
+				stage: null,
+				sector: null,
+				bestScore: null,
+				startedAt: null,
+				endedAt: null,
 			},
 		});
+	});
+
+	it("GET /training-status should name the stage in flight, then keep how the last ended", async () => {
+		const progress = (trainer as never as { _progress: TrainingTracker })
+			._progress;
+		progress.begin();
+		progress.stage("sector", "crypto.l1");
+		progress.telemetry().bestFitnessUpdated?.(1.5);
+
+		const running = await get(TRAINER_API.trainingStatus, "/training-status");
+		expect(running.body).toMatchObject({
+			data: {
+				stage: "sector",
+				sector: "crypto.l1",
+				bestScore: 1.5,
+				endedAt: null,
+			},
+		});
+
+		progress.end();
+		const done = await get(TRAINER_API.trainingStatus, "/training-status");
+		expect(done.body).toMatchObject({
+			data: { training: false, stage: null, bestScore: 1.5 },
+		});
+		expect((done.body as { data: { endedAt: unknown } }).data.endedAt).toEqual(
+			expect.any(String)
+		);
 	});
 
 	it("GET /best-agent should return 404 when no agent has been trained", async () => {
