@@ -109,6 +109,9 @@ export function createHandlers(
 	const position: Handler<"position"> = ({ params }, req) =>
 		forbidden(req, CONSUMER) ??
 		sendResponse(risk.position(params.symbol), HTTP_STATUS.OK);
+	const portfolio: Handler<"portfolio"> = ({ query }, req) =>
+		forbidden(req, GATEWAY, OPERATOR) ??
+		sendResponse(risk.portfolio(query), HTTP_STATUS.OK);
 	const adminStatus: Handler<"adminStatus"> = (_in, req) =>
 		forbidden(req, OPERATOR) ?? sendResponse(risk.status(), HTTP_STATUS.OK);
 	const adminEngage: Handler<"adminEngage"> = async ({ body }, req) => {
@@ -165,6 +168,7 @@ export function createHandlers(
 		intent,
 		cancel,
 		position,
+		portfolio,
 		adminStatus,
 		adminEngage,
 		adminRearm,
@@ -180,6 +184,7 @@ export function mountRiskRoutes(
 	mountRoute(router, RISK_API.intent, handlers.intent);
 	mountRoute(router, RISK_API.cancel, handlers.cancel);
 	mountRoute(router, RISK_API.position, handlers.position);
+	mountRoute(router, RISK_API.portfolio, handlers.portfolio);
 	mountRoute(router, RISK_API.adminStatus, handlers.adminStatus);
 	mountRoute(router, RISK_API.adminEngage, handlers.adminEngage);
 	mountRoute(router, RISK_API.adminRearm, handlers.adminRearm);

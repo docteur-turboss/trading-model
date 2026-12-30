@@ -10,7 +10,7 @@ import {
 } from "../../src/domain/accounting";
 import type { BrokerAccount, BrokerOrderView } from "../../src/domain/ports";
 import { newState, type RiskState } from "../../src/domain/state";
-import { CAPITAL, LIMITS, storedOrder, T0 } from "../risk-fixture";
+import { CAPITAL, LIMITS, started, storedOrder, T0 } from "../risk-fixture";
 
 describe("accounting effects (ADR-0064 §4-§5)", () => {
 	const mark = (s: RiskState, symbol: string, price: number) => {
@@ -219,5 +219,38 @@ describe("accounting effects (ADR-0064 §4-§5)", () => {
 		const s = { ...newState(CAPITAL, T0), ...ours };
 		const broker = { cash: CAPITAL, positions: {}, openOrders: [], ...account };
 		expect(reconciliationDiffs(s, broker, LIMITS)).toEqual(diffs);
+	});
+
+	it("portfolio: empty book is valid, positions page by symbol, an old mark is flagged", async () => {
+		const { svc } = await started();
+		expect(svc.portfolio({ limit: 2 })).toMatchObject({
+			cash: CAPITAL,
+			equity: CAPITAL,
+			dailyPnl: 0,
+			stale: false,
+			positions: [],
+			nextCursor: null,
+		});
+		const s = (svc as any)._ctx.state as RiskState;
+		s.positions = { AAAUSDT: 1, BBBUSDT: -2, CCCUSDT: 3, ZEROUSDT: 0 };
+		s.marks = {
+			AAAUSDT: { price: 10, at: T0 },
+			BBBUSDT: { price: 5, at: T0 },
+			CCCUSDT: { price: 1, at: T0 - LIMITS.haltAgeMs - 1 },
+		};
+		s.cash = CAPITAL - 6;
+		const first = svc.portfolio({ limit: 2 });
+		expect(first.positions.map((p) => [p.symbol, p.value, p.stale])).toEqual([
+			["AAAUSDT", 10, false],
+			["BBBUSDT", -10, false],
+		]);
+		expect([first.nextCursor, first.stale, first.dailyPnl]).toEqual([
+			"BBBUSDT",
+			true,
+			-3,
+		]);
+		const last = svc.portfolio({ after: "BBBUSDT", limit: 2 });
+		expect(last.positions).toMatchObject([{ symbol: "CCCUSDT", stale: true }]);
+		expect(last.nextCursor).toBeNull();
 	});
 });
