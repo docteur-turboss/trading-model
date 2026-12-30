@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { unknownAdminCalls } from "./lib/admin-calls.mjs";
 import { exitOnErrors, ROOT, rel, walk as walkFiles, workspaceDirs } from "./lib/fs.mjs";
 
 const require = createRequire(import.meta.url);
@@ -669,6 +670,13 @@ function documentedServiceRoutes(routesByService) {
 const routesByService = Object.fromEntries(["api-gateway", ...PROXIED_SERVICES].map((service) => [service, extractServiceRoutes(service)]));
 checkCallers(routesByService);
 const publicByService = readPublicRoutes();
+{
+	const publicRoutes = new Set(
+		Object.entries(publicByService).flatMap(([service, routes]) => routes.map((route) => `${route.method} /${route.path.split("/")[1]}/${service}${route.path.slice(route.path.indexOf("/", 1))}`))
+	);
+	const sources = Object.fromEntries(walk(join(ROOT, "services/admin-interface/src")).map((file) => [rel(file), readFileSync(file, "utf8")]));
+	errors.push(...unknownAdminCalls(sources, publicRoutes));
+}
 checkRouteClassification(routesByService, publicByService);
 
 // Built on every run, so a public route without a registry entry or an unexportable schema fails the check.
