@@ -109,7 +109,7 @@ rebuild() {
 	[[ $typed == "$cluster" ]] || { echo "name does not match: nothing touched" >&2; exit 1; }
 	kind delete cluster --name "$cluster"
 	kind create cluster --config "$ROOT/deploy/staging-local/kind.yaml"
-	docker update --memory 12g --memory-swap 12g --cpus 12 "${cluster}-control-plane" >/dev/null
+	docker update --memory 9g --memory-swap 9g --cpus 12 "${cluster}-control-plane" >/dev/null
 	kubectl config use-context "$CONTEXT" >/dev/null
 	prereqs
 	kubeconfig
