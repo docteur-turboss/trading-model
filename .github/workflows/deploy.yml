@@ -29,7 +29,7 @@ permissions:
 env:
   IMAGES: >-
     financial-scraper trader-trainer
-    api-gateway audit-logger model-evaluator risk-execution decision-consumer backup-tools db-migrate
+    api-gateway audit-logger model-evaluator risk-execution decision-consumer admin-interface backup-tools db-migrate
 
 defaults: { run: { shell: bash } }
 
