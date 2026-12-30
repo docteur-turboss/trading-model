@@ -594,7 +594,7 @@ async function decideHierarchy(
 		bounds: new Map(
 			hierarchySymbols(hierarchy).map((symbol, idx) => [
 				symbol,
-				assets[idx].analyst.genome.analyst?.bounds ?? [],
+				assets[idx].bounds,
 			])
 		),
 	});
