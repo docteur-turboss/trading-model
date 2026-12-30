@@ -96,6 +96,6 @@ body{padding-bottom:var(--tabs-height)}
 
 /** Marks the current section, and shows the time of the last answer (its `Date` header) or that the update failed. */
 export const PAGE_JS = `const title=document.getElementById("title");
-for(const a of document.querySelectorAll("nav a"))if(a.pathname===location.pathname){a.setAttribute("aria-current","page");title.textContent=a.textContent}
+for(const a of document.querySelectorAll("nav a"))if(a.pathname===location.pathname){a.setAttribute("aria-current","page");if(a.closest(".menu"))title.textContent=a.textContent}
 const u=document.getElementById("updated");
 fetch("/api/tasks").then((r)=>{const d=new Date(r.headers.get("date"));if(!r.ok||isNaN(d))throw new Error("no answer");u.querySelector("time").textContent=d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}).catch(()=>{u.textContent="Mise à jour impossible"}).finally(()=>{u.hidden=false});`;
