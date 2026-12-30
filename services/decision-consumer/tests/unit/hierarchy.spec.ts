@@ -24,6 +24,7 @@ import {
 } from "@trading-model/model-runtime/neural-network/type";
 import {
 	allocatorInputDim,
+	analystView,
 	managerInputDim,
 	replaySectors,
 } from "@trading-model/model-runtime/sector-replay";
@@ -91,11 +92,19 @@ const CANDLES: Record<string, CandleData[]> = {
 	B: candlesOf(1),
 };
 
-const analysts = SYMBOLS.map((symbol, idx) => ({
-	symbol: `analyst.${symbol}`,
-	version: `a${idx}`,
-	net: network(FEATURE_DIM, WIDTH, idx),
-}));
+// A reads classes, B is a vector analyst (#4185): 5 score levels, volatility, liquidity.
+const ANALYST_GENES = [
+	{ horizon: 2 },
+	{ output: "vector" as const, horizon: 3 },
+];
+const analysts = SYMBOLS.map((symbol, idx) => {
+	const net = network(FEATURE_DIM, idx === 0 ? WIDTH : 7, idx);
+	return {
+		symbol: `analyst.${symbol}`,
+		version: `a${idx}`,
+		net: { ...net, genome: { ...net.genome, analyst: ANALYST_GENES[idx] } },
+	};
+});
 const signalled = network(
 	FEATURE_DIM + signalFieldNames([KEY]).length,
 	WIDTH,
@@ -306,6 +315,9 @@ function build(
 	return { tick, risk, highWater, signals, marketRecords, audit };
 }
 
+/** Analyst signals of the last bar {@link replayed} played. */
+let replayedSignals: readonly number[][] = [];
+
 /** The target shares of `replaySectors` itself on the same series, analyst A optionally on `signals`. */
 function replayed(
 	signals?: readonly object[],
@@ -343,8 +355,9 @@ function replayed(
 		allocator: { network: allocator, limits: LIMITS },
 		testFrom: 0,
 		simulator: { ...SIMULATOR, maxExposureFraction: 1 },
-		onBar: ({ targets }) => {
+		onBar: ({ targets, signals }) => {
 			last = targets.map((t) => ({ ...t }));
+			replayedSignals = signals;
 		},
 	});
 	return last;
@@ -387,6 +400,28 @@ describe("hierarchy decisions (ADR-0076 §8)", () => {
 		);
 		await tick();
 		expect(risk.send).toHaveBeenCalledTimes(targets.length);
+	});
+
+	it("publishes the view and confidence of each analyst its manager read (#5210)", async () => {
+		const { tick, audit } = build();
+		await tick();
+		replayed();
+		const [[decision]] = audit.allocationDecided.mock.calls;
+		expect(decision.analysts).toEqual(
+			SYMBOLS.map((symbol, idx) => ({
+				sector: "sector.s",
+				symbol,
+				output: idx === 0 ? "distribution" : "vector",
+				...analystView(replayedSignals[idx], ANALYST_GENES[idx]),
+				horizon: ANALYST_GENES[idx].horizon,
+				bar: BAR,
+			}))
+		);
+		// Vector: its score level and `confidence` field; classes: the largest share.
+		expect(decision.analysts[1].confidence).toBe(replayedSignals[1][1]);
+		expect(decision.analysts[0].confidence).toBe(
+			Math.max(...replayedSignals[0])
+		);
 	});
 
 	it.each([

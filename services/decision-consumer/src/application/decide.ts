@@ -533,7 +533,7 @@ async function decideHierarchy(
 		skip(ctx, model, "high-water-lost");
 		return;
 	}
-	const { shares, sectors, timestamp, growth } = targetShares({
+	const { shares, sectors, analysts, timestamp, growth } = targetShares({
 		hierarchy,
 		candles,
 		capital: ctx.deps.allocatedCapital,
@@ -585,6 +585,7 @@ async function decideHierarchy(
 			sectors,
 			assets: decided,
 			cash: 1 - shares.reduce((sum, { share }) => sum + share, 0),
+			analysts,
 		})
 		.catch((error: unknown) => {
 			getLogger().warn("Allocation decision not published", {
