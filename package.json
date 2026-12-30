@@ -1,6 +1,6 @@
 {
   "name": "trading-model",
-  "version": "3.14.1",
+  "version": "3.14.2",
   "private": true,
   "workspaces": [
     "packages/*",
@@ -42,7 +42,7 @@
     "@stryker-mutator/core": "9.6.1",
     "@stryker-mutator/jest-runner": "9.6.1",
     "@stryker-mutator/typescript-checker": "9.6.1",
-    "@testcontainers/mysql": "^12.2.3",
+    "@testcontainers/mysql": "^12.2.4",
     "@testcontainers/redis": "^12.2.4",
     "dependency-cruiser": "18.9.1",
     "husky": "^9.1.7",
