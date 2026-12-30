@@ -68,8 +68,9 @@ describe("fonts and icons", () => {
 
 describe("update time", () => {
 	/** Runs the page script with a fake fetch; returns the #updated element once settled. */
-	const run = async (answer: () => Promise<unknown>) => {
+	const run = async (answer: () => Promise<unknown>, links: unknown[] = []) => {
 		const time = { textContent: "" };
+		const title = { textContent: "" };
 		const updated = {
 			textContent: "",
 			hidden: true,
@@ -77,8 +78,8 @@ describe("update time", () => {
 		};
 		runInNewContext(STATIC_FILES["/app.js"].body as string, {
 			document: {
-				querySelectorAll: () => [],
-				getElementById: () => updated,
+				querySelectorAll: () => links,
+				getElementById: (id: string) => (id === "title" ? title : updated),
 			},
 			location: { pathname: "/" },
 			fetch: answer,
@@ -87,8 +88,21 @@ describe("update time", () => {
 			isNaN,
 		});
 		await new Promise((resolve) => setTimeout(resolve, 0));
-		return { updated, time };
+		return { updated, time, title };
 	};
+	it("titles the page with the menu label, not the tab's", async () => {
+		const link = (text: string, menu: boolean) => ({
+			pathname: "/",
+			textContent: text,
+			setAttribute: () => undefined,
+			closest: () => (menu ? {} : null),
+		});
+		const { title } = await run(
+			async () => Promise.reject(new Error("x")),
+			[link("Infrastructure", true), link("Infra", false)]
+		);
+		expect(title.textContent).toBe("Infrastructure");
+	});
 	it("shows the time of the Date header of the answer", async () => {
 		const { updated, time } = await run(async () => ({
 			ok: true,
