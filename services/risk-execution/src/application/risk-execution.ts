@@ -189,6 +189,45 @@ export class RiskExecution {
 		};
 	}
 
+	/** The whole paper book at the last marks, open positions paged by symbol. */
+	portfolio({ after, limit }: { after?: string; limit: number }) {
+		const { state } = this._ctx;
+		const now = this._ctx.now();
+		const open = Object.keys(state.positions)
+			.filter((sym) => Math.abs(state.positions[sym]) > POSITION_EPSILON)
+			.sort();
+		const isStale = (sym: string) => {
+			const mark = state.marks[sym];
+			return (
+				!mark || now - mark.at > (mark.maxAgeMs ?? this._d.limits.haltAgeMs)
+			);
+		};
+		const page = open
+			.filter((sym) => !after || sym > after)
+			.slice(0, limit + 1);
+		const rows = page.slice(0, limit).map((symbol) => {
+			const quantity = state.positions[symbol];
+			const mark = state.marks[symbol];
+			return {
+				symbol,
+				quantity,
+				price: mark?.price ?? null,
+				value: mark ? quantity * mark.price : null,
+				priceAt: mark ? new Date(mark.at).toISOString() : null,
+				stale: isStale(symbol),
+			};
+		});
+		return {
+			asOf: new Date(now).toISOString(),
+			cash: state.cash,
+			equity: equity(state),
+			dailyPnl: equity(state) - state.day.startEquity,
+			stale: open.some(isStale),
+			positions: rows,
+			nextCursor: page.length > limit ? rows[rows.length - 1].symbol : null,
+		};
+	}
+
 	async submitIntent(intent: Intent): Promise<IntentResult> {
 		const end = RISK_INTENT_DURATION_SECONDS.startTimer({ mode: this._d.mode });
 		try {

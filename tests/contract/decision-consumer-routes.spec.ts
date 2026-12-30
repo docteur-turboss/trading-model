@@ -171,6 +171,7 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 		const router = Router();
 		mountRoute(router, RISK_API.intent, handlers.intent);
 		mountRoute(router, RISK_API.position, handlers.position);
+		mountRoute(router, RISK_API.portfolio, handlers.portfolio);
 		const app = express();
 		app.use(express.json());
 		app.use((req, _res, next) => {
@@ -207,6 +208,26 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 		for (const caller of ["api-gateway", "model-evaluator", "risk-execution"]) {
 			expect((await read(caller, "BTCUSDT")).status).toBe(403);
 		}
+	});
+
+	it("reads the portfolio through the real route: valued position, stale once the mark is old, 403 for the consumer", async () => {
+		const get = (who: string) =>
+			fetch(`${baseUrl}/v1/portfolio?limit=10`, {
+				headers: { "x-caller": who },
+			});
+		const body = async () =>
+			RISK_API.portfolio.responses[200].parse(
+				await (await get("api-gateway")).json()
+			);
+		const fresh = await body();
+		expect(fresh.positions).toMatchObject([
+			{ symbol: "BTCUSDT", price: 60_000, stale: false },
+		]);
+		expect(fresh.stale).toBe(false);
+		clock += 2 * LIMITS.haltAgeMs;
+		expect((await body()).stale).toBe(true);
+		clock -= 2 * LIMITS.haltAgeMs;
+		expect((await get("decision-consumer")).status).toBe(403);
 	});
 
 	it("answers a rejection as a result with its reason code", async () => {
