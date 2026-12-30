@@ -157,4 +157,24 @@ export const TRAINER_API = {
 			404: ErrorResponse,
 		},
 	}),
+	getAllocation: defineRoute({
+		method: "GET",
+		path: "/v1/models/:symbol/:version/allocation",
+		summary:
+			"Shares of an allocator version, bar by bar, on its validation segment",
+		params: MODEL,
+		responses: {
+			200: z.object({
+				data: z.object({
+					segment: z.literal("validation"),
+					from: z.number().int(),
+					to: z.number().int(),
+					timestamps: z.array(z.number().int()),
+					shares: z.array(z.array(z.number())),
+				}),
+			}),
+			400: ErrorResponse,
+			404: ErrorResponse,
+		},
+	}),
 } as const;

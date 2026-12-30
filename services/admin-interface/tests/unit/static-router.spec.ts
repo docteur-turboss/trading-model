@@ -1,4 +1,5 @@
 import type { AddressInfo } from "node:net";
+import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
 import express from "express";
 import {
@@ -28,6 +29,58 @@ describe("served files hold no external resource and no secret", () => {
 	});
 });
 
+describe("shared layout", () => {
+	it("links the six sections, four of them as tabs", () => {
+		expect(STATIC_FILES["/"].body.match(/<a href=/g)).toHaveLength(10);
+	});
+	it("keeps text at 14 px, 15 px on a phone", () => {
+		const css = STATIC_FILES["/app.css"].body;
+		expect(css).toContain("--text-size:14px");
+		expect(css).toContain("(max-width:899px){:root{--text-size:15px}");
+	});
+});
+
+describe("update time", () => {
+	/** Runs the page script with a fake fetch; returns the #updated element once settled. */
+	const run = async (answer: () => Promise<unknown>) => {
+		const time = { textContent: "" };
+		const updated = {
+			textContent: "",
+			hidden: true,
+			querySelector: () => time,
+		};
+		runInNewContext(STATIC_FILES["/app.js"].body, {
+			document: {
+				querySelectorAll: () => [],
+				getElementById: () => updated,
+			},
+			location: { pathname: "/" },
+			fetch: answer,
+			Error,
+			Date,
+			isNaN,
+		});
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		return { updated, time };
+	};
+	it("shows the time of the Date header of the answer", async () => {
+		const { updated, time } = await run(async () => ({
+			ok: true,
+			headers: { get: () => "Wed, 30 Dec 2026 12:34:00 GMT" },
+		}));
+		expect(updated.hidden).toBe(false);
+		expect(time.textContent).toMatch(/^\d{2}:\d{2}$/);
+	});
+	it.each([
+		["a network failure", async () => Promise.reject(new Error("down"))],
+		["a 500", async () => ({ ok: false, headers: { get: () => null } })],
+	])("says the update failed on %s", async (_name, answer) => {
+		const { updated } = await run(answer);
+		expect(updated.hidden).toBe(false);
+		expect(updated.textContent).toBe("Mise à jour impossible");
+	});
+});
+
 describe("static router", () => {
 	let base: string;
 	let server: ReturnType<ReturnType<typeof express>["listen"]>;
@@ -41,7 +94,7 @@ describe("static router", () => {
 		server.close();
 	});
 
-	it.each(["/", "/app.css"])("serves %s", async (path) => {
+	it.each(Object.keys(STATIC_FILES))("serves %s", async (path) => {
 		const res = await fetch(base + path);
 		expect(res.status).toBe(200);
 		expect(res.headers.get("content-security-policy")).toBe(

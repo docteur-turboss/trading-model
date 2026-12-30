@@ -2,6 +2,7 @@ import type {
 	Fitness,
 	NonNegativeInt,
 } from "@trading-model/primitives/primitives";
+import type { AllocationTrace } from "./genetic-algorithm/allocator";
 import type {
 	GenomeFitnessMeta,
 	LamarckGenome,
@@ -16,6 +17,7 @@ export interface TrainingSuccess {
 	bestFitness: Fitness;
 	bestFitnessMeta?: GenomeFitnessMeta;
 	generation: NonNegativeInt;
+	allocation?: AllocationTrace;
 }
 
 export interface TrainingFailure {

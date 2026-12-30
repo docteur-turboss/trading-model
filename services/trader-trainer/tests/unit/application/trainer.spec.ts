@@ -220,6 +220,7 @@ describe("model artifacts (ADR-0022)", () => {
 			list: mockFn().mockResolvedValue([]),
 			count: mockFn().mockResolvedValue(0),
 			manifest: mockFn(),
+			allocation: mockFn(),
 		};
 	}
 

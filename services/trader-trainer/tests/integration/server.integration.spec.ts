@@ -45,6 +45,7 @@ describe("Server routes", () => {
 			list: async () => [],
 			count: async () => 0,
 			manifest: async () => undefined,
+			allocation: async () => undefined,
 			save: async () => {
 				throw new Error("not used");
 			},

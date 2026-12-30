@@ -159,8 +159,11 @@ describe("sector manager (ADR-0076 §4)", () => {
 
 		const sectors = [await sector(0.01), await sector(-0.02)];
 		const limits = { maxExposureFraction: 0.5, maxConcentration: 1 };
-		const { bestFitness, bestFitnessMeta, bestGenome } =
+		const { bestFitness, bestFitnessMeta, bestGenome, allocation } =
 			await runAllocatorSession(sectors, limits, settings);
+		expect(allocation.shares).toHaveLength(allocation.timestamps.length);
+		expect(allocation.shares[0]).toHaveLength(sectors.length);
+		expect(allocation.from).toBe(allocation.timestamps[0]);
 
 		// Value measured on the code before the limits existed.
 		expect(bestFitness).toBeCloseTo(0.0375494451, 8);
@@ -180,6 +183,41 @@ describe("sector manager (ADR-0076 §4)", () => {
 			1
 		);
 		expect(events.bestGenome.rl.horizon.decision?.topK).toBeLessThanOrEqual(8);
+	});
+
+	it("keeps the 2000 most recent validation bars of the allocation trace", async () => {
+		const settings = {
+			generations: 1,
+			populationSize: 2,
+			timeBudgetMs: 60_000,
+		};
+		const all = steps(2100, 0.001);
+		const long = [
+			{
+				id: "w",
+				train: all.slice(0, 40),
+				validation: all.slice(40, 2090),
+				test: all.slice(2090),
+			},
+		];
+		const analysts = [analyst(3)];
+		const manager = await runManagerSession(long, analysts, settings);
+		const sectors = [
+			{ windowSets: long, analysts, manager: manager.bestGenome },
+		];
+		const { allocation } = await runAllocatorSession(
+			sectors,
+			{ maxExposureFraction: 0.5, maxConcentration: 1 },
+			settings
+		);
+		const bars = allocatorBars(sectors, "validation");
+		expect(bars.length).toBeGreaterThan(2000);
+		expect(allocation.timestamps).toHaveLength(2000);
+		expect(allocation.shares).toHaveLength(2000);
+		expect(allocation.timestamps).toEqual(
+			bars.slice(-2000).map((bar) => bar.timestamp)
+		);
+		expect(allocation.from).toBe(bars[bars.length - 2000].timestamp);
 	});
 
 	it("filters the fitness to the topK strongest events, as the replay", async () => {
