@@ -24,11 +24,11 @@ awk '/^map \$remote_addr /{f=1} /^# Rate limit per real/{exit} f' deploy/helm/tr
 fail=0
 check() { # environment net peer-ip want [x-forwarded-for]
   docker rm -f "$P-nginx" >/dev/null 2>&1 || true
-  docker run -d --name "$P-nginx" --network "$P-$2" -v "$W/maps.conf:/etc/nginx/conf.d/00-maps.conf:ro" \
+  docker run -d --memory 128m --name "$P-nginx" --network "$P-$2" -v "$W/maps.conf:/etc/nginx/conf.d/00-maps.conf:ro" \
     -v "$W/server.conf:/etc/nginx/conf.d/default.conf:ro" -v "$W/realip-$1.inc:/etc/nginx/conf.d/realip.inc:ro" "$IMAGE" >/dev/null
   ip=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$P-$2\").IPAddress}}" "$P-nginx")
   sleep 1
-  docker run --rm --network "$P-$2" "$CURL_IMAGE" -s -o /dev/null -H "X-Forwarded-For: ${5:-1.2.3.4, 5.6.7.8}" "http://$ip:8080/"
+  docker run --rm --memory 64m --network "$P-$2" "$CURL_IMAGE" -s -o /dev/null -H "X-Forwarded-For: ${5:-1.2.3.4, 5.6.7.8}" "http://$ip:8080/"
   got=$(docker logs "$P-nginx" 2>&1 | grep -o '"remote_addr":"[^"]*"' | tail -1)
   if [ "$got" = "\"remote_addr\":\"$4\"" ]; then echo "ok   $1 $2 $got"; else echo "FAIL $1 $2: got $got, want $4"; fail=1; fi
 }

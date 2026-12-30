@@ -125,6 +125,24 @@ export const RISK_API = {
 			403: ErrorResponse,
 		},
 	}),
+	riskState: defineRoute({
+		method: "GET",
+		path: "/v1/risk-state",
+		summary:
+			"Read-only risk state: mode, limits and the value reached, kill switch (global and per symbol, with reason), open orders",
+		responses: {
+			200: z.looseObject({
+				mode: z.enum(["paper", "live"]),
+				limits: z.record(z.string(), z.unknown()),
+				killSwitch: z.object({
+					global: z.string().nullable(),
+					symbols: z.record(z.string(), z.string()),
+				}),
+				openOrders: z.number(),
+			}),
+			403: ErrorResponse,
+		},
+	}),
 	adminStatus: defineRoute({
 		method: "GET",
 		path: "/admin/status",

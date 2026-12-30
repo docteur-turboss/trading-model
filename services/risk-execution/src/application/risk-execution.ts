@@ -157,6 +157,8 @@ export class RiskExecution {
 			ready: this.isReady(),
 			mismatch,
 			killSwitch: state.killSwitch,
+			/** The object `risk.limits.loaded` carries. */
+			limits: this._d.limits,
 			equity: equity(state),
 			/** Drawdown from the high-water mark over its limit (drawdownPct × allocatedCapital): 1 = limit. */
 			drawdownRatio:

@@ -177,6 +177,17 @@ describe("risk-execution routes: each caller only reaches its own routes (ADR-00
 		]).toEqual([200, 200, 403]);
 	});
 
+	it("riskState: the gateway and the pod only, never the consumer", async () => {
+		const { status } = build();
+		const read = (who: string) =>
+			status("riskState", caller(who), undefined, undefined);
+		expect([
+			await read("api-gateway"),
+			await read("risk-execution"),
+			await read("decision-consumer"),
+		]).toEqual([200, 200, 403]);
+	});
+
 	it("cancel: the operator only, 404 for an unknown order", async () => {
 		const { status } = build();
 		const cancel = (clientOrderId: string, who: string) =>

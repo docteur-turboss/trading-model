@@ -15,7 +15,7 @@ else
 	# Mounts the repository (relative rule paths); paths stay inside the
 	# container: MSYS_NO_PATHCONV keeps Git Bash from rewriting them.
 	run_promtool() {
-		MSYS_NO_PATHCONV=1 docker run --rm -v "${ROOT}:/repo:ro" -w /repo \
+		MSYS_NO_PATHCONV=1 docker run --rm --memory 512m -v "${ROOT}:/repo:ro" -w /repo \
 			--entrypoint promtool "$IMAGE" "$@"
 	}
 fi

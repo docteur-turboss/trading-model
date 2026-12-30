@@ -422,6 +422,9 @@ networkPolicies:
     egress:
       - ports: [{port: 3000, protocol: TCP}]
         to: [podSelector: {matchLabels: {app.kubernetes.io/component: api-gateway}}]
+      # Alertmanager, read only (GET /api/v2/alerts).
+      - ports: [{port: 9093, protocol: TCP}]
+        to: [podSelector: {matchLabels: {app.kubernetes.io/component: alertmanager}}]
   api-gateway-network-policy:
     # edge-proxy (only caller of the SVID ACL), Prometheus, the blackbox /ping probe,
     # and api-gateway itself (the deploy checks exec into the pod).

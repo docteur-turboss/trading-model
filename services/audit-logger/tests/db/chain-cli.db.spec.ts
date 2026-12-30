@@ -66,6 +66,7 @@ describe("chain-cli against a real MySQL and an S3 anchor store", () => {
 			join(ROOT, "deploy", "backup")
 		).build("trading-model-chain-cli-s3:test");
 		s3Container = await image
+			.withResourcesQuota({ memory: 0.25 })
 			.withEntrypoint(["sh", "-c"])
 			.withCommand([
 				`mkdir -p /tmp/s3 && exec rclone serve s3 --addr :9000 --auth-key ${ACCESS_KEY},${SECRET_KEY} /tmp/s3`,

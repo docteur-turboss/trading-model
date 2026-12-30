@@ -15,7 +15,7 @@ Without a valid `API_KEY` the gateway answers 401: the checks fail and k6 exits 
 # Stack: docker compose -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml up -d --build --wait ...
 k6 run -e API_KEY=$KEY tests/load/k6/smoke-test.js      # 30 s, 2 VUs (what CI runs)
 k6 run -e API_KEY=$KEY -e ROUTE=0 tests/load/scenarios/route.js  # candles, 2 min ramp to 25 VUs (ROUTE=1 training-status, 2 audit-events)
-# Docker: docker run --rm -i --network host -v $PWD/tests/load:/load grafana/k6:1.4.0 run -e API_KEY=... /load/k6/smoke-test.js
+# Docker: docker run --rm -i --memory 512m --network host -v $PWD/tests/load:/load grafana/k6:1.4.0 run -e API_KEY=... /load/k6/smoke-test.js
 ```
 
 Tear the stack down afterwards: `docker compose -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml down -v`.
@@ -86,7 +86,7 @@ Run on a production-sized host. Nothing here is run by CI; no figure is committe
 P=soak
 docker compose -p $P -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml -f tests/load/docker-compose.isolate.yml up -d --build --wait
 bash tests/load/soak-monitor.sh out/soak.csv 1 $P- &
-docker run --rm -v "$PWD/tests/load:/load" grafana/k6:1.4.0 run -e BASE_URL=http://host.docker.internal:18449 -e API_KEY=$KEY -e SOAK_DURATION=5m /load/k6/soak-test.js   # from the host: BASE_URL=http://localhost:18449
+docker run --rm --memory 512m -v "$PWD/tests/load:/load" grafana/k6:1.4.0 run -e BASE_URL=http://host.docker.internal:18449 -e API_KEY=$KEY -e SOAK_DURATION=5m /load/k6/soak-test.js   # from the host: BASE_URL=http://localhost:18449
 kill %1
 docker compose -p $P -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml -f tests/load/docker-compose.isolate.yml down -v --rmi local
 ```
