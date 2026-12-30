@@ -202,6 +202,17 @@ describe("update time", () => {
 		expect(page.html()).toContain("Aucun problème");
 		expect(page.html()).toContain("Alertes de");
 	});
+	it("is grey and not 'up to date' when only the alerts fail", async () => {
+		let bad = false;
+		const page = await boot(["/app.js"], (url) =>
+			url === "/api/alerts" && bad ? answer({}, false) : alerts()
+		);
+		bad = true;
+		page.fire("visibilitychange");
+		await page.settle();
+		expect(page.lbl.textContent).toContain("Connexion perdue");
+		expect(page.dot["data-s"]).toBe("unknown");
+	});
 	it("makes no call while the tab is in the background", async () => {
 		const page = await boot(["/app.js"], alerts);
 		const calls = page.fetchSpy.mock.calls.length;

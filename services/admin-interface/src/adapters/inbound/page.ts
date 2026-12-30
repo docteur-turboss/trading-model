@@ -119,11 +119,11 @@ const get=(url)=>fetch(url).then(async(r)=>{if(!r.ok)throw new Error("no answer"
 const last=[null,null];
 const tick=()=>Promise.allSettled(["/api/alerts","/api/tasks"].map(get)).then((rs)=>{
 rs.forEach((r,i)=>{last[i]=r.status==="fulfilled"?r.value:last[i]&&{...last[i],stale:true}});
-const al=last[0];setState(!al?"unknown":al.data.alerts.some((a)=>a.severity==="critical")?"critical":al.data.alerts.length?"warning":"ok");
-const seen=last.filter(Boolean),fresh=seen.filter((x)=>!x.stale);
-const at=new Date(Math.max(...seen.map((x)=>x.at)));
-const text=fresh.length?"Mis à jour à ":seen.length?"Connexion perdue, données de ":"Mise à jour impossible";
-lbl.textContent=text;lbl.className=fresh.length?"lbl":"";tm.textContent=seen.length?hm(at):"";u.hidden=false;
+const al=last[0];setState(!al||al.stale?"unknown":al.data.alerts.some((a)=>a.severity==="critical")?"critical":al.data.alerts.length?"warning":"ok");
+const seen=last.filter(Boolean),fresh=seen.every((x)=>!x.stale);
+const at=new Date(Math.min(...seen.map((x)=>x.at)));
+const text=fresh&&seen.length?"Mis à jour à ":seen.length?"Connexion perdue, données de ":"Mise à jour impossible";
+lbl.textContent=text;lbl.className=fresh&&seen.length?"lbl":"";tm.textContent=seen.length?hm(at):"";u.hidden=false;
 document.dispatchEvent(new CustomEvent("data",{detail:[...last]}))});
 const poll=()=>{if(!document.hidden)tick()};
 setInterval(poll,30000);document.addEventListener("visibilitychange",poll);tick();`;
