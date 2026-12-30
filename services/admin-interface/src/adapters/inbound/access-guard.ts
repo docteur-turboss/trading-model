@@ -67,7 +67,10 @@ export function createAccessGuard(
 
 	async function keyFor(issuer: string, kid: unknown) {
 		const age = now() - readAt;
-		if (age > KEYS_TTL_MS || (age > KEYS_RETRY_MS && !keys.some((k) => k.kid === kid))) {
+		if (
+			age > KEYS_TTL_MS ||
+			(age > KEYS_RETRY_MS && !keys.some((key) => key.kid === kid))
+		) {
 			await readKeys(issuer);
 		}
 		return keys.find((key) => key.kid === kid);
@@ -114,7 +117,10 @@ export function createAccessGuard(
 		if (typeof claims.exp !== "number" || claims.exp * 1000 <= now()) {
 			return "expired";
 		}
-		return typeof claims.email === "string" && claims.email.toLowerCase() === email ? undefined : "other-identity";
+		return typeof claims.email === "string" &&
+			claims.email.toLowerCase() === email
+			? undefined
+			: "other-identity";
 	}
 
 	return async (req: Request, res: Response, next: NextFunction) => {

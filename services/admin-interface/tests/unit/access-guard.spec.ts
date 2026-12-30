@@ -98,7 +98,10 @@ describe("access guard", () => {
 		const call = () =>
 			guard(
 				{ header: () => token() } as unknown as Request,
-				{ status: jest.fn().mockReturnThis(), json: jest.fn() } as unknown as Response,
+				{
+					status: jest.fn().mockReturnThis(),
+					json: jest.fn(),
+				} as unknown as Response,
 				jest.fn()
 			);
 		await Promise.all([call(), call(), call()]);
@@ -115,8 +118,13 @@ describe("access guard", () => {
 		);
 		const call = () =>
 			guard(
-				{ header: () => token({}, privateKey, { kid: "k2" }) } as unknown as Request,
-				{ status: jest.fn().mockReturnThis(), json: jest.fn() } as unknown as Response,
+				{
+					header: () => token({}, privateKey, { kid: "k2" }),
+				} as unknown as Request,
+				{
+					status: jest.fn().mockReturnThis(),
+					json: jest.fn(),
+				} as unknown as Response,
 				jest.fn()
 			);
 		await call();

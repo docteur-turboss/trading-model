@@ -1,22 +1,27 @@
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
-import { configureApp } from "@trading-model/runtime-http/configure-app";
+import express from "express";
 
-let server: ReturnType<ReturnType<typeof configureApp>["listen"]>;
+let server: ReturnType<ReturnType<typeof express>["listen"]>;
 let base: string;
 
 beforeAll(async () => {
 	for (const key of ["TLS_KEY_PATH", "TLS_CERT_PATH", "TLS_CA_PATH"]) {
 		process.env[key] = "/unused";
 	}
-	const { mountRoutes } = require("../../src/application/server") as typeof import("../../src/application/server");
-	const app = configureApp();
+	const { mountRoutes } =
+		require("../../src/application/server") as typeof import("../../src/application/server");
+	const app = express();
+	// configureApp mounts the probes this way, before the routes.
+	app.get("/ping", (_req, res) => res.send("pong"));
 	mountRoutes(app);
 	server = app.listen(0, "127.0.0.1");
 	await new Promise((resolve) => server.once("listening", resolve));
 	base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
-afterAll(() => server.close());
+afterAll(() => {
+	server.close();
+});
 
 describe("mounted routes, no Cloudflare configuration", () => {
 	it.each(["/", "/api/tasks", "/api/alerts", "/app.js"])(

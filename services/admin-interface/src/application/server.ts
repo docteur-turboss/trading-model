@@ -1,8 +1,8 @@
-import type { Application } from "express";
 import { ServiceId } from "@trading-model/primitives/primitives";
 import { metricsHandler } from "@trading-model/runtime-http/metrics-handler";
 import { svidReadinessCheck } from "@trading-model/runtime-http/readiness";
 import { createServiceServer } from "@trading-model/runtime-http/service-server-factory";
+import type { Application } from "express";
 import { createAccessGuard } from "../adapters/inbound/access-guard";
 import { createAlertsRouter } from "../adapters/inbound/alerts-router";
 import { createStaticRouter } from "../adapters/inbound/static-router";
@@ -14,28 +14,26 @@ import { ENV } from "../config/env";
 /** `/metrics` answers without identity; everything mounted after the guard needs the owner's token. */
 export function mountRoutes(app: Application) {
 	app.get("/metrics", metricsHandler);
-		app.use(
-			createAccessGuard({
-				issuer: ENV.CF_ACCESS_ISSUER,
-				audience: ENV.CF_ACCESS_AUDIENCE,
-				email: ENV.CF_ACCESS_EMAIL,
+	app.use(
+		createAccessGuard({
+			issuer: ENV.CF_ACCESS_ISSUER,
+			audience: ENV.CF_ACCESS_AUDIENCE,
+			email: ENV.CF_ACCESS_EMAIL,
+		})
+	);
+	app.use(
+		createTasksRouter(
+			createGithubTasks({
+				token: ENV.GITHUB_READ_TOKEN,
+				repository: ENV.GITHUB_REPOSITORY,
+				ttlMs: ENV.TASKS_CACHE_SECONDS * 1000,
 			})
-		);
-		app.use(
-			createTasksRouter(
-				createGithubTasks({
-					token: ENV.GITHUB_READ_TOKEN,
-					repository: ENV.GITHUB_REPOSITORY,
-					ttlMs: ENV.TASKS_CACHE_SECONDS * 1000,
-				})
-			)
-		);
-		app.use(
-			createAlertsRouter(
-				createAlertmanagerAlerts({ url: ENV.ALERTMANAGER_URL })
-			)
-		);
-		app.use("/", createStaticRouter());
+		)
+	);
+	app.use(
+		createAlertsRouter(createAlertmanagerAlerts({ url: ENV.ALERTMANAGER_URL }))
+	);
+	app.use("/", createStaticRouter());
 }
 
 export function createServer() {
