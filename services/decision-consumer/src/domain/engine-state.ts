@@ -24,7 +24,6 @@ export class EngineState {
 	/** `promoted`: an allocator is promoted and allowed to decide. */
 	constructor(private readonly _promoted: boolean) {}
 
-	/** `market`: the candles of the bar, to judge the advices whose horizon is over. */
 	record(decision: AllocationDecided, decidedAt: number, market: Market): void {
 		this._reliability.update(decision.version, decision.analysts, market);
 		this._last = { decision, decidedAt };

@@ -591,10 +591,10 @@ async function decideHierarchy(
 	ctx.deps.engine.record(event, ctx.now(), {
 		intervalMs,
 		candles,
-		classes: new Map(
+		bounds: new Map(
 			hierarchySymbols(hierarchy).map((symbol, idx) => [
 				symbol,
-				assets[idx].analyst.genome.network.outputDim,
+				assets[idx].analyst.genome.analyst?.bounds ?? [],
 			])
 		),
 	});
