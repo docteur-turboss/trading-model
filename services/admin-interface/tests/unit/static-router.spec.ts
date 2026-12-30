@@ -1,6 +1,6 @@
 import type { AddressInfo } from "node:net";
-import { runInNewContext } from "node:vm";
-import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
+import { createContext, runInContext } from "node:vm";
+import { afterAll, beforeAll, describe, expect, it, jest } from "@jest/globals";
 import express from "express";
 import {
 	CONTENT_SECURITY_POLICY,
@@ -66,30 +66,96 @@ describe("fonts and icons", () => {
 	});
 });
 
-describe("update time", () => {
-	/** Runs the page script with a fake fetch; returns the #updated element once settled. */
-	const run = async (answer: () => Promise<unknown>, links: unknown[] = []) => {
-		const time = { textContent: "" };
-		const title = { textContent: "" };
-		const updated = {
-			textContent: "",
-			hidden: true,
-			querySelector: () => time,
-		};
-		runInNewContext(STATIC_FILES["/app.js"].body as string, {
-			document: {
-				querySelectorAll: () => links,
-				getElementById: (id: string) => (id === "title" ? title : updated),
-			},
-			location: { pathname: "/" },
-			fetch: answer,
-			Error,
-			Date,
-			isNaN,
-		});
-		await new Promise((resolve) => setTimeout(resolve, 0));
-		return { updated, time, title };
+/** Loads page scripts in one fake browser; `fire` triggers a document event (`visibilitychange`), `settle` waits for the fetches. */
+const boot = async (
+	files: string[],
+	fetchFn: (url: string) => unknown,
+	links: unknown[] = []
+) => {
+	const listeners: Record<string, Array<(e: unknown) => void>> = {};
+	const time = { textContent: "" };
+	const lbl = { textContent: "", className: "lbl" };
+	const title = { textContent: "" };
+	const main = { innerHTML: "" };
+	const dot = {
+		attrs: {} as Record<string, string>,
+		setAttribute(k: string, v: string) {
+			this.attrs[k] = v;
+		},
 	};
+	const updated = {
+		hidden: true,
+		querySelector: (sel: string) => (sel === ".lbl" ? lbl : time),
+	};
+	const document = {
+		hidden: false,
+		querySelectorAll: (sel: string) =>
+			sel === ".sdot" ? [dot] : sel === "nav a" ? links : [],
+		getElementById: (id: string) =>
+			id === "title" ? title : id === "main" ? main : updated,
+		addEventListener: (type: string, f: (e: unknown) => void) => {
+			listeners[type] = [...(listeners[type] ?? []), f];
+		},
+		dispatchEvent: (e: { type: string }) => {
+			for (const f of listeners[e.type] ?? []) {
+				f(e);
+			}
+		},
+	};
+	const fetchSpy = jest.fn<(url: string) => unknown>(async (url) =>
+		fetchFn(url)
+	);
+	const ctx = createContext({
+		document,
+		CustomEvent: class {
+			constructor(
+				public type: string,
+				init: { detail: unknown }
+			) {
+				Object.assign(this, init);
+			}
+		},
+		location: { pathname: "/" },
+		fetch: fetchSpy,
+		setInterval: () => 0,
+		Error,
+		Date,
+		Math,
+		isNaN,
+		Promise,
+		String,
+	});
+	for (const file of files) {
+		runInContext(STATIC_FILES[file].body as string, ctx);
+	}
+	const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+	await settle();
+	return {
+		dot: dot.attrs,
+		html: () => main.innerHTML,
+		lbl,
+		time,
+		title,
+		updated,
+		document,
+		fetchSpy,
+		settle,
+		fire: (type: string) => {
+			for (const f of listeners[type] ?? []) {
+				f({});
+			}
+		},
+	};
+};
+
+const answer = (body: unknown, ok = true) => ({
+	ok,
+	headers: { get: () => "Wed, 30 Dec 2026 12:34:00 GMT" },
+	json: async () => body,
+});
+
+describe("update time", () => {
+	const alerts = () => answer({ alerts: [] });
 	it("titles the page with the menu label, not the tab's", async () => {
 		const link = (text: string, menu: boolean) => ({
 			pathname: "/",
@@ -97,36 +163,59 @@ describe("update time", () => {
 			setAttribute: () => undefined,
 			closest: () => (menu ? {} : null),
 		});
-		const { title } = await run(
-			async () => Promise.reject(new Error("x")),
-			[link("Infrastructure", true), link("Infra", false)]
-		);
+		const { title } = await boot(["/app.js"], alerts, [
+			link("Infrastructure", true),
+			link("Infra", false),
+		]);
 		expect(title.textContent).toBe("Infrastructure");
 	});
 	it("shows the time of the Date header of the answer", async () => {
-		const { updated, time } = await run(async () => ({
-			ok: true,
-			headers: { get: () => "Wed, 30 Dec 2026 12:34:00 GMT" },
-		}));
+		const { updated, time, lbl } = await boot(["/app.js"], alerts);
 		expect(updated.hidden).toBe(false);
 		expect(time.textContent).toMatch(/^\d{2}:\d{2}$/);
+		expect(lbl.className).toBe("lbl");
 	});
 	it.each([
-		["a network failure", async () => Promise.reject(new Error("down"))],
-		["a 500", async () => ({ ok: false, headers: { get: () => null } })],
-	])("says the update failed on %s", async (_name, answer) => {
-		const { updated } = await run(answer);
+		["a network failure", () => Promise.reject(new Error("down"))],
+		["a 500", () => answer({}, false)],
+	])("says the update failed on %s", async (_name, fail) => {
+		const { updated, lbl, time } = await boot(["/app.js"], fail);
 		expect(updated.hidden).toBe(false);
-		expect(updated.textContent).toBe("Mise à jour impossible");
+		expect(lbl.textContent).toBe("Mise à jour impossible");
+		expect(time.textContent).toBe("");
+	});
+	it("keeps the last data and marks them old after a cut", async () => {
+		let down = false;
+		const page = await boot(["/app.js", "/home.js"], (url) =>
+			down
+				? Promise.reject(new Error("down"))
+				: url === "/api/alerts"
+					? alerts()
+					: answer({ configured: false })
+		);
+		down = true;
+		page.fire("visibilitychange");
+		await page.settle();
+		expect(page.lbl.textContent).toContain("Connexion perdue");
+		expect(page.lbl.className).toBe("");
+		expect(page.time.textContent).toMatch(/^\d{2}:\d{2}$/);
+		expect(page.html()).toContain("Aucun problème");
+		expect(page.html()).toContain("Alertes de");
+	});
+	it("makes no call while the tab is in the background", async () => {
+		const page = await boot(["/app.js"], alerts);
+		const calls = page.fetchSpy.mock.calls.length;
+		page.document.hidden = true;
+		page.fire("visibilitychange");
+		await page.settle();
+		expect(page.fetchSpy.mock.calls.length).toBe(calls);
+		page.document.hidden = false;
+		page.fire("visibilitychange");
+		expect(page.fetchSpy.mock.calls.length).toBeGreaterThan(calls);
 	});
 });
 
 describe("state dot and Accueil", () => {
-	const answer = (body: unknown, ok = true) => ({
-		ok,
-		headers: { get: () => "Wed, 30 Dec 2026 12:34:00 GMT" },
-		json: async () => body,
-	});
 	const alert = (severity: string) => ({
 		name: "ModelReplayFailing",
 		severity,
@@ -144,37 +233,14 @@ describe("state dot and Accueil", () => {
 			paused: [],
 		},
 	};
-	/** Runs a page script against fake `/api/alerts` and `/api/tasks` answers. */
-	const run = async (
-		file: string,
+	/** Runs both page scripts against fake `/api/alerts` and `/api/tasks` answers. */
+	const run = (
 		alerts: () => unknown,
-		tasksAnswer = () => answer(tasks)
-	) => {
-		const dot = {
-			attrs: {} as Record<string, string>,
-			setAttribute(k: string, v: string) {
-				this.attrs[k] = v;
-			},
-		};
-		const main = { innerHTML: "" };
-		runInNewContext(STATIC_FILES[file].body as string, {
-			document: {
-				querySelectorAll: (sel: string) => (sel === ".sdot" ? [dot] : []),
-				getElementById: (id: string) =>
-					id === "main" ? main : { querySelector: () => ({}) },
-			},
-			location: { pathname: "/" },
-			fetch: async (url: string) =>
-				url === "/api/alerts" ? alerts() : tasksAnswer(),
-			Error,
-			Date,
-			isNaN,
-			Promise,
-			String,
-		});
-		await new Promise((resolve) => setTimeout(resolve, 0));
-		return { dot: dot.attrs, html: main.innerHTML };
-	};
+		tasksAnswer: () => unknown = () => answer(tasks)
+	) =>
+		boot(["/app.js", "/home.js"], (url) =>
+			url === "/api/alerts" ? alerts() : tasksAnswer()
+		);
 	it("sits before the name in the menu and the phone header", () => {
 		expect(
 			(STATIC_FILES["/"].body as string).match(
@@ -187,19 +253,18 @@ describe("state dot and Accueil", () => {
 		["warning", [alert("warning")]],
 		["ok", []],
 	])("is %s, in words too", async (state, alerts) => {
-		const { dot } = await run("/app.js", () => answer({ alerts }));
+		const { dot } = await run(() => answer({ alerts }));
 		expect(dot["data-s"]).toBe(state);
 		expect(dot["aria-label"]).toBe(dot.title);
 	});
 	it("is grey, never green, when the alerts do not answer", async () => {
-		const { dot } = await run("/app.js", () => answer({}, false));
+		const { dot } = await run(() => answer({}, false));
 		expect(dot["data-s"]).toBe("unknown");
 		expect(dot["aria-label"]).toContain("ne répondent pas");
 	});
 	it("lists problems, then what is left, then the summary, escaped", async () => {
-		const { html } = await run("/home.js", () =>
-			answer({ alerts: [alert("critical")] })
-		);
+		const page = await run(() => answer({ alerts: [alert("critical")] }));
+		const html = page.html();
 		expect(html.indexOf("Problèmes")).toBeLessThan(html.indexOf("À faire"));
 		expect(html.indexOf("À faire")).toBeLessThan(html.indexOf('class="sum"'));
 		expect(html).toContain("&#60;b&#62;x");
@@ -209,22 +274,24 @@ describe("state dot and Accueil", () => {
 		expect(html).toContain("1 problème · 1 à faire");
 	});
 	it("says clearly there is no problem, with the time of the check", async () => {
-		const { html } = await run(
-			"/home.js",
-			() => answer({ alerts: [] }),
-			() => answer({ configured: false })
-		);
+		const html = (
+			await run(
+				() => answer({ alerts: [] }),
+				() => answer({ configured: false })
+			)
+		).html();
 		expect(html).toMatch(
 			/Aucun problème\. Dernière vérification à <time>\d{2}:\d{2}/
 		);
 		expect(html).toContain("Tâches non configurées");
 	});
 	it("flags every unreachable source instead of hiding it", async () => {
-		const { html } = await run(
-			"/home.js",
-			() => answer({}, false),
-			() => answer({}, false)
-		);
+		const html = (
+			await run(
+				() => answer({}, false),
+				() => answer({}, false)
+			)
+		).html();
 		expect(html).toContain("Alertmanager injoignable");
 		expect(html).toContain("GitHub injoignable");
 		expect(html).not.toContain("Aucun problème");
