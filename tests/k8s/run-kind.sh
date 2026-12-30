@@ -540,7 +540,7 @@ upgrade() {
 	local missing
 	missing="$(comm -23 <(echo "$before_migrations" | sort) <(applied_migrations | sort))"
 	[ -z "$missing" ] || fail "migrations of release N-1 no longer applied after the rollback: $missing" || return
-	release_check smoke-test
+	RELEASE_DIR="$PREVIOUS" release_check smoke-test
 	log "  rollback: every Deployment back on its N-1 pod template (images, config checksum), N-1 migrations applied"
 
 	log "migrate-down 1, then the migrations again"
