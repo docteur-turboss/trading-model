@@ -80,6 +80,16 @@ groups:
           description: 'The blackbox-exporter has not got a 200 from the edge-proxy /health/ready (proxied to the api-gateway) for 2 minutes: the API is unreachable from outside while the server-side SLO can stay green.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-service-down.md#edge-proxy-probe-failing'
 
+      - alert: AdminInterfaceDown
+        expr: probe_success{service="admin-interface"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'The admin interface does not answer'
+          description: 'The owner page has not answered its health check for 2 minutes. Nothing it shows can be trusted until it is back.'
+          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-service-down.md#admin-interface-down'
+
       - alert: CertificateExpiry
         expr: probe_ssl_earliest_cert_expiry{job="blackbox-exporter"} - time() < 1100 or probe_ssl_earliest_cert_expiry{job="blackbox-redis"} - time() < 1209600
         for: 2m
