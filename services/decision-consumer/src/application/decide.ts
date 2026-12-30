@@ -1,3 +1,4 @@
+import type { AllocationDecided } from "@trading-model/contracts/decision-events";
 import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import {
@@ -67,6 +68,7 @@ interface Risk {
 
 interface Audit {
 	promotionLoaded(fields: PromotedModel & { sha256: string }): Promise<void>;
+	allocationDecided(fields: AllocationDecided): Promise<void>;
 }
 
 interface Loaded {
@@ -250,20 +252,21 @@ async function readSignals(
 
 const MAX_CONSECUTIVE_DUPLICATES = 20;
 
-/** Sends the slices of one order; answers the quantity risk-execution did not take, and why. */
+/** Sends the slices of one order; answers the quantity risk-execution did not take, why, and whether it took any slice. */
 async function sendSlices(
 	ctx: Ctx,
 	model: PromotedModel,
 	{ symbol, bar, price }: { symbol: string; bar: number; price: number },
 	side: Intent["side"],
 	quantity: number
-): Promise<{ remaining: number; reason: string }> {
+): Promise<{ remaining: number; reason: string; taken: boolean }> {
 	const slice = sliceSize(ctx.deps, symbol, price);
 	// A cap rounded down to 0 sends nothing: Intent.parse would refuse a zero quantity on every pass.
 	let remaining = slice > 0 ? quantity : 0;
 	const done = ctx.slicesSent.get(symbol);
 	let rank = done?.bar === bar ? done.count : 0;
 	let reason = "";
+	let taken = false;
 	let duplicates = 0;
 	while (remaining > 0) {
 		const part = Math.min(remaining, slice);
@@ -304,6 +307,7 @@ async function sendSlices(
 			reason = result.reason ?? result.status;
 			break;
 		}
+		taken = true;
 		if (!duplicate) {
 			remaining = floor8(remaining - part);
 			duplicates = 0;
@@ -314,13 +318,13 @@ async function sendSlices(
 		}
 		ctx.slicesSent.set(symbol, { bar, count: rank });
 	}
-	return { remaining, reason };
+	return { remaining, reason, taken };
 }
 
 /**
  * Target position (ADR-0087 §3): the order is the gap to the real position, a sale never exceeds
  * it, a buy fits in what is left of the exposure cap. A failed read throws: no intent, retried next pass.
- * Answers the part of the gap that did not go out, and why.
+ * Answers the part of the gap that did not go out, and why; `sent` when some of it went out.
  */
 async function trade(
 	ctx: Ctx,
@@ -333,7 +337,7 @@ async function trade(
 		price: number;
 		manifest: ModelManifest;
 	}
-): Promise<{ shortfall: number; reason: string }> {
+): Promise<{ shortfall: number; reason: string; sent: boolean }> {
 	const { symbol, bar, price, position } = order;
 	const held = await ctx.deps.risk.position(symbol);
 	// Open orders count as filled (ADR-0087 §3).
@@ -351,11 +355,10 @@ async function trade(
 	const minQuantity =
 		position === 0 ? 0 : (ctx.deps.allocatedCapital * MIN_GAP_FRACTION) / price;
 	if (!(quantity > 0 && quantity >= minQuantity)) {
-		DECISION_INTENTS_TOTAL.inc({
-			outcome: "hold",
-			reason: holdReason(gap, minQuantity),
-		});
-		return { shortfall: 0, reason: "" };
+		const reason = holdReason(gap, minQuantity);
+		DECISION_INTENTS_TOTAL.inc({ outcome: "hold", reason });
+		// The published asset needs a reason; the metric keeps its label.
+		return { shortfall: 0, reason: reason || "at-target", sent: false };
 	}
 	DECISION_BAR_TO_SEND_SECONDS.observe(
 		(ctx.now() - bar - order.intervalMs) / 1000
@@ -364,6 +367,7 @@ async function trade(
 	return {
 		shortfall: floor8(Math.abs(gap) - quantity + sent.remaining),
 		reason: sent.reason || "sized",
+		sent: sent.taken,
 	};
 }
 
@@ -529,7 +533,7 @@ async function decideHierarchy(
 		skip(ctx, model, "high-water-lost");
 		return;
 	}
-	const { shares, timestamp, growth } = targetShares({
+	const { shares, sectors, timestamp, growth } = targetShares({
 		hierarchy,
 		candles,
 		capital: ctx.deps.allocatedCapital,
@@ -548,10 +552,11 @@ async function decideHierarchy(
 	}
 	// Bars after start.bar only: a replica that ran this bar first already stored its equity.
 	await highWater.update(model.version, nextHighWater(start, bar, growth));
+	const decided = [];
 	for (const { symbol, share } of shares) {
 		const rows = candles.get(symbol) ?? [];
 		const price = Number(rows[rows.length - 1]?.close);
-		const { shortfall, reason } = await trade(ctx, model, {
+		const { shortfall, reason, sent } = await trade(ctx, model, {
 			symbol,
 			bar,
 			intervalMs,
@@ -569,8 +574,25 @@ async function decideHierarchy(
 				reason,
 			});
 		}
+		decided.push({ symbol, share, ...(!sent && { reason }) });
 	}
 	markDecided(ctx, model.symbol, bar);
+	// Not awaited: a bus down neither blocks nor delays the next decision; the bar is not decided again.
+	ctx.deps.audit
+		.allocationDecided({
+			...model,
+			bar,
+			sectors,
+			assets: decided,
+			cash: 1 - shares.reduce((sum, { share }) => sum + share, 0),
+		})
+		.catch((error: unknown) => {
+			getLogger().warn("Allocation decision not published", {
+				...model,
+				bar,
+				error: normalizeError(error),
+			});
+		});
 }
 
 /** Loads, audits (fail closed) and decides the allocator; its symbols join `covered` once loaded, even if the bar then fails. */

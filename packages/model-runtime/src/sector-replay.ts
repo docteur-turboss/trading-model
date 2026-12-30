@@ -628,6 +628,8 @@ export function* replaySectorsSliced(input: {
 	onBar?: (bar: {
 		timestamp: number;
 		targets: readonly { symbol: string; share: number }[];
+		/** Share of each sector, then of the hedge when the allocator has one. */
+		sectorShares: readonly number[];
 		peak: number;
 		/** Valuation of the portfolio after the bar. */
 		equity: number;
@@ -726,6 +728,7 @@ export function* replaySectorsSliced(input: {
 		input.onBar?.({
 			timestamp: ts,
 			targets,
+			sectorShares,
 			peak: meter.peak,
 			equity: valuation,
 		});

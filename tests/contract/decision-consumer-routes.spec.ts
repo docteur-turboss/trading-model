@@ -134,7 +134,10 @@ const tickOf = (
 				return result;
 			},
 		},
-		audit: { promotionLoaded: async () => undefined },
+		audit: {
+			promotionLoaded: async () => undefined,
+			allocationDecided: async () => undefined,
+		},
 		windowBars: 50,
 		...options,
 	});

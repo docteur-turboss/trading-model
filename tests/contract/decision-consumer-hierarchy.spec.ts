@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import BusClient from "@trading-model/messaging-client";
 import { EpisodeScores } from "@trading-model/model-runtime/episode-scores";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
 import {
@@ -15,6 +16,11 @@ import {
 import { mountRoute } from "@trading-model/runtime-http/api-route/mount-route";
 import { ResponseProtocol } from "@trading-model/runtime-http/response-protocol";
 import express, { Router } from "express";
+import { DecisionEvent } from "../../packages/contracts/src/decision-events";
+import { RedisMessageJournal } from "../../packages/messaging-client/src/bus/redis-journal";
+import { StreamRedis } from "../../packages/messaging-client/tests/fixtures/stream-redis";
+import { createMessageHandler } from "../../services/audit-logger/src/adapters/inbound/subscription/audit-subscriber";
+import { PromotionAudit } from "../../services/decision-consumer/src/adapters/outbound/promotion-audit";
 import { createDecisionTick } from "../../services/decision-consumer/src/application/decide";
 import { RISK_API } from "../../services/risk-execution/src/adapters/inbound/api-routes";
 import { createHandlers } from "../../services/risk-execution/src/adapters/inbound/handlers";
@@ -32,8 +38,9 @@ import { createDefaultGenome } from "../../services/trader-trainer/src/domain/ge
 /**
  * Intent contract of the hierarchy (ADR-0076 §8): decision-consumer decides with
  * a real allocator, manager and analyst; risk-execution's real route and service
- * accept the orders of model `allocator.default` for BTCUSDT. Only the mTLS
- * transport, the stores, the feed and the artifact store are replaced.
+ * accept the orders of model `allocator.default` for BTCUSDT; its decision reaches
+ * audit-logger's handler over the bus library. Only the mTLS transport, Redis,
+ * MySQL, the feed and the artifact store are replaced.
  */
 class Memory<T> {
 	value: T | null = null;
@@ -258,7 +265,23 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 			return res.json();
 		};
 		const results: { status: string; reason?: string }[] = [];
-		const tick = createDecisionTick({
+		const redis = new StreamRedis();
+		const bus = (serviceName: string) =>
+			new BusClient({
+				journal: new RedisMessageJournal({ redis, keyPrefix: "p" }),
+				instanceId: `${serviceName}-1`,
+				serviceName,
+			} as never);
+		const chained: { metadata: { topic: string }; payload: any }[] = [];
+		const auditLogger = bus("audit-logger");
+		await auditLogger.subscribe(
+			Object.values(DecisionEvent),
+			createMessageHandler(
+				{ insert: async (event: never) => void chained.push(event) } as never,
+				1
+			)
+		);
+		const deps = {
 			promoted: [{ symbol: "allocator.default", version: "v1" }],
 			trainer: {
 				manifest: async (symbol, version) =>
@@ -283,7 +306,7 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 					return result;
 				},
 			},
-			audit: { promotionLoaded: async () => undefined },
+			audit: new PromotionAudit(bus("decision-consumer")),
 			windowBars: BARS,
 			allocatedCapital: CAPITAL,
 			orderLimits: {
@@ -296,8 +319,19 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 				update: async () => 1,
 			},
 			now: () => NOW,
-		});
-		await tick();
+		} satisfies Parameters<typeof createDecisionTick>[0];
+		await createDecisionTick(deps)();
+		// A restart decides the same bar again: audit-logger chains it once.
+		await createDecisionTick(deps)();
+		const decided = () =>
+			chained.filter(
+				(e) => e.metadata.topic === DecisionEvent.AllocationDecided
+			);
+		for (let i = 0; i < 100 && decided().length === 0; i++) {
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		}
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		await auditLogger.stop();
 		let share = 0;
 		replaySectors({
 			sectors: [
@@ -316,6 +350,24 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 				share = targets[0].share;
 			},
 		});
+		expect(decided()).toEqual([
+			expect.objectContaining({
+				payload: {
+					symbol: "allocator.default",
+					version: "v1",
+					bar: BAR,
+					sectors: [
+						{
+							symbol: "sector.s",
+							before: expect.any(Number),
+							after: expect.any(Number),
+						},
+					],
+					assets: [{ symbol: "BTCUSDT", share }],
+					cash: 1 - share,
+				},
+			}),
+		]);
 		expect(share).toBeGreaterThan(0);
 		expect(results.length).toBeGreaterThan(0);
 		expect(results.map((r) => r.status)).not.toContain("rejected");

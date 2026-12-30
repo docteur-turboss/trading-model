@@ -993,6 +993,82 @@
 			"truncated"
 		]
 	},
+	"decision.allocation.decided": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"symbol": {
+				"type": "string",
+				"minLength": 1
+			},
+			"version": {
+				"type": "string",
+				"minLength": 1
+			},
+			"bar": {
+				"type": "integer",
+				"minimum": -9007199254740991,
+				"maximum": 9007199254740991
+			},
+			"sectors": {
+				"type": "array",
+				"items": {
+					"type": "object",
+					"properties": {
+						"symbol": {
+							"type": "string",
+							"minLength": 1
+						},
+						"before": {
+							"type": "number"
+						},
+						"after": {
+							"type": "number"
+						}
+					},
+					"required": [
+						"symbol",
+						"before",
+						"after"
+					]
+				}
+			},
+			"assets": {
+				"type": "array",
+				"items": {
+					"type": "object",
+					"properties": {
+						"symbol": {
+							"type": "string",
+							"minLength": 1
+						},
+						"share": {
+							"type": "number"
+						},
+						"reason": {
+							"type": "string",
+							"minLength": 1
+						}
+					},
+					"required": [
+						"symbol",
+						"share"
+					]
+				}
+			},
+			"cash": {
+				"type": "number"
+			}
+		},
+		"required": [
+			"symbol",
+			"version",
+			"bar",
+			"sectors",
+			"assets",
+			"cash"
+		]
+	},
 	"decision.promotion.loaded": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",
