@@ -1,5 +1,6 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import { createAlertmanagerAlerts } from "../../src/adapters/outbound/alertmanager-alerts";
+import { createLokiLogs } from "../../src/adapters/outbound/loki-logs";
 
 const am = (alertname: string, severity: string, startsAt: string) => ({
 	labels: { alertname, severity },
@@ -36,5 +37,44 @@ describe("alertmanager alerts", () => {
 			fetchFn: async () => new Response("", { status: 503 }),
 		});
 		await expect(down.get()).rejects.toThrow("503");
+	});
+});
+
+describe("loki logs", () => {
+	it("queries a bounded window of the service and masks sensitive keys", async () => {
+		const fetchFn = jest.fn<typeof fetch>(
+			async () =>
+				new Response(
+					JSON.stringify({
+						data: {
+							result: [
+								{
+									values: [
+										["2", JSON.stringify({ msg: "b", apiKey: "k" })],
+										["1", "plain"],
+									],
+								},
+							],
+						},
+					})
+				)
+		);
+		const lines = await createLokiLogs({
+			url: "http://l:3100",
+			fetchFn,
+		}).around("api-gateway", "2026-01-01T00:00:00Z");
+		expect(lines).toEqual(["plain", '{"msg":"b","apiKey":"[REDACTED]"}']);
+		const url = String(fetchFn.mock.calls[0][0]);
+		expect(url).toContain("limit=50");
+		expect(decodeURIComponent(url)).toContain('{job="api-gateway"}');
+	});
+
+	it("throws when Loki fails", async () => {
+		await expect(
+			createLokiLogs({
+				url: "http://l",
+				fetchFn: async () => new Response("", { status: 500 }),
+			}).around("x", "2026-01-01T00:00:00Z")
+		).rejects.toThrow("500");
 	});
 });
