@@ -47,11 +47,15 @@ const FLASK =
 const drawIcon = (path: string) =>
 	`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
 
+/** State dot before the product name: `app.js` sets its colour and its words from the alerts. */
+const STATE_DOT =
+	'<span class="sdot" role="img" data-s="unknown" aria-label="État inconnu" title="État inconnu"></span>';
+
 const link = (section: (typeof SECTIONS)[number], tab = false) =>
 	`<li><a href="${section.path}">${drawIcon(section.icon)}<span>${tab ? (section.short ?? section.label) : section.label}</span></a></li>`;
 
 /** The shell of every page: side menu on a computer, four tabs on a phone, title, mode badge, update time. */
-export const PAGE_HTML = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${PRODUCT_NAME}</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script></head><body><nav class="menu" aria-label="Navigation principale"><strong>${PRODUCT_NAME}</strong><ul>${SECTIONS.map((section) => link(section)).join("")}</ul></nav><header><h1 id="title"></h1><span class="brand">${PRODUCT_NAME}</span><div class="status"><span class="badge">${drawIcon(FLASK)}Simulation</span><span id="updated" hidden><i class="dot"></i><span class="lbl">Mis à jour à </span><time></time></span></div></header><main id="main"></main><nav class="tabs" aria-label="Onglets"><ul>${SECTIONS.filter(
+export const PAGE_HTML = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${PRODUCT_NAME}</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script><script src="/home.js" defer></script></head><body><nav class="menu" aria-label="Navigation principale"><strong>${STATE_DOT}${PRODUCT_NAME}</strong><ul>${SECTIONS.map((section) => link(section)).join("")}</ul></nav><header><h1 id="title"></h1><span class="brand">${STATE_DOT}${PRODUCT_NAME}</span><div class="status"><span class="badge">${drawIcon(FLASK)}Simulation</span><span id="updated" hidden><i class="dot"></i><span class="lbl">Mis à jour à </span><time></time></span></div></header><main id="main"></main><nav class="tabs" aria-label="Onglets"><ul>${SECTIONS.filter(
 	(section) => section.tab
 )
 	.map((section) => link(section, true))
@@ -80,7 +84,17 @@ h1{display:none}
 .status{flex-wrap:wrap;gap:var(--gap-md)}
 .badge{border:1px solid var(--line);border-radius:var(--radius-sm);padding:var(--gap-xs) var(--gap-sm);font-weight:500}
 .badge svg{width:16px;height:16px}
+.sdot{display:inline-block;width:10px;height:10px;margin-right:var(--gap-sm);border-radius:50%;background:#8d919a}
+.sdot[data-s=critical]{background:var(--error)}
+.sdot[data-s=warning]{background:var(--warn)}
+.sdot[data-s=ok]{background:var(--ok)}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--warn)}
+main h2{margin:var(--gap-xl) 0 var(--gap-sm);font:600 16px/22px var(--font-display);color:var(--text-2)}
+main li a{display:flex;flex-wrap:wrap;align-items:center;gap:var(--gap-xs) var(--gap-md);padding:var(--gap-sm) 0;border-bottom:1px solid var(--line)}
+.tag{padding:var(--gap-xs) var(--gap-sm);border:1px solid;border-radius:var(--radius-sm);font-weight:500}
+.crit{color:var(--error)}
+.warn{color:var(--warn)}
+.sum{margin-top:var(--gap-xl);padding-top:var(--gap-lg);border-top:1px solid var(--line);color:var(--text-2)}
 time{font:400 var(--text-size) var(--font-mono);font-variant-numeric:tabular-nums}
 main{padding:var(--gap-lg)}
 .menu a,.tabs a{display:flex;align-items:center;box-sizing:border-box;font-weight:500}
@@ -94,8 +108,27 @@ main{padding:var(--gap-lg)}
 body{padding-bottom:var(--tabs-height)}
 @media (min-width:900px){.menu{display:block}.tabs,.brand{display:none}h1{display:block}header{margin:0 var(--gap-xl);padding:var(--gap-lg) 0 var(--gap-md)}.lbl{position:static;width:auto;height:auto;clip-path:none}body{padding:0 0 0 var(--menu-width)}}`;
 
-/** Marks the current section, and shows the time of the last answer (its `Date` header) or that the update failed. */
+/** Marks the current section, colours the state dot from the alerts, and shows the time of the last answer (its `Date` header) or that the update failed. */
 export const PAGE_JS = `const title=document.getElementById("title");
 for(const a of document.querySelectorAll("nav a"))if(a.pathname===location.pathname){a.setAttribute("aria-current","page");if(a.closest(".menu"))title.textContent=a.textContent}
 const u=document.getElementById("updated");
+const words={critical:"Alerte critique en cours",warning:"Avertissements en cours",ok:"Aucune alerte en cours",unknown:"État inconnu : les alertes ne répondent pas"};
+const setState=(s)=>{for(const d of document.querySelectorAll(".sdot")){d.setAttribute("data-s",s);d.setAttribute("aria-label",words[s]);d.setAttribute("title",words[s])}};
+fetch("/api/alerts").then((r)=>{if(!r.ok)throw new Error("no answer");return r.json()}).then(({alerts})=>setState(alerts.some((a)=>a.severity==="critical")?"critical":alerts.length?"warning":"ok")).catch(()=>setState("unknown"));
 fetch("/api/tasks").then((r)=>{const d=new Date(r.headers.get("date"));if(!r.ok||isNaN(d))throw new Error("no answer");u.querySelector("time").textContent=d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}).catch(()=>{u.textContent="Mise à jour impossible"}).finally(()=>{u.hidden=false});`;
+
+/** Accueil only: problems (alerts), what is left (tasks), one summary line; each source that fails says so. */
+export const HOME_JS = `if(location.pathname==="/"){
+const esc=(s)=>String(s).replace(/[&<>"']/g,(c)=>"&#"+c.charCodeAt(0)+";");
+const hm=(d)=>d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"});
+const get=(url)=>fetch(url).then(async(r)=>{if(!r.ok)throw new Error("no answer");const d=new Date(r.headers.get("date"));return{data:await r.json(),at:isNaN(d)?new Date():d}});
+const GROUPS=[["decide","décision à trancher","décisions à trancher"],["withClaude","tâche à faire avec Claude","tâches à faire avec Claude"],["authorize","PR à autoriser","PR à autoriser"]];
+Promise.allSettled([get("/api/alerts"),get("/api/tasks")]).then(([a,t])=>{
+const alerts=a.status==="fulfilled"?a.value.data.alerts:null;
+const tasks=t.status==="fulfilled"&&t.value.data.configured?t.value.data:null;
+const lines=tasks?GROUPS.filter(([k])=>tasks.groups[k].length).map(([k,one,many])=>{const l=tasks.groups[k];return'<li><a href="/taches"><strong>'+l.length+" "+(l.length>1?many:one)+"</strong><span>#"+l[0].number+" "+esc(l[0].title)+"</span></a></li>"}):[];
+const left=tasks?GROUPS.reduce((n,[k])=>n+tasks.groups[k].length,0):0;
+const problems=!alerts?'<p role="alert">Alertmanager injoignable : impossible de dire s\\'il y a des problèmes.</p>':alerts.length?"<ul>"+alerts.map((x)=>{const c=x.severity==="critical";return'<li><a href="/infrastructure"><span class="tag '+(c?"crit":"warn")+'">'+(c?"Critique":"Avertissement")+"</span><span>"+esc(x.summary||x.name)+"</span><code>"+esc(x.name)+"</code><time>"+hm(new Date(x.startsAt))+"</time></a></li>"}).join("")+"</ul>":"<p>Aucun problème. Dernière vérification à <time>"+hm(a.value.at)+"</time>.</p>";
+const todo=t.status!=="fulfilled"?'<p role="alert">GitHub injoignable : les tâches ne peuvent pas être lues.</p>':!tasks?'<p role="alert">Tâches non configurées : pas de jeton GitHub.</p>':(left?"<ul>"+lines.join("")+"</ul>":"<p>Rien à faire.</p>")+(tasks.stale?'<p role="alert">Liste de '+hm(new Date(tasks.fetchedAt))+" : GitHub injoignable.</p>":"");
+const sum=[alerts?alerts.length+(alerts.length>1?" problèmes":" problème"):"problèmes inconnus",t.status==="fulfilled"&&tasks?left+" à faire":"tâches inconnues"].join(" · ");
+document.getElementById("main").innerHTML="<h2>Problèmes</h2>"+problems+"<h2>À faire</h2>"+todo+'<p class="sum">'+sum+"</p>"})}`;

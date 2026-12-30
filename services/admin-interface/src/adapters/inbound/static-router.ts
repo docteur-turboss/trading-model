@@ -1,6 +1,6 @@
 import { type Request, type Response, Router } from "express";
 import { FONT_FILES, FONT_LICENSE } from "./fonts";
-import { PAGE_CSS, PAGE_HTML, PAGE_JS, SECTIONS } from "./page";
+import { HOME_JS, PAGE_CSS, PAGE_HTML, PAGE_JS, SECTIONS } from "./page";
 
 /** Static files of the page, served from the same origin as the service API (ADR-0100). */
 export const STATIC_FILES: Record<
@@ -25,6 +25,7 @@ export const STATIC_FILES: Record<
 	},
 	"/app.css": { type: "text/css; charset=utf-8", body: PAGE_CSS },
 	"/app.js": { type: "text/javascript; charset=utf-8", body: PAGE_JS },
+	"/home.js": { type: "text/javascript; charset=utf-8", body: HOME_JS },
 };
 
 /** No external origin, no inline script or style: fonts, scripts and styles come from this service only. */

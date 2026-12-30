@@ -121,6 +121,116 @@ describe("update time", () => {
 	});
 });
 
+describe("state dot and Accueil", () => {
+	const answer = (body: unknown, ok = true) => ({
+		ok,
+		headers: { get: () => "Wed, 30 Dec 2026 12:34:00 GMT" },
+		json: async () => body,
+	});
+	const alert = (severity: string) => ({
+		name: "ModelReplayFailing",
+		severity,
+		summary: "<b>x</b>",
+		startsAt: "2026-12-30T11:40:00Z",
+	});
+	const tasks = {
+		configured: true,
+		stale: false,
+		fetchedAt: "2026-12-30T12:00:00Z",
+		groups: {
+			decide: [{ number: 5113, title: "Durée" }],
+			withClaude: [],
+			authorize: [],
+			paused: [],
+		},
+	};
+	/** Runs a page script against fake `/api/alerts` and `/api/tasks` answers. */
+	const run = async (
+		file: string,
+		alerts: () => unknown,
+		tasksAnswer = () => answer(tasks)
+	) => {
+		const dot = {
+			attrs: {} as Record<string, string>,
+			setAttribute(k: string, v: string) {
+				this.attrs[k] = v;
+			},
+		};
+		const main = { innerHTML: "" };
+		runInNewContext(STATIC_FILES[file].body as string, {
+			document: {
+				querySelectorAll: (sel: string) => (sel === ".sdot" ? [dot] : []),
+				getElementById: (id: string) =>
+					id === "main" ? main : { querySelector: () => ({}) },
+			},
+			location: { pathname: "/" },
+			fetch: async (url: string) =>
+				url === "/api/alerts" ? alerts() : tasksAnswer(),
+			Error,
+			Date,
+			isNaN,
+			Promise,
+			String,
+		});
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		return { dot: dot.attrs, html: main.innerHTML };
+	};
+	it("sits before the name in the menu and the phone header", () => {
+		expect(
+			(STATIC_FILES["/"].body as string).match(
+				/<span class="sdot"[^>]*><\/span>Sentinelle/g
+			)
+		).toHaveLength(2);
+	});
+	it.each([
+		["critical", [alert("warning"), alert("critical")]],
+		["warning", [alert("warning")]],
+		["ok", []],
+	])("is %s, in words too", async (state, alerts) => {
+		const { dot } = await run("/app.js", () => answer({ alerts }));
+		expect(dot["data-s"]).toBe(state);
+		expect(dot["aria-label"]).toBe(dot.title);
+	});
+	it("is grey, never green, when the alerts do not answer", async () => {
+		const { dot } = await run("/app.js", () => answer({}, false));
+		expect(dot["data-s"]).toBe("unknown");
+		expect(dot["aria-label"]).toContain("ne répondent pas");
+	});
+	it("lists problems, then what is left, then the summary, escaped", async () => {
+		const { html } = await run("/home.js", () =>
+			answer({ alerts: [alert("critical")] })
+		);
+		expect(html.indexOf("Problèmes")).toBeLessThan(html.indexOf("À faire"));
+		expect(html.indexOf("À faire")).toBeLessThan(html.indexOf('class="sum"'));
+		expect(html).toContain("&#60;b&#62;x");
+		expect(html).toContain('href="/infrastructure"');
+		expect(html).toContain("1 décision à trancher");
+		expect(html).toContain('href="/taches"');
+		expect(html).toContain("1 problème · 1 à faire");
+	});
+	it("says clearly there is no problem, with the time of the check", async () => {
+		const { html } = await run(
+			"/home.js",
+			() => answer({ alerts: [] }),
+			() => answer({ configured: false })
+		);
+		expect(html).toMatch(
+			/Aucun problème\. Dernière vérification à <time>\d{2}:\d{2}/
+		);
+		expect(html).toContain("Tâches non configurées");
+	});
+	it("flags every unreachable source instead of hiding it", async () => {
+		const { html } = await run(
+			"/home.js",
+			() => answer({}, false),
+			() => answer({}, false)
+		);
+		expect(html).toContain("Alertmanager injoignable");
+		expect(html).toContain("GitHub injoignable");
+		expect(html).not.toContain("Aucun problème");
+	});
+});
+
 describe("static router", () => {
 	let base: string;
 	let server: ReturnType<ReturnType<typeof express>["listen"]>;
