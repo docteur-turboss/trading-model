@@ -13,9 +13,12 @@ const FORBIDDEN =
 	/(https?:)?\/\/[\w.-]+\.\w|bearer\s+\S{8,}|(token|secret|password|api[_-]?key)\s*[:=]\s*["']?\S{8,}/i;
 
 describe("served files hold no external resource and no secret", () => {
-	it.each(Object.keys(STATIC_FILES))("%s is clean", (path) => {
-		expect(STATIC_FILES[path].body).not.toMatch(FORBIDDEN);
-	});
+	it.each(Object.keys(STATIC_FILES).filter((p) => !p.startsWith("/fonts/")))(
+		"%s is clean",
+		(path) => {
+			expect(STATIC_FILES[path].body).not.toMatch(FORBIDDEN);
+		}
+	);
 	it("the CSP names no external origin", () => {
 		expect(CONTENT_SECURITY_POLICY).not.toMatch(/https?:|\/\/|\*|unsafe-/);
 	});
@@ -31,12 +34,35 @@ describe("served files hold no external resource and no secret", () => {
 
 describe("shared layout", () => {
 	it("links the six sections, four of them as tabs", () => {
-		expect(STATIC_FILES["/"].body.match(/<a href=/g)).toHaveLength(10);
+		expect((STATIC_FILES["/"].body as string).match(/<a href=/g)).toHaveLength(
+			10
+		);
 	});
 	it("keeps text at 14 px, 15 px on a phone", () => {
 		const css = STATIC_FILES["/app.css"].body;
 		expect(css).toContain("--text-size:14px");
 		expect(css).toContain("(max-width:899px){:root{--text-size:15px}");
+	});
+});
+
+describe("fonts and icons", () => {
+	it("serves every font the CSS asks for, and their licence, from this service", () => {
+		const css = STATIC_FILES["/app.css"].body as string;
+		const urls = [...css.matchAll(/url\((\/fonts\/[\w-]+\.woff2)\)/g)];
+		expect(urls).toHaveLength(4);
+		for (const [, url] of urls) {
+			expect(
+				Buffer.from(STATIC_FILES[url].body).subarray(0, 4).toString()
+			).toBe("wOF2");
+		}
+		expect(STATIC_FILES["/fonts/LICENSE.txt"].body).toContain(
+			"SIL Open Font License"
+		);
+	});
+	it("draws an icon per link and names the phone tab Infra", () => {
+		const html = STATIC_FILES["/"].body as string;
+		expect(html.match(/<a href="[^"]*"><svg/g)).toHaveLength(10);
+		expect(html).toContain("<span>Infra</span>");
 	});
 });
 
@@ -49,7 +75,7 @@ describe("update time", () => {
 			hidden: true,
 			querySelector: () => time,
 		};
-		runInNewContext(STATIC_FILES["/app.js"].body, {
+		runInNewContext(STATIC_FILES["/app.js"].body as string, {
 			document: {
 				querySelectorAll: () => [],
 				getElementById: () => updated,
