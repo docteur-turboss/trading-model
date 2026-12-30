@@ -12,7 +12,7 @@ const link = (section: (typeof SECTIONS)[number]) =>
 	`<li><a href="${section.path}">${section.label}</a></li>`;
 
 /** The shell of every page: side menu on a computer, four tabs on a phone, mode badge, update time. */
-export const PAGE_HTML = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sentinelle</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script></head><body><nav class="menu" aria-label="Navigation principale"><strong>Sentinelle</strong><ul>${SECTIONS.map(link).join("")}</ul></nav><header><span class="badge">Simulation</span><span id="updated" hidden>Mis à jour à <time></time></span></header><main id="main"></main><nav class="tabs" aria-label="Navigation principale"><ul>${SECTIONS.filter(
+export const PAGE_HTML = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sentinelle</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script></head><body><nav class="menu" aria-label="Navigation principale"><strong>Sentinelle</strong><ul>${SECTIONS.map(link).join("")}</ul></nav><header><span class="badge">Simulation</span><span id="updated" hidden>Mis à jour à <time></time></span></header><main id="main"></main><nav class="tabs" aria-label="Onglets"><ul>${SECTIONS.filter(
 	(section) => section.tab
 )
 	.map(link)
@@ -40,6 +40,7 @@ main{padding:var(--gap-lg)}
 body{padding-bottom:var(--tabs-height)}
 @media (min-width:900px){.menu{display:block}.tabs{display:none}body{padding:0 0 0 var(--menu-width)}}`;
 
-/** Marks the current section for the keyboard and screen readers, and shows when the last answer came. */
+/** Marks the current section, and shows the time of the last answer (its `Date` header) or that the update failed. */
 export const PAGE_JS = `for(const a of document.querySelectorAll("nav a"))if(a.pathname===location.pathname)a.setAttribute("aria-current","page");
-fetch("/api/tasks").then((r)=>{if(!r.ok)return;const t=new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"});const u=document.getElementById("updated");u.querySelector("time").textContent=t;u.hidden=false});`;
+const u=document.getElementById("updated");
+fetch("/api/tasks").then((r)=>{const d=new Date(r.headers.get("date"));if(!r.ok||isNaN(d))throw new Error("no answer");u.querySelector("time").textContent=d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}).catch(()=>{u.textContent="Mise à jour impossible"}).finally(()=>{u.hidden=false});`;
