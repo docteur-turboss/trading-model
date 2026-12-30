@@ -25,6 +25,9 @@ export const EVENT_PUBLISHERS: Partial<
 	[DecisionEvent.PromotionLoaded]: [
 		ServiceInstanceName.DecisionConsumerService,
 	],
+	[DecisionEvent.AllocationDecided]: [
+		ServiceInstanceName.DecisionConsumerService,
+	],
 };
 
 /** Bus services and the topics they subscribe to (Redis users of `redis.sh`). */

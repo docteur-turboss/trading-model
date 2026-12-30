@@ -352,6 +352,7 @@
       "version": "1.0.0",
       "devDependencies": {
         "@jest/globals": "^30.5.2",
+        "@trading-model/messaging-client": "*",
         "@trading-model/model-runtime": "*",
         "@trading-model/runtime-http": "*",
         "@types/express": "^5.0.6",

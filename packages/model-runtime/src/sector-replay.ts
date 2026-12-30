@@ -92,6 +92,22 @@ export function toAssetSignal(
 	return [...signal, ...new Array<number>(width - signal.length).fill(0)];
 }
 
+/**
+ * View an analyst's signal ({@link toAssetSignal}) holds and its confidence, the share it
+ * gives that view (owner decision, #5210): a vector analyst's score and `confidence`, else
+ * the class with the largest share (index from the lowest). Says nothing of its accuracy.
+ */
+export function analystView(
+	signal: readonly number[],
+	analyst?: AnalystOutput
+): { view: number; confidence: number } {
+	if (analyst?.output === "vector") {
+		return { view: signal[0], confidence: signal[1] };
+	}
+	const confidence = Math.max(...signal);
+	return { view: signal.indexOf(confidence), confidence };
+}
+
 /** Input size of the manager network: the asset's own signal plus the pooled view. */
 export const managerInputDim = (width: number, pooling: PoolingMode): number =>
 	width * (pooling === "mean" ? 2 : 3);
@@ -436,6 +452,7 @@ function sectorDecisions(
 			);
 		const pooled = poolSignals(own, sector.pooling);
 		return {
+			signals: own,
 			pooled,
 			...sectorDecision(
 				own.map(
@@ -628,6 +645,10 @@ export function* replaySectorsSliced(input: {
 	onBar?: (bar: {
 		timestamp: number;
 		targets: readonly { symbol: string; share: number }[];
+		/** Share of each sector, then of the hedge when the allocator has one. */
+		sectorShares: readonly number[];
+		/** Signal of each analyst, sector by sector ({@link toAssetSignal}). */
+		signals: readonly number[][];
 		peak: number;
 		/** Valuation of the portfolio after the bar. */
 		equity: number;
@@ -726,6 +747,8 @@ export function* replaySectorsSliced(input: {
 		input.onBar?.({
 			timestamp: ts,
 			targets,
+			sectorShares,
+			signals: decided.flatMap((sector) => sector.signals),
 			peak: meter.peak,
 			equity: valuation,
 		});

@@ -540,7 +540,7 @@ upgrade() {
 	local missing
 	missing="$(comm -23 <(echo "$before_migrations" | sort) <(applied_migrations | sort))"
 	[ -z "$missing" ] || fail "migrations of release N-1 no longer applied after the rollback: $missing" || return
-	release_check smoke-test
+	RELEASE_DIR="$PREVIOUS" release_check smoke-test
 	log "  rollback: every Deployment back on its N-1 pod template (images, config checksum), N-1 migrations applied"
 
 	log "migrate-down 1, then the migrations again"
@@ -777,6 +777,7 @@ verify_network() {
 
 	verify_egress
 	verify_db_ingress
+	verify_admin_page
 	verify_mysql_tls
 	verify_redis_tls
 	verify_bus
@@ -940,12 +941,20 @@ tcp_probe() {
 verify_db_ingress() {
 	local target host label
 	log "MySQL 3306, Redis 6380, api-gateway 3000 and edge-proxy 8080: refused to an unlisted pod, allowed to a listed component (issue #813)"
-	for target in mysql-primary:3306:financial-scraper redis-headless:6380:audit-logger api-gateway:3000:edge-proxy edge-proxy:8080:blackbox-exporter; do
+	for target in mysql-primary:3306:financial-scraper redis-headless:6380:audit-logger api-gateway:3000:edge-proxy admin-interface:3000:api-gateway edge-proxy:8080:blackbox-exporter; do
 		label="${target##*:}"
 		host="${target%:*}"
 		retry 3 tcp_probe db-probe-allowed "app.kubernetes.io/component=$label" "$host" >/dev/null || fail "  a $label pod could not reach $host: the check proves nothing" || return
 		! tcp_probe db-probe-denied "" "$host" >/dev/null 2>&1 || fail "  a pod without component label reached $host" || return
 	done
+}
+
+# The admin page answers over mTLS, with the pod's own SVID (no public route yet, ADR-0100).
+verify_admin_page() {
+	log "admin-interface: the page answers"
+	# shellcheck disable=SC2016 # runs in the pod
+	$KN exec deploy/admin-interface -c admin-interface -- node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/";require("https").get("https://localhost:3000/",{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),rejectUnauthorized:false},r=>{let b="";r.on("data",c=>b+=c).on("end",()=>process.exit(r.statusCode===200&&b.includes("<html")?0:1))}).on("error",()=>process.exit(1))' ||
+		fail "  the admin page did not answer 200 with HTML" || return
 }
 
 # Redis TLS (issue #930, ADR-0047): verified by name on 6380, clear port closed.
