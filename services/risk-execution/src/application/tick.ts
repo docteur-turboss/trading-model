@@ -29,4 +29,5 @@ export async function runTick(
 		await orders.reconcile();
 	}
 	await ctx.save();
+	await ctx.recordDaily();
 }

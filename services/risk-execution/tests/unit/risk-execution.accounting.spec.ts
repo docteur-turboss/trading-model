@@ -2,6 +2,7 @@ import { describe, expect, it } from "@jest/globals";
 import type { Order } from "@trading-model/contracts/order-intent";
 import {
 	applyFill,
+	type DailyRow,
 	limitBreaches,
 	modelPerformance,
 	reconciliationDiffs,
@@ -10,7 +11,15 @@ import {
 } from "../../src/domain/accounting";
 import type { BrokerAccount, BrokerOrderView } from "../../src/domain/ports";
 import { newState, type RiskState } from "../../src/domain/state";
-import { CAPITAL, LIMITS, started, storedOrder, T0 } from "../risk-fixture";
+import {
+	CAPITAL,
+	LIMITS,
+	MemoryStore,
+	started,
+	storedOrder,
+	T0,
+	world,
+} from "../risk-fixture";
 
 describe("accounting effects (ADR-0064 §4-§5)", () => {
 	const mark = (s: RiskState, symbol: string, price: number) => {
@@ -252,5 +261,29 @@ describe("accounting effects (ADR-0064 §4-§5)", () => {
 		const last = svc.portfolio({ after: "BBBUSDT", limit: 2 });
 		expect(last.positions).toMatchObject([{ symbol: "CCCUSDT", stale: true }]);
 		expect(last.nextCursor).toBeNull();
+	});
+	it("daily statement: one row per UTC day through a restart, a missed day stays absent, an unreadable file is left alone", async () => {
+		const daily = new MemoryStore<Record<string, DailyRow>>();
+		const first = await started({ daily });
+		const today = new Date(world.clock).toISOString().slice(0, 10);
+		await first.svc.tick();
+		(first.svc as any)._ctx.state.cash -= 1_000;
+		await first.svc.tick();
+		const restarted = await started({ daily, store: first.store });
+		await restarted.svc.tick();
+		expect(Object.keys(daily.value ?? {})).toEqual([today]);
+		expect(restarted.svc.history({ from: "2100-01-01" }).days).toEqual([]);
+		expect(restarted.svc.history({}).days).toMatchObject([
+			{ date: today, cash: CAPITAL - 1_000, loss: 1_000, invested: 0 },
+		]);
+
+		const broken = new MemoryStore<Record<string, DailyRow>>();
+		broken.value = { "2026-01-01": daily.value?.[today] as DailyRow };
+		broken.unreadable = true;
+		const ctx = await started({ daily: broken });
+		await ctx.svc.tick();
+		expect(ctx.svc.history({})).toEqual({ unreadable: true, days: [] });
+		expect(Object.keys(broken.value ?? {})).toEqual(["2026-01-01"]);
+		expect(ctx.svc.status().ready).toBe(true);
 	});
 });

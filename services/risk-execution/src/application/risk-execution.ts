@@ -9,6 +9,7 @@ import {
 	RISK_MODEL_TEST_DRAWDOWN_RATIO,
 } from "../config/metrics";
 import {
+	type DailyRow,
 	isStale,
 	type KillTarget,
 	modelPerformance,
@@ -41,6 +42,8 @@ export interface RiskExecutionDeps {
 	limits: RiskLimits;
 	broker: BrokerPort;
 	store: StatePort<RiskState>;
+	/** Daily statement, date UTC -> row, kept from the first day on (`portfolio-daily.json`). */
+	daily?: StatePort<Record<string, DailyRow>>;
 	admission: AdmissionPort;
 	/** The only source of the marks, the price age and the price checks (ADR-0064 §7). */
 	prices: PricePort;
@@ -128,6 +131,7 @@ export class RiskExecution {
 				});
 				return;
 			}
+			await ctx.loadDaily();
 			const orders = Object.values(ctx.state.orders);
 			for (const order of orders) {
 				if (
@@ -227,6 +231,15 @@ export class RiskExecution {
 			positions: rows,
 			nextCursor: page.length > limit ? rows[rows.length - 1].symbol : null,
 		};
+	}
+
+	/** The daily statement between two UTC dates (inclusive, either optional), oldest first; a day the service did not record is absent. */
+	history({ from, to }: { from?: string; to?: string }) {
+		const days = Object.entries(this._ctx.daily)
+			.filter(([date]) => (!from || date >= from) && (!to || date <= to))
+			.sort(([first], [second]) => first.localeCompare(second))
+			.map(([date, row]) => ({ date, ...row }));
+		return { unreadable: this._ctx.dailyUnreadable, days };
 	}
 
 	async submitIntent(intent: Intent): Promise<IntentResult> {

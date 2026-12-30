@@ -1,9 +1,10 @@
 import type { Order } from "@trading-model/contracts/order-intent";
 import { withTimeout } from "@trading-model/contracts/retry";
 import { DurationMs } from "@trading-model/primitives/primitives";
+import { type DailyRow, dailyRow } from "../domain/accounting";
 import { transition } from "../domain/order";
 import type { MarketPrice } from "../domain/ports";
-import { pruneFinalOrders, type RiskState } from "../domain/state";
+import { pruneFinalOrders, type RiskState, utcDate } from "../domain/state";
 import type { RiskExecutionDeps } from "./risk-execution";
 
 /** A mark rising more than `priceBandPct` times this from the previous one needs a second read. */
@@ -24,6 +25,9 @@ export class ExecutionContext {
 	private readonly _unsaved: Record<string, unknown>[] = [];
 	/** Last price refused by the jump guard, per symbol. */
 	private readonly _held: Record<string, MarketPrice> = {};
+	/** Daily statement; never written while `dailyUnreadable`, so an unreadable file is not replaced. */
+	daily: Record<string, DailyRow> = {};
+	dailyUnreadable = false;
 	readonly now: () => number;
 
 	constructor(readonly deps: RiskExecutionDeps) {
@@ -123,6 +127,38 @@ export class ExecutionContext {
 				// The state is saved: a stuck outbox must not freeze the queue; its events may be lost.
 				this.emit("audit.flush_error", { error: String(error) });
 			}
+		}
+	}
+
+	/** Loads the daily statement; an unreadable one is reported and left alone, trading goes on. */
+	async loadDaily(): Promise<void> {
+		try {
+			const loaded = await this.deps.daily?.load();
+			if (
+				loaded !== undefined &&
+				(typeof loaded !== "object" || Array.isArray(loaded))
+			) {
+				throw new Error("daily statement has an invalid shape");
+			}
+			this.daily = loaded ?? {};
+		} catch (error) {
+			this.dailyUnreadable = true;
+			this.emit("daily.unreadable", { error: String(error) });
+		}
+	}
+
+	/** Upserts today's row (one per UTC day, so a restart keeps one); a failure is reported, never thrown. Called inside `run`. */
+	async recordDaily(): Promise<void> {
+		const { daily } = this.deps;
+		if (!daily || this.dailyUnreadable || this.broken) {
+			return;
+		}
+		const date = utcDate(this.now());
+		try {
+			this.daily[date] = dailyRow(this.state, this.daily[date]);
+			await this.bounded(daily.save(this.daily), "daily statement write");
+		} catch (error) {
+			this.emit("daily.write_error", { error: String(error) });
 		}
 	}
 
