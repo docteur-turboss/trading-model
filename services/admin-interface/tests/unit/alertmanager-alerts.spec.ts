@@ -63,10 +63,33 @@ describe("loki logs", () => {
 			url: "http://l:3100",
 			fetchFn,
 		}).around("api-gateway", "2026-01-01T00:00:00Z");
-		expect(lines).toEqual(["plain", '{"msg":"b","apiKey":"[REDACTED]"}']);
+		expect(lines).toContain('{"msg":"b","apiKey":"[REDACTED]"}');
 		const url = String(fetchFn.mock.calls[0][0]);
-		expect(url).toContain("limit=50");
+		expect(url).toContain("limit=25");
 		expect(decodeURIComponent(url)).toContain('{job="api-gateway"}');
+	});
+
+	it("reads lines on both sides of the alert start", async () => {
+		const fetchFn = jest.fn<typeof fetch>(async (input) => {
+			const backward =
+				new URL(String(input)).searchParams.get("direction") === "backward";
+			return new Response(
+				JSON.stringify({
+					data: {
+						result: [
+							{
+								values: [[backward ? "1" : "2", backward ? "before" : "after"]],
+							},
+						],
+					},
+				})
+			);
+		});
+		const lines = await createLokiLogs({ url: "http://l", fetchFn }).around(
+			"x",
+			"2026-01-01T00:00:00Z"
+		);
+		expect(lines).toEqual(["before", "after"]);
 	});
 
 	it("throws when Loki fails", async () => {
