@@ -22,6 +22,7 @@ export function makeTrainer(
 			count: async () => 0,
 			latest: noModel,
 			manifest: noModel,
+			allocation: async () => undefined,
 		},
 		instanceId: "trader-trainer",
 		runner: runInProcess,
