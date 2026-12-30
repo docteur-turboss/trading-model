@@ -31,6 +31,7 @@ export class TrainingTracker {
 		this._state = {
 			...this._state,
 			training: true,
+			bestScore: null,
 			endedAt: null,
 			startedAt: new Date().toISOString(),
 		};

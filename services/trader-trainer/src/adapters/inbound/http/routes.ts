@@ -40,6 +40,7 @@ export const TRAINER_ROUTES = (
 	mountRoute(router, TRAINER_API.trainingStatus, () =>
 		ok({
 			...trainer.getProgress(),
+			training: trainer.isTraining(),
 			symbol: trainer.getCurrentSymbol(),
 			generation: trainer.getGeneration(),
 		})
