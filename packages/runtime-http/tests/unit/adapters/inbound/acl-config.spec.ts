@@ -29,10 +29,7 @@ describe("DEFAULT_ACL", () => {
 	);
 
 	it("should have at least one ServiceId per service but those nobody calls", () => {
-		const uncalled: string[] = [
-			ServiceInstanceName.ModelEvaluatorService,
-			ServiceInstanceName.DecisionConsumerService,
-		];
+		const uncalled: string[] = [ServiceInstanceName.ModelEvaluatorService];
 		for (const [service, entry] of Object.entries(DEFAULT_ACL)) {
 			if (uncalled.includes(service)) {
 				expect(entry).toEqual([]);

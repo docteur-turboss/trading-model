@@ -24,8 +24,10 @@ import {
 import { RedisMessageJournal } from "../../packages/messaging-client/src/bus/redis-journal";
 import { StreamRedis } from "../../packages/messaging-client/tests/fixtures/stream-redis";
 import { createMessageHandler } from "../../services/audit-logger/src/adapters/inbound/subscription/audit-subscriber";
+import { DECISION_ROUTES } from "../../services/decision-consumer/src/adapters/inbound/http/routes";
 import { PromotionAudit } from "../../services/decision-consumer/src/adapters/outbound/promotion-audit";
 import { createDecisionTick } from "../../services/decision-consumer/src/application/decide";
+import { EngineState } from "../../services/decision-consumer/src/domain/engine-state";
 import { RISK_API } from "../../services/risk-execution/src/adapters/inbound/api-routes";
 import { createHandlers } from "../../services/risk-execution/src/adapters/inbound/handlers";
 import { PaperBroker } from "../../services/risk-execution/src/adapters/outbound/paper-broker";
@@ -285,6 +287,7 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 				1
 			)
 		);
+		const engine = new EngineState(true);
 		const deps = {
 			promoted: [{ symbol: "allocator.default", version: "v1" }],
 			trainer: {
@@ -311,6 +314,7 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 				},
 			},
 			audit: new PromotionAudit(bus("decision-consumer")),
+			engine,
 			windowBars: BARS,
 			allocatedCapital: CAPITAL,
 			orderLimits: {
@@ -383,6 +387,33 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 				},
 			}),
 		]);
+		// `GET /engine` answers that same decision, with the time it was made (route scope `read`).
+		const app = express().use(DECISION_ROUTES(engine)).use(ResponseProtocol);
+		const engineServer = await new Promise<Server>((resolve) => {
+			const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
+		});
+		const port = (engineServer.address() as AddressInfo).port;
+		const read = async (query: string) =>
+			(await fetch(`http://127.0.0.1:${port}/v1/engine${query}`)).json();
+		const { data: full } = await read("");
+		const { payload } = decided()[0];
+		expect(full).toEqual({
+			decided: true,
+			model: { symbol: payload.symbol, version: payload.version },
+			bar: payload.bar,
+			decidedAt: NOW,
+			sectors: payload.sectors,
+			// The restart's decision is the last one: its order was already filled.
+			assets: [{ ...payload.assets[0], reason: "no-room" }],
+			cash: payload.cash,
+			analysts: payload.analysts,
+		});
+		const { data: sectorsOnly } = await read("?level=sectors");
+		expect(sectorsOnly.analysts).toBeUndefined();
+		expect(sectorsOnly.sectors).toEqual(payload.sectors);
+		expect((await read("?sector=sector.s")).data.analysts).toHaveLength(1);
+		expect(await read("?sector=nope")).toEqual({ error: "Unknown sector" });
+		await new Promise((resolve) => engineServer.close(resolve));
 		expect(share).toBeGreaterThan(0);
 		expect(results.length).toBeGreaterThan(0);
 		expect(results.map((r) => r.status)).not.toContain("rejected");

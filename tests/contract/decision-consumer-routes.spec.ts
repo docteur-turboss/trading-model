@@ -138,6 +138,7 @@ const tickOf = (
 			promotionLoaded: async () => undefined,
 			allocationDecided: async () => undefined,
 		},
+		engine: { record: () => undefined },
 		windowBars: 50,
 		...options,
 	});
