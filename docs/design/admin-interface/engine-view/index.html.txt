@@ -34,7 +34,7 @@ footer{position:absolute;left:20px;right:20px;bottom:18px;display:flex;gap:8px;a
 </head>
 <body>
 <canvas id="c" tabindex="0" aria-label="Salle des vannes en 3D, neuf secteurs en cercle dans la neige"></canvas>
-<header><h1>La salle des vannes</h1><p id="etat" aria-live="polite">Les avis des analystes arrivent</p><small><span id="tot"></span>, données d'exemple</small></header>
+<header><h1>La salle des vannes</h1><p id="etat" aria-live="polite">Les avis des analystes arrivent</p><small id="tot"></small></header>
 <div id="labs"></div>
 <nav aria-label="Vues"><button data-vue="tout">Tout le monde</button><button data-vue="alloc">L'allocateur</button><button data-vue="vannes">Les vannes</button><button data-vue="place" id="vplace" hidden>La place</button><button id="noms">Cacher les noms</button><button id="son">Activer le son</button></nav>
 <aside id="fiche" hidden></aside>
@@ -44,6 +44,7 @@ footer{position:absolute;left:20px;right:20px;bottom:18px;display:flex;gap:8px;a
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
 <script src="formes.js"></script>
+<script src="exemple.js"></script>
 <script src="scene.js"></script>
 </body>
 </html>

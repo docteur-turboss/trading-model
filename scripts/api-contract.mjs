@@ -16,7 +16,7 @@ const IDENTITY_PATH = join(ROOT, "packages/runtime-http/src/spiffe.ts");
 const PUBLIC_ROUTES_PATH = join(ROOT, "services/api-gateway/src/shared/public-routes.ts");
 
 /** Services the gateway proxies to, by canonical (SPIFFE) name. */
-const PROXIED_SERVICES = ["audit-logger", "financial-scraper", "model-evaluator", "risk-execution", "trader-trainer"];
+const PROXIED_SERVICES = ["audit-logger", "decision-consumer", "financial-scraper", "model-evaluator", "risk-execution", "trader-trainer"];
 
 /** Routes of proxied services that the gateway does not expose (PUBLIC_ROUTES). */
 const INFRASTRUCTURE_PATHS = new Set(["/metrics", "/health", "/health/ready", "/ping"]);
