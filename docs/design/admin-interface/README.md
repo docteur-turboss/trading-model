@@ -20,4 +20,4 @@ Read before use:
   external servers, which the interface forbids (#5205). It is stored as `.html.txt` so that no
   tool runs or scans it as a page of the product.
 - The menu badges differ from one screen to another (2 or 7 tasks): the real count is one number.
-- The engine view of the Infrastructure page is replaced by the 3D page (#5228).
+- The engine view of the Infrastructure page is replaced by the 3D page: [engine-view/](engine-view/README.md) (#5228).
