@@ -38,6 +38,8 @@ export interface Hierarchy {
 	network: SectorNetwork;
 	replay: NonNullable<ModelManifest["replay"]>;
 	sectors: {
+		/** Sector model symbol (`sector.crypto`). */
+		symbol: string;
 		manager: SectorNetwork;
 		pooling: NonNullable<ModelManifest["pooling"]>;
 		assets: {
@@ -155,6 +157,7 @@ export async function loadHierarchy(
 			});
 		}
 		sectors.push({
+			symbol: sectorRef.symbol,
 			manager: sector.network,
 			pooling: sector.manifest.pooling ?? "mean+max",
 			assets,
@@ -183,6 +186,7 @@ export const hierarchySignals = (hierarchy: Hierarchy) =>
  * Also answers that bar's timestamp and `growth`, the product of the bar returns after `bar` (the
  * followed state's bar): `undefined` when the window starts after it. A never-started state (`bar` 0) takes
  * the last bar only. The risk meter starts from the followed `equity` and `peak` (multiples of `capital`).
+ * `sectors`: share of each sector (and `hedge`) on the bar before the last and on the last.
  */
 export function targetShares(input: {
 	hierarchy: Hierarchy;
@@ -199,6 +203,7 @@ export function targetShares(input: {
 	bar: number;
 }): {
 	shares: { symbol: string; share: number }[];
+	sectors: { symbol: string; before: number; after: number }[];
 	timestamp: number;
 	growth: number | undefined;
 } {
@@ -218,6 +223,8 @@ export function targetShares(input: {
 		shares: [] as { symbol: string; share: number }[],
 		timestamp: 0,
 	};
+	let held: readonly number[] = [];
+	let sectorShares: readonly number[] = [];
 	let first: number | undefined;
 	let growth = 1;
 	let before = capital;
@@ -239,7 +246,9 @@ export function targetShares(input: {
 			maxExposureFraction: limits?.maxExposureFraction,
 		},
 		peak: (input.peak / input.equity) * capital,
-		onBar: ({ timestamp, targets, equity }) => {
+		onBar: ({ timestamp, targets, equity, ...bar }) => {
+			held = sectorShares;
+			sectorShares = bar.sectorShares;
 			last = {
 				shares: targets.map(({ symbol, share }) => ({
 					symbol: marketSymbol(symbol),
@@ -256,8 +265,14 @@ export function targetShares(input: {
 			before = equity;
 		},
 	});
+	const names = [...hierarchy.sectors.map((sector) => sector.symbol), "hedge"];
 	return {
 		...last,
+		sectors: sectorShares.map((after, idx) => ({
+			symbol: names[idx],
+			before: held[idx] ?? 0,
+			after,
+		})),
 		growth: input.bar === 0 || (first ?? 0) <= input.bar ? growth : undefined,
 	};
 }

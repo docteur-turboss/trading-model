@@ -9,6 +9,7 @@
   "devDependencies": {
     "@jest/globals": "^30.5.2",
     "@trading-model/runtime-http": "*",
+    "@trading-model/messaging-client": "*",
     "@trading-model/model-runtime": "*",
     "@types/express": "^5.0.6",
     "@types/jest": "^30.0.0",

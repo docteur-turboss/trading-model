@@ -1,5 +1,9 @@
-import { DecisionEvent } from "@trading-model/contracts/decision-events";
+import {
+	type AllocationDecided,
+	DecisionEvent,
+} from "@trading-model/contracts/decision-events";
 import type BusClient from "@trading-model/messaging-client";
+import { MessageId } from "@trading-model/primitives/primitives";
 import { getBusCorrelationId } from "@trading-model/runtime-http/correlation-id";
 import type { PromotedModel } from "../../domain/decision";
 
@@ -16,6 +20,19 @@ export class PromotionAudit {
 		await this._messages.publish(DecisionEvent.PromotionLoaded, fields, {
 			correlationId: getBusCorrelationId(),
 			requireSubscriber: true,
+		});
+	}
+
+	/**
+	 * Publishes `decision.allocation.decided`. Its messageId is the model and the bar:
+	 * a bar decided again (restart, replica) is chained once by audit-logger.
+	 */
+	async allocationDecided(fields: AllocationDecided): Promise<void> {
+		await this._messages.publish(DecisionEvent.AllocationDecided, fields, {
+			messageId: MessageId.of(
+				`${fields.symbol}@${fields.version}:${fields.bar}`
+			),
+			correlationId: getBusCorrelationId(),
 		});
 	}
 }
