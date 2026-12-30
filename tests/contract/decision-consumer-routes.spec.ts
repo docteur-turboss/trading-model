@@ -172,6 +172,7 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 		mountRoute(router, RISK_API.intent, handlers.intent);
 		mountRoute(router, RISK_API.position, handlers.position);
 		mountRoute(router, RISK_API.portfolio, handlers.portfolio);
+		mountRoute(router, RISK_API.riskState, handlers.riskState);
 		const app = express();
 		app.use(express.json());
 		app.use((req, _res, next) => {
@@ -227,6 +228,20 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 		clock += 2 * LIMITS.haltAgeMs;
 		expect((await body()).stale).toBe(true);
 		clock -= 2 * LIMITS.haltAgeMs;
+		expect((await get("decision-consumer")).status).toBe(403);
+	});
+
+	it("reads the risk state through the real route: the limits risk.limits.loaded carries, 403 for the consumer", async () => {
+		const get = (who: string) =>
+			fetch(`${baseUrl}/v1/risk-state`, { headers: { "x-caller": who } });
+		const body = RISK_API.riskState.responses[200].parse(
+			await (await get("api-gateway")).json()
+		);
+		expect(body).toMatchObject({
+			mode: "paper",
+			limits: JSON.parse(JSON.stringify(LIMITS)),
+			killSwitch: { global: null, symbols: {} },
+		});
 		expect((await get("decision-consumer")).status).toBe(403);
 	});
 
