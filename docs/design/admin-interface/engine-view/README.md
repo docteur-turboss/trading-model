@@ -9,12 +9,23 @@
 | [formes.js.txt](formes.js.txt) | the shapes: buildings, pipes, people |
 | [desktop.png](desktop.png), [phone.png](phone.png) | first view at 1280 x 800 and 390 x 844, in Chromium with software rendering and a fallback font |
 
-To open it: copy the three files elsewhere, remove `.txt` from their names, serve the folder over HTTP.
+Two more pages, also validated on 2026-12-29, show one sector up close. The main page does not have these behaviours: take them from here.
+
+| Folder | What it shows | Issues |
+| ------ | ------------- | ------ |
+| [sector-states/](sector-states/) | normal, late data (blizzard), service down (red beacon), training replay, training live | #5232, #5239, #5240 |
+| [sector-sizes/](sector-sizes/) | 1, 6 and 300 analysts; above 12, piled-up districts of 25 houses at most | #5230 |
+
+Each folder holds its page, its two scripts and one capture per case. Its `formes.js` is an older version than the one of the main page: for the shapes both have, the main page wins.
+
+Trial controls, not part of the interface: "Prendre une décision", the heat buttons ("Éteint" to "Brûlant"), the choice of state and the choice of size. They go away with #5231. In the interface, state, size and heat come from the engine.
+
+To open a page: copy its three files elsewhere, remove `.txt` from their names, serve the folder over HTTP.
 
 Read before use:
 
 - The art direction belongs to the owner: do not change the drawing.
 - Everything shown is sample data: sectors, analysts, amounts, decisions. None may reach the interface.
-- The page loads three.js 0.147.0, its `OrbitControls` and the Barlow fonts from external servers, which the interface forbids (#5205): they must come from the service.
-- `index.html` has inline styles and one inline script, which the Content-Security-Policy blocks: move them to files.
+- The pages load three.js 0.147.0, its `OrbitControls` and the Barlow fonts from external servers, which the interface forbids (#5205): they must come from the service.
+- Each `index.html` has inline styles and one inline script, which the Content-Security-Policy blocks: move them to files.
 - The files end in `.txt` so that no tool runs or scans them as code of the product.
