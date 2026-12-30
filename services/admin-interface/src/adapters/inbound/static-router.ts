@@ -1,12 +1,16 @@
 import { type Request, type Response, Router } from "express";
+import { PAGE_CSS, PAGE_HTML, PAGE_JS, SECTIONS } from "./page";
 
 /** Static files of the page, served from the same origin as the service API (ADR-0100). */
 export const STATIC_FILES: Record<string, { type: string; body: string }> = {
-	"/": {
-		type: "text/html; charset=utf-8",
-		body: '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Admin</title><link rel="stylesheet" href="/app.css"></head><body></body></html>',
-	},
-	"/app.css": { type: "text/css; charset=utf-8", body: "body{margin:0}" },
+	...Object.fromEntries(
+		SECTIONS.map((section) => [
+			section.path,
+			{ type: "text/html; charset=utf-8", body: PAGE_HTML },
+		])
+	),
+	"/app.css": { type: "text/css; charset=utf-8", body: PAGE_CSS },
+	"/app.js": { type: "text/javascript; charset=utf-8", body: PAGE_JS },
 };
 
 /** No external origin, no inline script or style: fonts, scripts and styles come from this service only. */
