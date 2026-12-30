@@ -6,8 +6,7 @@ import { equity, isOpen, type RiskState, utcDate } from "./state";
 
 /** Kill switch target: the whole book, or one symbol (never a symbol scope without a symbol). */
 export type KillTarget =
-	| { scope: "global" }
-	| { scope: "symbol"; symbol: string };
+	{ scope: "global" } | { scope: "symbol"; symbol: string };
 
 /** `modelVersion` of the orders no promoted model placed: they move the position, never the model's tracking. */
 const NON_MODEL_VERSIONS: readonly string[] = ["kill-switch", "operator"];
