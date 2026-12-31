@@ -14,6 +14,7 @@
     "./config/secret-strength": "./dist/config/secret-strength.js",
     "./config/tls-paths": "./dist/config/tls-paths.js",
     "./config/validate-env": "./dist/config/validate-env.js",
+    "./sensitive-data-sanitizer": "./dist/sensitive-data-sanitizer.js",
     "./correlation-id": "./dist/correlation-id.js",
     "./http-client": "./dist/http-client.js",
     "./http-client-errors": "./dist/http-client-errors.js",

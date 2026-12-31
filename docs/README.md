@@ -22,7 +22,7 @@ Welcome to the **trading-model** documentation.
 
 Per-service and per-package documentation: see the [services index](services/README.md) (all services, ports, purposes).
 
-There is no frontend for now: the admin SPA was removed until a new one is specified ([ADR-0018](adr/0018-temporary-frontend-removal.md)). The platform is operated through the api-gateway API (via `edge-proxy`), Grafana and `kubectl` / `docker compose`.
+`admin-interface` is owner only (ADR-0100). The platform is operated through the api-gateway API (via `edge-proxy`), Grafana and `kubectl` / `docker compose`.
 
 ## Deployment & Operations
 

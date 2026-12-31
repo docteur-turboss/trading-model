@@ -175,6 +175,22 @@ const emitted = emittedMetricNames(); // + recording rules below, reused by chec
 	}
 }
 
+// ── 7b: every alert has a plain-French title, explanation and solution ──────
+// The solution names the runbook file it comes from: that file must exist.
+{
+	const texts = Bun.YAML.parse(k8sConfigFile("alert-texts.yml")) ?? {};
+	for (const name of ALERT_RULES.keys()) {
+		for (const field of ["titre", "explication", "solution"]) {
+			if (!texts[name]?.[field]) errors.push(`alert-texts.yml: alert ${name} has no ${field}`);
+		}
+	}
+	for (const [name, text] of Object.entries(texts)) {
+		if (!ALERT_RULES.has(name)) errors.push(`alert-texts.yml: ${name} is not an alert of alerting.yml`);
+		const file = /\((docs\/[^)#]+)/.exec(text.solution ?? "")?.[1];
+		if (!file || !existsSync(join(ROOT, file))) errors.push(`alert-texts.yml: solution of ${name} cites no existing runbook file`);
+	}
+}
+
 // ── 8: Alertmanager: one config, file-based credentials, dead man's switch ───
 {
 	const compose = Bun.YAML.parse(k8sConfigFile("alertmanager.yml"));

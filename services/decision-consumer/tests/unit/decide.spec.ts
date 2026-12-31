@@ -55,7 +55,6 @@ function build(
 		openSell?: number;
 		promoted?: (typeof MODEL)[];
 		notionalPct?: number;
-		trainedBarsOnly?: boolean;
 	} = {}
 ) {
 	const risk = {
@@ -99,7 +98,6 @@ function build(
 		audit,
 		engine: { record: jest.fn() },
 		windowBars: 50,
-		trainedBarsOnly: over.trainedBarsOnly,
 		allocatedCapital: 1_000_000,
 		orderLimits: {
 			orderNotionalPct: over.notionalPct ?? 1,
@@ -139,7 +137,12 @@ beforeEach(() => {
 });
 
 function target(barTimestamp: number, position = 0.5) {
-	decideOnLastBar.mockReturnValue({ barTimestamp, price: 60_000, position });
+	decideOnLastBar.mockReturnValue({
+		barTimestamp,
+		price: 60_000,
+		position,
+		decisionBar: true,
+	});
 }
 
 const counts = async (metric: typeof DECISION_SKIPPED_TOTAL) =>
@@ -420,23 +423,19 @@ describe("decision tick", () => {
 	);
 
 	it.each([
-		[false, false, 1],
-		[true, false, 0],
-		[true, true, 1],
-	])(
-		"with trainedBarsOnly %s and decisionBar %s sends %i intent",
-		async (trainedBarsOnly, decisionBar, sends) => {
-			decideOnLastBar.mockReturnValue({
-				barTimestamp: BAR,
-				price: 60_000,
-				position: 0.5,
-				decisionBar,
-			});
-			const { tick, risk } = build({ trainedBarsOnly });
-			await tick();
-			expect(risk.send).toHaveBeenCalledTimes(sends);
-		}
-	);
+		[false, 0],
+		[true, 1],
+	])("with decisionBar %s sends %i intent", async (decisionBar, sends) => {
+		decideOnLastBar.mockReturnValue({
+			barTimestamp: BAR,
+			price: 60_000,
+			position: 0.5,
+			decisionBar,
+		});
+		const { tick, risk } = build();
+		await tick();
+		expect(risk.send).toHaveBeenCalledTimes(sends);
+	});
 
 	it("sends one intent per bar with a decision id fixed by symbol and bar", async () => {
 		const { tick, risk, scraper, setNow, nextBar, sent } = build();

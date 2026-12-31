@@ -1,6 +1,6 @@
 {
   "name": "admin-interface",
-  "version": "3.14.1",
+  "version": "3.17.0",
   "description": "Owner's admin interface: serves the page and its static files over mTLS (ADR-0100)",
   "license": "ISC",
   "type": "commonjs",

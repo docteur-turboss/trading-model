@@ -20,7 +20,6 @@ import { MarketDataBuffer } from "../domain/market-data-buffer";
 import type { CandleHistoryPort } from "../domain/ports/candle-history.port";
 import type { SignalHistoryPort } from "../domain/ports/signal-history.port";
 import {
-	effectiveFitnessType,
 	symbolsPerGeneration,
 	type TrainingSettings,
 } from "../domain/training-settings";
@@ -113,7 +112,7 @@ export function createTraderTrainerContainer(
 		populationSize: settings.TRAINER_POPULATION_SIZE,
 		timeBudgetMs: settings.TRAINER_TIME_BUDGET_MS,
 		episodesPerIndividual: settings.TRAINER_EPISODES_PER_INDIVIDUAL,
-		fitnessType: effectiveFitnessType(settings),
+		fitnessType: settings.TRAINER_FITNESS_TYPE,
 		observePosition: settings.TRAINER_OBSERVE_POSITION,
 		actionSpaceGene: settings.FEATURE_ACTION_SPACE_GENE,
 		topologyGenes: settings.FEATURE_TOPOLOGY_GENES,

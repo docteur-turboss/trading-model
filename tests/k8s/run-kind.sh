@@ -304,6 +304,8 @@ apply_release() {
 	fi
 	# "Apply node agents": the node agents of this checkout (node-exporter is new in it, ADR-0056).
 	$K kustomize "$1/deploy/k8s/overlays/staging/node-agents" | $K apply -f - || return 1
+	# Alloy reads its ConfigMap at startup only: N's masking rules need a restart over N-1's pods (#5340).
+	[ "$1" = "$PREVIOUS" ] || $KNODE rollout restart daemonset/alloy || return 1
 	echo "$rendered" >"$WORK/app.yaml"
 	# As deploy.yml, whose rollback takes this verb from the workflow's own revision ($ROOT).
 	release_script apply "$NS" <"$WORK/app.yaml"
@@ -629,7 +631,9 @@ full_rollback() {
 	local unknown migrations_before out drift
 	log "full rollback N → N-1 (deploy.yml rollback=true)"
 	mysql_root "INSERT INTO financial_scraper._migrations (id, name, checksum) VALUES ('999_unknown_to_n1', 'x', 'x')" || return 1
-	mkdir -p "$WORK/n-migrations" && echo '-- additive' >"$WORK/n-migrations/999_unknown_to_n1.up.sql" || return 1
+	# N's own migrations too: those N-1 does not know are applied by now, schema-check needs their files.
+	mkdir -p "$WORK/n-migrations" && cp "$ROOT"/scripts/migrations/*.up.sql "$WORK/n-migrations/" &&
+		echo '-- additive' >"$WORK/n-migrations/999_unknown_to_n1.up.sql" || return 1
 	release_script schema-check "$NS" "$PREVIOUS/scripts/migrations" "$WORK/n-migrations" || fail "schema-check refused an additive migration unknown to N-1" || return
 	echo '-- contract: v9.9.9' >"$WORK/n-migrations/999_unknown_to_n1.up.sql"
 	! release_script schema-check "$NS" "$PREVIOUS/scripts/migrations" "$WORK/n-migrations" 2>/dev/null || fail "schema-check accepted a contract migration unknown to N-1" || return
@@ -791,6 +795,15 @@ verify_network() {
 	log "  training status: $(curl -s -H "x-api-key: $API_KEY" "$url")"
 }
 
+# Secrets in clear text reach Loki masked (issue #5340): written on stdout of audit-logger, read back from Loki.
+verify_log_masking() {
+	log "Alloy masks secrets before Loki"
+	local fake="ghp_0123456789abcdefghijABCDEFGHIJ0123"
+	$KN exec deploy/audit-logger -c audit-logger -- sh -c "echo 'mask5340 connect redis://default:S3cretPw@redis:6380 failed password=hunter2 Bearer abcDEF123.tok $fake' > /proc/1/fd/1"
+	local q="%7Bcomponent%3D%22audit-logger%22%7D%20%7C%3D%20%22mask5340%22"
+	wait_for 180 "$KN get --raw '/api/v1/namespaces/$NS/services/loki:http/proxy/loki/api/v1/query_range?query=$q' | grep -qF 'mask5340 connect redis://default:[REDACTED]@redis:6380 failed password=[REDACTED] Bearer [REDACTED] [REDACTED]'"
+}
+
 verify_observability() {
 	verify_traces
 
@@ -802,6 +815,7 @@ verify_observability() {
 	log "Loki receives the pod logs (alloy)"
 	wait_for 180 "$KN get --raw /api/v1/namespaces/$NS/services/loki:http/proxy/loki/api/v1/label/component/values | grep -q audit-logger"
 
+	verify_log_masking
 	verify_alerts
 	verify_release
 	verify_svid_rotation
@@ -947,12 +961,12 @@ verify_db_ingress() {
 	done
 }
 
-# The admin page answers over mTLS, with the pod's own SVID (no public route yet, ADR-0100).
+# Without Cloudflare Access configuration the admin page refuses everyone (403, issue #5202), over mTLS with the pod's own SVID.
 verify_admin_page() {
-	log "admin-interface: the page answers"
+	log "admin-interface: the page refuses without Cloudflare Access"
 	# shellcheck disable=SC2016 # runs in the pod
-	$KN exec deploy/admin-interface -c admin-interface -- node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/";require("https").get("https://localhost:3000/",{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),rejectUnauthorized:false},r=>{let b="";r.on("data",c=>b+=c).on("end",()=>process.exit(r.statusCode===200&&b.includes("<html")?0:1))}).on("error",()=>process.exit(1))' ||
-		fail "  the admin page did not answer 200 with HTML" || return
+	$KN exec deploy/admin-interface -c admin-interface -- node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/";require("https").get("https://localhost:3000/",{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),rejectUnauthorized:false},r=>{let b="";r.on("data",c=>b+=c).on("end",()=>process.exit(r.statusCode===403&&!b.includes("<html")?0:1))}).on("error",()=>process.exit(1))' ||
+		fail "  the admin page did not refuse with 403 (no Cloudflare Access configured)" || return
 }
 
 # Redis TLS (issue #930, ADR-0047): verified by name on 6380, clear port closed.

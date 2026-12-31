@@ -66,7 +66,7 @@ describe("env", () => {
 			const secret = "0123456789abcdef".repeat(3);
 			process.env.AUTH_TOKENS = `owner:risk:rearm:${secret}`;
 			const issues = refusal();
-			expect(issues).toContain("key name must match");
+			expect(issues).toContain("name must match");
 			expect(issues).not.toContain(secret);
 		});
 
