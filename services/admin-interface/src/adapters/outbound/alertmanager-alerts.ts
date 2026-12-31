@@ -2,6 +2,9 @@ const SEVERITY_RANK: Record<string, number> = { critical: 0, warning: 1 };
 const TIMEOUT_MS = 5000;
 
 export interface Alert {
+	fingerprint: string;
+	/** `job` label of the alert (the Loki `job` of the service); empty when the alert has none. */
+	service: string;
 	name: string;
 	severity: string;
 	summary: string;
@@ -9,6 +12,7 @@ export interface Alert {
 }
 
 interface AlertmanagerAlert {
+	fingerprint: string;
 	labels: Record<string, string>;
 	annotations: Record<string, string>;
 	startsAt: string;
@@ -35,6 +39,8 @@ export function createAlertmanagerAlerts(opts: {
 			return ((await res.json()) as AlertmanagerAlert[])
 				.filter((alert) => alert.labels.alertname !== "Watchdog")
 				.map((alert) => ({
+					fingerprint: alert.fingerprint,
+					service: alert.labels.job ?? "",
 					name: alert.labels.alertname ?? "",
 					severity: alert.labels.severity ?? "",
 					summary: alert.annotations.summary ?? "",

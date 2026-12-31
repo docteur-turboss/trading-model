@@ -80,6 +80,27 @@ describe("rest_api worker", () => {
 		expect(fetchMock).toHaveBeenCalledTimes(3);
 	});
 
+	it("retries a 503 after 5 s, and rejects it after 3 attempts", async () => {
+		jest.useFakeTimers();
+		try {
+			answer("", { status: 503 });
+			answer('{"lastPrice":"1.5"}');
+			const ok = fetchUrl();
+			await jest.advanceTimersByTimeAsync(5000);
+			await expect(ok).resolves.toEqual({ lastPrice: "1.5" });
+			fetchMock.mockReset();
+			for (let i = 0; i < 3; i++) {
+				answer("", { status: 503 });
+			}
+			const failed = fetchUrl().catch((e: unknown) => e);
+			await jest.advanceTimersByTimeAsync(10_000);
+			await expect(failed).resolves.toMatchObject({ status: 503 });
+			expect(fetchMock).toHaveBeenCalledTimes(3);
+		} finally {
+			jest.useRealTimers();
+		}
+	});
+
 	it("rejects a 429 with its Retry-After, never an empty body (Retry-After: 5)", async () => {
 		answer("Please limit requests to one every 5 seconds", {
 			status: 429,
