@@ -166,7 +166,7 @@ export class RiskExecution {
 				(this._d.limits.drawdownPct * this._d.limits.allocatedCapital),
 			exposureRatio: grossExposure(state) / this._d.limits.allocatedCapital,
 			dailyLoss: dailyLoss(state),
-			/** Days since the ledger started, and the fees paid since (0 before the first reconciliation). */
+			// `days` since the ledger started and `fees` paid since: 0 before the first reconciliation.
 			days: this._ctx.ledger
 				? (this._ctx.now() - this._ctx.ledger.startedAt) / 86_400_000
 				: 0,

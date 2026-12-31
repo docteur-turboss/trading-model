@@ -40,19 +40,26 @@ export class PaperBroker implements BrokerPort {
 
 	// The promise, not the ledger: two first calls must share one loaded object.
 	private _load(): Promise<Ledger> {
-		this._ledger ??= this._store.load().then(
-			// A ledger written before `startedAt` and `fees` counts from now.
-			(ledger) => ({
-				startedAt: this._now(),
-				fees: 0,
-				...(ledger ?? { cash: this._capital, positions: {}, orders: {} }),
-			}),
-			(error: unknown) => {
+		this._ledger ??= this._store
+			.load()
+			.then(async (ledger) => {
+				if (ledger?.startedAt !== undefined) {
+					return ledger;
+				}
+				// A new ledger, or one written before `startedAt` and `fees`: written now so a restart keeps this start.
+				const loaded = {
+					startedAt: this._now(),
+					fees: 0,
+					...(ledger ?? { cash: this._capital, positions: {}, orders: {} }),
+				};
+				await this._save(loaded);
+				return loaded;
+			})
+			.catch((error: unknown) => {
 				// A failed load is not kept: the next call reads the store again.
 				this._ledger = null;
 				throw error;
-			}
-		);
+			});
 		return this._ledger;
 	}
 
