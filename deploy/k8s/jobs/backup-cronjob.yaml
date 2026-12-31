@@ -94,6 +94,17 @@ spec:
                       name: backup-encryption
                       key: BACKUP_AGE_RECIPIENTS
                       optional: true
+                # Anchor store of the audit chain, read only (ADR-0027); same Secret as audit-logger.
+                - name: AUDIT_ANCHOR_BUCKET
+                  valueFrom: {secretKeyRef: {name: audit-anchor-s3, key: AUDIT_ANCHOR_BUCKET, optional: true}}
+                - name: AUDIT_ANCHOR_REGION
+                  valueFrom: {secretKeyRef: {name: audit-anchor-s3, key: AUDIT_ANCHOR_REGION, optional: true}}
+                - name: AUDIT_ANCHOR_ENDPOINT
+                  valueFrom: {secretKeyRef: {name: audit-anchor-s3, key: AUDIT_ANCHOR_ENDPOINT, optional: true}}
+                - name: AUDIT_ANCHOR_ACCESS_KEY_ID
+                  valueFrom: {secretKeyRef: {name: audit-anchor-s3, key: AWS_ACCESS_KEY_ID, optional: true}}
+                - name: AUDIT_ANCHOR_SECRET_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: audit-anchor-s3, key: AWS_SECRET_ACCESS_KEY, optional: true}}
                 - name: AWS_DEFAULT_REGION
                   valueFrom:
                     secretKeyRef:
