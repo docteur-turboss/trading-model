@@ -305,22 +305,11 @@ export class SignalCollector {
 								.digest("hex");
 							return {
 								...record,
-								// No title, path or title fingerprint (titleHash, contentHash) for a source naming persons; the id stays (replay idempotence, decision #4846).
-								...(source.namesPersons && {
-									title: "",
-									url: new URL(record.url).origin,
-									contentHash: id,
-								}),
 								id,
 								sourceId: source.id,
 								enrichment: {
-									...enrich(
-										source.allLitigation ? `${text}\nlitigation` : text,
-										this._deps.assets.values()
-									),
-									...(!source.namesPersons && {
-										titleHash: titleHash(record.title),
-									}),
+									...enrich(text, this._deps.assets.values()),
+									titleHash: titleHash(record.title),
 									reliability: source.reliabilityScore,
 								},
 							};

@@ -1225,32 +1225,6 @@
 			]
 		},
 		{
-			"id": "sec-litigation-releases",
-			"allLitigation": true,
-			"format": "text",
-			"adapter": "rss",
-			"schedule": "37 */6 * * *",
-			"reliabilityScore": 0.95,
-			"namesPersons": true,
-			"covers": [
-				{ "assetType": "equity", "dimension": "legal" }
-			],
-			"accessPolicy": {
-				"terms": "public-domain",
-				"termsUrl": "https://www.sec.gov/about/privacy-information#intellectualproperty",
-				"attribution": "Source: U.S. Securities and Exchange Commission",
-				"auth": "none",
-				"maxRequestsPerMinute": 10
-			},
-			"requests": [
-				{
-					"subject": { "area": "US" },
-					"dimension": "legal",
-					"url": "https://www.sec.gov/enforcement-litigation/litigation-releases/rss"
-				}
-			]
-		},
-		{
 			"id": "courtlistener-dockets",
 			"adapter": "courtlistener-dockets",
 			"schedule": "41 */6 * * *",
