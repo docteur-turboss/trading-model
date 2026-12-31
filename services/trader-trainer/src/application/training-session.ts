@@ -57,11 +57,10 @@ export const runInProcess: TrainingRunner = (
 					maxExposureFraction: DEFAULT_MAX_EXPOSURE_FRACTION,
 					maxConcentration: 1,
 					...ALLOCATOR_RISK_LIMITS,
-					...(settings.allocatorLeverage && ALLOCATOR_LEVERAGE_LIMITS),
+					...ALLOCATOR_LEVERAGE_LIMITS,
 				},
 				settings,
-				signal,
-				settings.allocatorEvents
+				signal
 			)
 		: settings.sectorAnalysts
 			? runManagerSession(windowSets, settings.sectorAnalysts, settings, signal)
