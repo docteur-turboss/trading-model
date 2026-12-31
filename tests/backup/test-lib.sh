@@ -107,7 +107,7 @@ new_run() {
 # Producer of write_dump: the plaintext `$1`.
 plain() { printf '%s\n' "$1"; }
 # Files under a directory, relative and sorted (nothing when it is absent).
-files() { (cd "$1" 2>/dev/null && find . -type f | sed 's|^\./||' | sort); }
+files() { (cd "$1" 2>/dev/null && find . -type f -not -path "./.offsite-sent/*" | sed 's|^\./||' | sort); }
 
 # finish <success line> [failure line]
 finish() {
