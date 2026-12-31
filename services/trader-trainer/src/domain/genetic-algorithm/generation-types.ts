@@ -33,9 +33,9 @@ export interface GARunnerConfig {
 	telemetry?: GaTelemetry;
 	/** Aborted: read between genomes, the run ends with its best genome so far (ADR-0044). */
 	signal?: AbortSignal;
-	/** FEATURE_EVENT_DRIVEN_DECISIONS: the population decides on market events. */
+	/** the population decides on market events. */
 	eventDriven?: EventDrivenMode;
-	/** FEATURE_INPUT_MASK_GENE: names of the input groups the genome masks; absent: no mask gene. */
+	/** The input mask gene: names of the input groups the genome masks; absent: no mask gene. */
 	inputGroups?: string[];
 	/** FEATURE_SHARED_TRUNK: symbols each generation trains and evaluates on (rotating); absent: all. */
 	symbolsPerGeneration?: number;

@@ -319,6 +319,20 @@ jobs:
             echo "::error::$file still holds CHANGE_ME placeholder values (docs/deployment/secrets.md)"
             exit 1
           fi
+          # Rotated by secret-rotation.yml: a tag cut before the renewed file was merged would apply the
+          # old passwords, already refused by MySQL / Redis. A live value that differs from the tag's refuses it.
+          stale=""
+          for key in MYSQL_PASSWORD MYSQL_MIGRATE_PASSWORD MYSQL_RETENTION_PASSWORD MYSQL_AUDIT_PASSWORD REDIS_AUDIT_LOGGER_PASSWORD REDIS_TRADER_TRAINER_PASSWORD REDIS_RISK_EXECUTION_PASSWORD REDIS_DECISION_CONSUMER_PASSWORD REDIS_MODEL_EVALUATOR_PASSWORD REDIS_EXPORTER_PASSWORD; do
+            live=$(kubectl get secret trading-model-secrets -n "$NAMESPACE" -o "jsonpath={.data.$key}" 2>/dev/null | base64 -d || true)
+            [ -n "$live" ] || continue
+            want=$(sops decrypt --extract "[\"stringData\"][\"$key\"]" "$file" || true)
+            [ -n "$want" ] || { echo "::error::$key cannot be read from $file"; exit 1; }
+            [ "$live" = "$want" ] || stale="$stale $key"
+          done
+          if [ -n "$stale" ]; then
+            echo "::error::$file differs from the live Secret for:$stale. A rotation is not merged into this tag yet: deploy a release cut after the rotation PR (docs/deployment/secrets.md#rotation)"
+            exit 1
+          fi
           # ADR-0063 §5: OIDC signs up every account of the IdP unless domains are listed.
           if grep -qiE "^ +GRAFANA_OIDC_ENABLED: [\"']?(true|t|1|yes|y|on)\b" <<<"$plain" &&
             ! grep -qE "^ +GRAFANA_OIDC_ALLOWED_DOMAINS: [\"']?[A-Za-z0-9]" <<<"$plain"; then

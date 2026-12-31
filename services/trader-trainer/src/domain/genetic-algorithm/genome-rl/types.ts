@@ -22,7 +22,7 @@ interface RewardShapingGenome {
 
 /**
  * When to decide (ADR-0076 §5). Present only behind
- * FEATURE_EVENT_DRIVEN_DECISIONS; `mode` is set at creation and never
+ * event-driven decisions; `mode` is set at creation and never
  * mutated, so a population shares one network width.
  */
 export interface DecisionGenome {
@@ -33,9 +33,9 @@ export interface DecisionGenome {
 	volumeMultiple: number;
 	/** Fewest bars between two decisions. */
 	minGap: PositiveInt;
-	/** FEATURE_ANCHORED_EVENT_DECISIONS: set at creation, never mutated. */
+	/** set at creation, never mutated. */
 	anchorBars?: PositiveInt;
-	/** FEATURE_EXTRA_EVENT_DETECTORS: |top-10 book imbalance| that fires the detector. */
+	/** |top-10 book imbalance| that fires the detector. */
 	bookImbalance?: number;
 	/** Largest trade over its 24 h mean that fires the detector. */
 	tradeMultiple?: number;

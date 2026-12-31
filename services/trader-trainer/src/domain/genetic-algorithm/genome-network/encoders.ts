@@ -1,7 +1,7 @@
 import type { EncoderGenome } from "./types";
 
 /**
- * Encoders of the groups the mask keeps (FEATURE_SHARED_ENCODERS): a cut group gets none, so no
+ * Encoders of the groups the mask keeps: a cut group gets none, so no
  * parameter. Without a mask the whole input is one group, `0`.
  */
 export function encodersOfMask(

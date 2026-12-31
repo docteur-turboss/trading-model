@@ -1,5 +1,5 @@
 /**
- * Measures FEATURE_MARKET_INPUT_GROUPS (ADR-0099) on real 1 min candles (scripts/fetch-klines.ts): per
+ * Measures the market input groups (ADR-0099) on real 1 min candles (scripts/fetch-klines.ts): per
  * symbol and seed, the real GA with the input mask trains without then with the groups; test is the
  * newest 20 % (ADR-0068). No order book has a public history: that group reads zeros. A data file
  * with trades (`fetch-klines.ts ... trades`) measures the `trades` group alone: groups on in both

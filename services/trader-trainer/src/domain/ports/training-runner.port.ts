@@ -15,7 +15,7 @@ export interface TrainingSessionResult {
 	generation: number;
 	/** Allocator session: shares of the best allocator on the validation segment. */
 	allocation?: AllocationTrace;
-	/** Input masks of the final population (FEATURE_INPUT_MASK_GENE). */
+	/** Input masks of the final population. */
 	inputMasks?: boolean[][];
 	/** FEATURE_SHARED_TRUNK: weights (trunk + own head) and test score of each symbol of the group. */
 	symbols?: Record<

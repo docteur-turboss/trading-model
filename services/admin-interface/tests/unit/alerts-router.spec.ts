@@ -9,6 +9,7 @@ const alert = (fingerprint: string, service: string) => ({
 	name: "n",
 	severity: "critical",
 	summary: "",
+	text: null,
 	startsAt: "2026-01-01T00:00:00Z",
 });
 let alertsDown = false;
