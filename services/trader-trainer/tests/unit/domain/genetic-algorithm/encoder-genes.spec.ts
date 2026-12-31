@@ -32,7 +32,7 @@ const enc = (vectorSize: number): EncoderGenome => ({
 	hiddenLayers: [{ ...base.network.hiddenLayers[0] }],
 });
 
-describe("encoder genes (FEATURE_SHARED_ENCODERS)", () => {
+describe("encoder genes", () => {
 	test("flag off: same network as a genome without the gene, no encoders", () => {
 		const { encoderGene: _off, ...control } = base.gaControl;
 		const bare = { ...masked, gaControl: control } as LamarckGenome;

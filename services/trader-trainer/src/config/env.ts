@@ -38,7 +38,7 @@ const TRAINER_ENV_SHAPE = {
 		.pipe(AssetCosts),
 	/** `SYMBOL:ASSET` pairs (`BTCUSDT:BTC,ETHUSDT:ETH`): the registry asset whose signals a session reads. Empty: none (ADR-0036). */
 	TRAINER_SYMBOL_ASSETS: z.string().default(""),
-	/** `SUBJECT:dimension:metric` list (`BTC:social:pageviews`): the signals fed to the network as value, age and confidence inputs (ADR-0081). Used only with FEATURE_SIGNAL_INPUTS. */
+	/** `SUBJECT:dimension:metric` list (`BTC:social:pageviews`): the signals fed to the network as value, age and confidence inputs (ADR-0081). */
 	TRAINER_SIGNAL_FEATURES: z
 		.string()
 		.default("")
@@ -47,13 +47,7 @@ const TRAINER_ENV_SHAPE = {
 				parseCommaSeparated(csv).every((key) => SIGNAL_KEY_PATTERN.test(key)),
 			"TRAINER_SIGNAL_FEATURES: each key must be SUBJECT:dimension:metric"
 		),
-	/** Feature flag (ADR-0039): false keeps the network input at the market values. */
-	FEATURE_SIGNAL_INPUTS: featureFlag(false),
-	/** Feature flag (ADR-0039, ADR-0099): true adds the 5m / 15m / 1h candle and order book input groups. */
-	FEATURE_MARKET_INPUT_GROUPS: featureFlag(false),
-	/** Feature flag (ADR-0039, ADR-0082): true lets the GA evolve a mask over the input groups; false: no mask, training unchanged. */
-	FEATURE_INPUT_MASK_GENE: featureFlag(false),
-	/** ADR-0082: true keeps the candle group active in every evolved mask; read only with FEATURE_INPUT_MASK_GENE. */
+	/** ADR-0082: true keeps the candle group active in every evolved mask. */
 	TRAINER_INPUT_MASK_PROTECT_CANDLE: featureFlag(false),
 	/** Feature flag (ADR-0039, ADR-0076 step 1): true trains all the symbols in one session, hidden layers shared, one head per symbol; false: one session per symbol. */
 	FEATURE_SHARED_TRUNK: featureFlag(false),
@@ -99,12 +93,6 @@ const TRAINER_ENV_SHAPE = {
 		.default(10),
 	/** Scalar fitness of the GA (ADR-0025). */
 	TRAINER_FITNESS_TYPE: z.enum(FitnessType).default(FitnessType.TotalPnl),
-	/** Feature flag (ADR-0039): true lets the GA choose the action space (partial order sizes). */
-	FEATURE_ACTION_SPACE_GENE: featureFlag(false),
-	/** Feature flag (ADR-0039): true bounds the evolved depth and width (ADR-0076 §4). */
-	FEATURE_TOPOLOGY_GENES: featureFlag(false),
-	/** Feature flag (ADR-0039): true evolves and trains one encoder per input group (vector size, depth, width; ADR-0076 step 2). */
-	FEATURE_SHARED_ENCODERS: featureFlag(false),
 	/** Show the agent its position; false to measure what it is worth (ADR-0025). */
 	TRAINER_OBSERVE_POSITION: z.stringbool().default(true),
 	/** Added to the default PRNG seeds: same value + same data = same run (A/B measures, ADR-0030). */

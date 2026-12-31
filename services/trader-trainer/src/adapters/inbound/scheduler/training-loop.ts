@@ -153,7 +153,7 @@ export class TrainingLoop {
 
 	/**
 	 * Measures the signals a session could use and hands them to the buffer,
-	 * which builds the network's signal inputs from them (FEATURE_SIGNAL_INPUTS).
+	 * which builds the network's signal inputs from them.
 	 * A failed read is counted and the session goes on without them.
 	 */
 	private async _observeSignals(symbol: TradingSymbol): Promise<void> {
