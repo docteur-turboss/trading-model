@@ -46,6 +46,7 @@ import {
 	sized,
 	sliceSize,
 } from "../domain/decision";
+import type { EngineState } from "../domain/engine-state";
 
 import {
 	type Hierarchy,
@@ -98,6 +99,8 @@ interface Deps {
 	signals: Signals;
 	risk: Risk;
 	audit: Audit;
+	/** Keeps the last decision for `GET /engine`. */
+	engine: Pick<EngineState, "record">;
 	/** Bars of the window the model decides on (features normalise from its first bar). */
 	windowBars: number;
 	/** FEATURE_TRAINED_DECISION_BARS: no intent on a bar the model does not decide on. */
@@ -577,23 +580,32 @@ async function decideHierarchy(
 		decided.push({ symbol, share, ...(!sent && { reason }) });
 	}
 	markDecided(ctx, model.symbol, bar);
+	const event = {
+		...model,
+		bar,
+		sectors,
+		assets: decided,
+		cash: 1 - shares.reduce((sum, { share }) => sum + share, 0),
+		analysts,
+	};
+	ctx.deps.engine.record(event, ctx.now(), {
+		intervalMs,
+		candles,
+		bounds: new Map(
+			hierarchySymbols(hierarchy).map((symbol, idx) => [
+				symbol,
+				assets[idx].bounds,
+			])
+		),
+	});
 	// Not awaited: a bus down neither blocks nor delays the next decision; the bar is not decided again.
-	ctx.deps.audit
-		.allocationDecided({
+	ctx.deps.audit.allocationDecided(event).catch((error: unknown) => {
+		getLogger().warn("Allocation decision not published", {
 			...model,
 			bar,
-			sectors,
-			assets: decided,
-			cash: 1 - shares.reduce((sum, { share }) => sum + share, 0),
-			analysts,
-		})
-		.catch((error: unknown) => {
-			getLogger().warn("Allocation decision not published", {
-				...model,
-				bar,
-				error: normalizeError(error),
-			});
+			error: normalizeError(error),
 		});
+	});
 }
 
 /** Loads, audits (fail closed) and decides the allocator; its symbols join `covered` once loaded, even if the bar then fails. */

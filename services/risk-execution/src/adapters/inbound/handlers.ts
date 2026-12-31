@@ -112,6 +112,9 @@ export function createHandlers(
 	const portfolio: Handler<"portfolio"> = ({ query }, req) =>
 		forbidden(req, GATEWAY, OPERATOR) ??
 		sendResponse(risk.portfolio(query), HTTP_STATUS.OK);
+	const portfolioHistory: Handler<"portfolioHistory"> = ({ query }, req) =>
+		forbidden(req, GATEWAY, OPERATOR) ??
+		sendResponse(risk.history(query), HTTP_STATUS.OK);
 	const riskState: Handler<"riskState"> = (_in, req) =>
 		forbidden(req, GATEWAY, OPERATOR) ??
 		sendResponse(risk.status(), HTTP_STATUS.OK);
@@ -172,6 +175,7 @@ export function createHandlers(
 		cancel,
 		position,
 		portfolio,
+		portfolioHistory,
 		riskState,
 		adminStatus,
 		adminEngage,
@@ -189,6 +193,7 @@ export function mountRiskRoutes(
 	mountRoute(router, RISK_API.cancel, handlers.cancel);
 	mountRoute(router, RISK_API.position, handlers.position);
 	mountRoute(router, RISK_API.portfolio, handlers.portfolio);
+	mountRoute(router, RISK_API.portfolioHistory, handlers.portfolioHistory);
 	mountRoute(router, RISK_API.riskState, handlers.riskState);
 	mountRoute(router, RISK_API.adminStatus, handlers.adminStatus);
 	mountRoute(router, RISK_API.adminEngage, handlers.adminEngage);

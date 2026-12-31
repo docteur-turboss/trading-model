@@ -53,6 +53,8 @@ export interface Hierarchy {
 			marketGroups: boolean;
 			/** Analyst manifest `normalization`: the decision continues its candle statistics (issue #5135). */
 			normalization?: Record<string, unknown>;
+			/** Analyst manifest class bounds of future return: its advices are judged on them. */
+			bounds: readonly number[];
 		}[];
 	}[];
 }
@@ -156,6 +158,7 @@ export async function loadHierarchy(
 				signals,
 				marketGroups,
 				normalization: analyst.manifest.normalization,
+				bounds: analyst.manifest.genome.analyst?.bounds ?? [],
 			});
 		}
 		sectors.push({

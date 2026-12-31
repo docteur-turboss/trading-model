@@ -128,6 +128,7 @@ describe("K8s Redis start script (redis.sh)", () => {
 	beforeAll(async () => {
 		makeCertificates();
 		redis = await new GenericContainer(composeImage("redis"))
+			.withResourcesQuota({ memory: 0.25 })
 			.withEnvironment(
 				Object.fromEntries(
 					Object.entries(PASSWORDS).map(([user, password]) => [

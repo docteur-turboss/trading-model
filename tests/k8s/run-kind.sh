@@ -234,6 +234,8 @@ cluster() {
 		# A failed create (kindest/node pull) leaves a half-made cluster: drop it between attempts.
 		retry 3 bash -c '"$0" delete cluster --name "$1" >/dev/null 2>&1; "$0" create cluster --name "$1" --wait 180s' "$KIND" "$CLUSTER"
 	fi
+	# Same cap as the staging node (STAGING_LOCAL.md, memory budget) on a workstation; GitHub runners are disposable.
+	[ -n "${CI:-}" ] || docker update --memory 9g --memory-swap 9g "${CLUSTER}-control-plane" >/dev/null
 	# Prerequisite of mysql-tls.yaml (ADR-0060), as on a real cluster (deploy/staging-local/bootstrap.sh).
 	kubectl config use-context "kind-${CLUSTER}" >/dev/null
 	retry 3 kubectl apply -f "https://github.com/cert-manager/cert-manager/releases/download/${CERT_MANAGER}/cert-manager.yaml"
@@ -1188,7 +1190,7 @@ verify_backup() {
 	$KN apply -f "$ROOT/tests/k8s/backup-s3.yaml"
 	rollout deployment/backup-s3 120
 	local key recipient
-	key="$(docker run --rm --entrypoint age-keygen ghcr.io/trading-model/backup-tools:latest 2>/dev/null)"
+	key="$(docker run --rm --memory 64m --entrypoint age-keygen ghcr.io/trading-model/backup-tools:latest 2>/dev/null)"
 	recipient="$(echo "$key" | sed -n 's/^# public key: //p')"
 	$KN create configmap backup-encryption --from-literal=BACKUP_AGE_RECIPIENTS="$recipient" \
 		--dry-run=client -o yaml | $K apply -f -
