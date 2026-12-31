@@ -17,6 +17,7 @@ import {
  */
 const admission = (admissible: boolean): ModelAdmission => ({
 	admissible,
+	failed: [],
 	evaluatedOn: "test",
 	criteria: { sharpe: 1, sortino: 2, calmar: 1, buyAndHoldSharpe: 0 },
 	thresholds: ADMISSION_THRESHOLDS,
