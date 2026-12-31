@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { ServiceId } from "@trading-model/primitives/primitives";
 import { metricsHandler } from "@trading-model/runtime-http/metrics-handler";
 import { svidReadinessCheck } from "@trading-model/runtime-http/readiness";
@@ -7,7 +8,10 @@ import { createAccessGuard } from "../adapters/inbound/access-guard";
 import { createAlertsRouter } from "../adapters/inbound/alerts-router";
 import { createStaticRouter } from "../adapters/inbound/static-router";
 import { createTasksRouter } from "../adapters/inbound/tasks-router";
-import { createAlertmanagerAlerts } from "../adapters/outbound/alertmanager-alerts";
+import {
+	createAlertmanagerAlerts,
+	loadAlertTexts,
+} from "../adapters/outbound/alertmanager-alerts";
 import { createGithubTasks } from "../adapters/outbound/github-tasks";
 import { createLokiLogs } from "../adapters/outbound/loki-logs";
 import { ENV } from "../config/env";
@@ -33,7 +37,11 @@ export function mountRoutes(app: Application) {
 	);
 	app.use(
 		createAlertsRouter(
-			createAlertmanagerAlerts({ url: ENV.ALERTMANAGER_URL }),
+			createAlertmanagerAlerts({
+				url: ENV.ALERTMANAGER_URL,
+				// Copied into the image by the Dockerfile; the process runs from /app.
+				texts: loadAlertTexts(join(process.cwd(), "alert-texts.yml")),
+			}),
 			createLokiLogs({ url: ENV.LOKI_URL })
 		)
 	);

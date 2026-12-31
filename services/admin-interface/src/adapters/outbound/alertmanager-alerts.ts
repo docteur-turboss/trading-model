@@ -1,5 +1,20 @@
+import { readFileSync } from "node:fs";
+import { parse } from "yaml";
+
 const SEVERITY_RANK: Record<string, number> = { critical: 0, warning: 1 };
 const TIMEOUT_MS = 5000;
+
+/** Plain-French title, explanation and solution of one alert (`deploy/k8s/infra/config/alert-texts.yml`). */
+export interface AlertText {
+	titre: string;
+	explication: string;
+	solution: string;
+}
+
+/** Reads the alert texts file; throws when it is missing or malformed: never texts silently absent. */
+export function loadAlertTexts(path: string): Record<string, AlertText> {
+	return parse(readFileSync(path, "utf8")) as Record<string, AlertText>;
+}
 
 export interface Alert {
 	fingerprint: string;
@@ -9,6 +24,8 @@ export interface Alert {
 	severity: string;
 	summary: string;
 	startsAt: string;
+	/** Null for an alert the texts file does not know. */
+	text: AlertText | null;
 }
 
 interface AlertmanagerAlert {
@@ -24,9 +41,10 @@ interface AlertmanagerAlert {
  */
 export function createAlertmanagerAlerts(opts: {
 	url: string;
+	texts: Record<string, AlertText>;
 	fetchFn?: typeof fetch;
 }): { get(): Promise<Alert[]> } {
-	const { url, fetchFn = fetch } = opts;
+	const { url, texts, fetchFn = fetch } = opts;
 	return {
 		async get() {
 			const res = await fetchFn(
@@ -45,6 +63,7 @@ export function createAlertmanagerAlerts(opts: {
 					severity: alert.labels.severity ?? "",
 					summary: alert.annotations.summary ?? "",
 					startsAt: alert.startsAt,
+					text: texts[alert.labels.alertname ?? ""] ?? null,
 				}))
 				.sort(
 					(first, second) =>

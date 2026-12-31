@@ -191,6 +191,10 @@ const emitted = emittedMetricNames(); // + recording rules below, reused by chec
 	}
 }
 
+if (!/^COPY .*deploy\/k8s\/infra\/config\/alert-texts\.yml \.\/alert-texts\.yml$/m.test(readFileSync(join(ROOT, "Dockerfile"), "utf8"))) {
+	errors.push("Dockerfile: alert-texts.yml is not copied to /app/alert-texts.yml (read by admin-interface)");
+}
+
 // ── 8: Alertmanager: one config, file-based credentials, dead man's switch ───
 {
 	const compose = Bun.YAML.parse(k8sConfigFile("alertmanager.yml"));
