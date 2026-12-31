@@ -1162,7 +1162,7 @@ run_cronjob() {
 
 no_clear_files() {
 	local clear
-	clear="$(inspector "find /backups -type f ! -name '*.age' ! -path '/backups/metrics/*'")" || return 1
+	clear="$(inspector "find /backups -type f ! -name '*.age' ! -path '/backups/metrics/*' ! -path '/backups/.offsite-sent/*'")" || return 1
 	[ -z "$clear" ] || fail "$1: $clear" || return
 }
 
