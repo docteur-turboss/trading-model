@@ -109,7 +109,8 @@ services:
       maxAllowed: {cpu: "1", memory: 512Mi}
 
   admin-interface:
-    # Owner's page (ADR-0100): static files, no business call yet, no public route.
+    # Owner's page (ADR-0100): no public route; publishes `admin.action.recorded` on the bus (ACL user admin-interface).
+    bus: true
     env:
       - name: NODE_OPTIONS
         value: --max-old-space-size=96
@@ -428,6 +429,7 @@ networkPolicies:
       # Loki, read only (GET query_range).
       - ports: [{port: 3100, protocol: TCP}]
         to: [podSelector: {matchLabels: {app.kubernetes.io/component: loki}}]
+      - *busEgress
   api-gateway-network-policy:
     # edge-proxy (only caller of the SVID ACL), Prometheus, the blackbox /ping probe,
     # and api-gateway itself (the deploy checks exec into the pod).

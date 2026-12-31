@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@jest/globals";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
+import { AdminEvent } from "../../src/admin-events";
 import { DecisionEvent } from "../../src/decision-events";
 import { EVENT_SUBSCRIBERS, isExpectedPublisher } from "../../src/event-routes";
 import { RiskEvent } from "../../src/risk-events";
@@ -11,6 +12,11 @@ describe("isExpectedPublisher", () => {
 	it.each([
 		// A listed publisher of a known topic.
 		[TrainingEvent.ModelPublished, TRAINER, true],
+		[
+			AdminEvent.ActionRecorded,
+			ServiceInstanceName.AdminInterfaceService,
+			true,
+		],
 		// A known topic published under another name.
 		[RiskEvent.KillSwitchEngaged, TRAINER, false],
 		// A topic absent from the table.

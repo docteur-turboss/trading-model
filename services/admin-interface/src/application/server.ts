@@ -1,3 +1,5 @@
+import { AdminEvent } from "@trading-model/contracts/admin-events";
+import { createServiceBusClient } from "@trading-model/messaging-client/create-bus-client";
 import { ServiceId } from "@trading-model/primitives/primitives";
 import { metricsHandler } from "@trading-model/runtime-http/metrics-handler";
 import { svidReadinessCheck } from "@trading-model/runtime-http/readiness";
@@ -5,12 +7,16 @@ import { createServiceServer } from "@trading-model/runtime-http/service-server-
 import type { Application } from "express";
 import { createAccessGuard } from "../adapters/inbound/access-guard";
 import { createAlertsRouter } from "../adapters/inbound/alerts-router";
+import { createAuditActions } from "../adapters/inbound/audit-actions";
 import { createStaticRouter } from "../adapters/inbound/static-router";
 import { createTasksRouter } from "../adapters/inbound/tasks-router";
 import { createAlertmanagerAlerts } from "../adapters/outbound/alertmanager-alerts";
 import { createGithubTasks } from "../adapters/outbound/github-tasks";
 import { createLokiLogs } from "../adapters/outbound/loki-logs";
 import { ENV } from "../config/env";
+
+/** Built on first use: the bus journal in Redis (ADR-0073), as ACL user `admin-interface`. */
+let bus: ReturnType<typeof createServiceBusClient> | undefined;
 
 /** `/metrics` answers without identity; everything mounted after the guard needs the owner's token. */
 export function mountRoutes(app: Application) {
@@ -21,6 +27,12 @@ export function mountRoutes(app: Application) {
 			audience: ENV.CF_ACCESS_AUDIENCE,
 			email: ENV.CF_ACCESS_EMAIL,
 		})
+	);
+	app.use(
+		createAuditActions((event) => {
+			bus ??= createServiceBusClient(ENV);
+			return bus.publish(AdminEvent.ActionRecorded, event);
+		}, ENV.CF_ACCESS_EMAIL)
 	);
 	app.use(
 		createTasksRouter(

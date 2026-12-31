@@ -46,12 +46,12 @@ Schema: `RedisEnvSchema` in `@trading-model/persistence/redis-env`.
 
 | Variable                     | Type   | Default    | Required | Description                                                               | Services                |
 | ---------------------------- | ------ | ---------- | -------- | ------------------------------------------------------------------------- | ----------------------- |
-| `REDIS_URL`                  | string | —          | no       | Redis URL (K8s `redis://redis-headless:6380`); the bus refuses to start without it | AL, TT, ME, RX, DCN |
-| `REDIS_USERNAME`             | string | —          | no       | ACL user of the service (K8s: one per service, ADR-0047) | AL, TT, ME, RX, DCN |
-| `REDIS_PASSWORD`             | string | —          | no       | Password of that user. K8s: key `REDIS_<SERVICE>_PASSWORD` of `trading-model-secrets` | AL, TT, ME, RX, DCN |
-| `REDIS_TLS_MODE` | `optional \| required` | `optional` | no | `required`: TLS to Redis, needs `REDIS_TLS_CA` (ADR-0047, `docs/deployment/REDIS_TLS.md`) | AL, TT, ME, RX, DCN |
-| `REDIS_TLS_CA` | path | — | with `required` | PEM CA of the Redis server certificates (K8s: `ca.crt` of Secret `redis-tls`) | AL, TT, ME, RX, DCN |
-| `REDIS_TLS_SERVERNAME` | string | `redis` | no | Name the Redis certificate must carry | AL, TT, ME, RX, DCN |
+| `REDIS_URL`                  | string | —          | no       | Redis URL (K8s `redis://redis-headless:6380`); the bus refuses to start without it | AL, TT, ME, RX, DCN, AI |
+| `REDIS_USERNAME`             | string | —          | no       | ACL user of the service (K8s: one per service, ADR-0047) | AL, TT, ME, RX, DCN, AI |
+| `REDIS_PASSWORD`             | string | —          | no       | Password of that user. K8s: key `REDIS_<SERVICE>_PASSWORD` of `trading-model-secrets` | AL, TT, ME, RX, DCN, AI |
+| `REDIS_TLS_MODE` | `optional \| required` | `optional` | no | `required`: TLS to Redis, needs `REDIS_TLS_CA` (ADR-0047, `docs/deployment/REDIS_TLS.md`) | AL, TT, ME, RX, DCN, AI |
+| `REDIS_TLS_CA` | path | — | with `required` | PEM CA of the Redis server certificates (K8s: `ca.crt` of Secret `redis-tls`) | AL, TT, ME, RX, DCN, AI |
+| `REDIS_TLS_SERVERNAME` | string | `redis` | no | Name the Redis certificate must carry | AL, TT, ME, RX, DCN, AI |
 
 ## API Gateway
 

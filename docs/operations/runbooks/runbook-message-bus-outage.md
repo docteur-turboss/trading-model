@@ -8,7 +8,7 @@ NS=trading-model-staging
 
 ## Architecture Context
 
-The bus is a library in the 5 bus services over the shared Redis ([ADR-0073](../../adr/0073-message-bus-as-a-redis-streams-library.md)); there is no broker service to restart. Journal key: `trading-model:message-manager:journal:<topic>`, one consumer group per subscriber service. Inspect a backlog with `XPENDING <journal key> <service>` as `audit-logger` or `model-evaluator` (3), the only users with `+xpending`; `operator` has no `XPENDING`; never `KEYS`. Messages for a service that is down wait up to the 24 h trim of the journal.
+The bus is a library in the 6 bus services over the shared Redis ([ADR-0073](../../adr/0073-message-bus-as-a-redis-streams-library.md)); there is no broker service to restart. Journal key: `trading-model:message-manager:journal:<topic>`, one consumer group per subscriber service. Inspect a backlog with `XPENDING <journal key> <service>` as `audit-logger` or `model-evaluator` (3), the only users with `+xpending`; `operator` has no `XPENDING`; never `KEYS`. Messages for a service that is down wait up to the 24 h trim of the journal.
 
 ## Initial Triage
 

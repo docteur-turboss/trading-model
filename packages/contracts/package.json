@@ -19,6 +19,7 @@
     "./message-types": "./dist/message-types.js",
     "./order-intent": "./dist/order-intent.js",
     "./retry": "./dist/retry.js",
+    "./admin-events": "./dist/admin-events.js",
     "./risk-events": "./dist/risk-events.js",
     "./training-events": "./dist/training-events.js",
     "./wire/brand": "./dist/wire/brand.js",
