@@ -70,7 +70,8 @@ describe("fonts and icons", () => {
 const boot = async (
 	files: string[],
 	fetchFn: (url: string) => unknown,
-	links: unknown[] = []
+	links: unknown[] = [],
+	where = { pathname: "/", search: "" }
 ) => {
 	const listeners: Record<string, Array<(e: unknown) => void>> = {};
 	const time = { textContent: "" };
@@ -115,7 +116,9 @@ const boot = async (
 				Object.assign(this, init);
 			}
 		},
-		location: { pathname: "/" },
+		location: where,
+		URLSearchParams,
+		encodeURIComponent,
 		fetch: fetchSpy,
 		setInterval: () => 0,
 		Error,
@@ -226,6 +229,70 @@ describe("update time", () => {
 	});
 });
 
+describe("Problème", () => {
+	const x = {
+		fingerprint: "f1",
+		name: "ServiceDown",
+		severity: "critical",
+		service: "api-gateway",
+		startsAt: "2026-12-30T11:40:30Z",
+		endsAt: "2026-12-30T11:50:00Z",
+		text: {
+			titre: "Un service ne répond plus",
+			explication: "Plus de réponse.",
+			solution: "Suivre <runbook>",
+		},
+	};
+	const open = (firing: unknown[], ended: unknown[], svc = "api-gateway") => {
+		const urls: string[] = [];
+		return boot(
+			["/probleme.js"],
+			(url) => {
+				urls.push(url);
+				return url === "/api/alerts"
+					? answer({ alerts: firing })
+					: url === "/api/alerts/history"
+						? answer({ alerts: ended })
+						: answer({ service: "api-gateway", lines: ["l1", "l2"] });
+			},
+			[],
+			{
+				pathname: "/probleme",
+				search: `?alerte=ServiceDown&debut=2026-12-30T11:40:00Z&service=${svc}`,
+			}
+		).then((page) => ({ ...page, urls }));
+	};
+	it("a firing alert: three levels, solution escaped, logs by fingerprint, no button", async () => {
+		const page = await open([x], []);
+		const html = page.html();
+		expect(html).toContain("Un service ne répond plus");
+		expect(html).toContain("Toujours en cours");
+		expect(html).toContain("Suivre &#60;runbook&#62;");
+		expect(html).toContain("<details>");
+		expect(html).not.toContain("<button");
+		expect(html).not.toContain("Terminé");
+		expect(page.urls).toContain("/api/alerts/f1/logs");
+		expect(page.title.textContent).toBe("Problème");
+	});
+	it("same name and start on two services: the address picks its service", async () => {
+		const other = { ...x, service: "scraper", fingerprint: "f2" };
+		const page = await open([x, other], [], "scraper");
+		expect(page.html()).toContain("scraper");
+		expect(page.urls).toContain("/api/alerts/f2/logs");
+	});
+	it("an ended alert stays readable and says it is over", async () => {
+		const page = await open([], [x]);
+		expect(page.html()).toContain("<strong>Terminé</strong>");
+		expect(page.html()).toContain("Fin : ");
+		expect(page.urls[page.urls.length - 1]).toContain(
+			"/api/alerts/ended/logs?name=ServiceDown"
+		);
+	});
+	it("says so when the problem is unknown", async () => {
+		expect((await open([], [])).html()).toContain("introuvable");
+	});
+});
+
 describe("state dot and Accueil", () => {
 	const alert = (severity: string) => ({
 		name: "ModelReplayFailing",
@@ -279,7 +346,9 @@ describe("state dot and Accueil", () => {
 		expect(html.indexOf("Problèmes")).toBeLessThan(html.indexOf("À faire"));
 		expect(html.indexOf("À faire")).toBeLessThan(html.indexOf('class="sum"'));
 		expect(html).toContain("&#60;b&#62;x");
-		expect(html).toContain('href="/infrastructure"');
+		expect(html).toContain(
+			'href="/probleme?alerte=ModelReplayFailing&debut=2026-12-30T11%3A40%3A00Z&service="'
+		);
 		expect(html).toContain("1 décision à trancher");
 		expect(html).toContain('href="/taches"');
 		expect(html).toContain("1 problème · 1 à faire");
