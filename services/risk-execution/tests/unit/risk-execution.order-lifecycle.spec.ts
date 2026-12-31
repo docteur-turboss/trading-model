@@ -309,6 +309,8 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		await expect(buy("c")).rejects.toThrow("disk full");
 		const after = await broker.account();
 		expect(after.cash).toBeCloseTo(before.cash);
+		expect(after.fees).toBeCloseTo(before.fees);
+		expect(after.startedAt).toBe(before.startedAt);
 		expect(after.positions.ETHUSDT).toBeCloseTo(before.positions.ETHUSDT);
 		expect(await broker.query("c")).toBeNull();
 	});

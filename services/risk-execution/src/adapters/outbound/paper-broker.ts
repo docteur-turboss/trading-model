@@ -9,6 +9,8 @@ import { SEEN_HORIZON_MS } from "../../domain/state";
 
 interface Ledger {
 	cash: number;
+	startedAt: number;
+	fees: number;
 	positions: Record<string, number>;
 	orders: Record<
 		string,
@@ -39,7 +41,12 @@ export class PaperBroker implements BrokerPort {
 	// The promise, not the ledger: two first calls must share one loaded object.
 	private _load(): Promise<Ledger> {
 		this._ledger ??= this._store.load().then(
-			(ledger) => ledger ?? { cash: this._capital, positions: {}, orders: {} },
+			// A ledger written before `startedAt` and `fees` counts from now.
+			(ledger) => ({
+				startedAt: this._now(),
+				fees: 0,
+				...(ledger ?? { cash: this._capital, positions: {}, orders: {} }),
+			}),
 			(error: unknown) => {
 				// A failed load is not kept: the next call reads the store again.
 				this._ledger = null;
@@ -96,6 +103,7 @@ export class PaperBroker implements BrokerPort {
 				fee: (notional * this._feeBps) / 10_000,
 			});
 			ledger.cash += -sign * notional - view.fee;
+			ledger.fees += view.fee;
 			ledger.positions[order.symbol] =
 				(ledger.positions[order.symbol] ?? 0) + sign * order.quantity;
 		}
@@ -106,6 +114,7 @@ export class PaperBroker implements BrokerPort {
 			// Not written: undo this fill only, a concurrent call may have changed the ledger.
 			if (marketable) {
 				ledger.cash += sign * view.quoteQty + view.fee;
+				ledger.fees -= view.fee;
 				ledger.positions[order.symbol] -= sign * order.quantity;
 			}
 			delete ledger.orders[order.clientOrderId];
@@ -133,6 +142,8 @@ export class PaperBroker implements BrokerPort {
 		const ledger = await this._load();
 		return {
 			cash: ledger.cash,
+			startedAt: ledger.startedAt,
+			fees: ledger.fees,
 			positions: { ...ledger.positions },
 			openOrders: Object.values(ledger.orders)
 				.filter((order) => order.status === "open")
