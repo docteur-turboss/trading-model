@@ -12,7 +12,7 @@
 # Clone and install
 git clone <repo-url> trading-model
 cd trading-model
-bun install --frozen-lockfile
+bun install --frozen-lockfile && bun run build && bun run test
 ```
 
 ### Windows line endings
@@ -89,7 +89,6 @@ docker compose up -d financial-scraper
 
 Market data is not in the audit trail (MySQL keeps it, ADR-0027). The trail holds audit, training, DLQ, risk and decision events, for example `training.model.published` once a model is trained: add `&topic=training.model.published` to the Step 3 query.
 
-> There is no admin dashboard for now ([ADR-0018](../adr/0018-temporary-frontend-removal.md)): the gateway API above is how you inspect audit events and the DLQ.
 
 ## Next Steps
 
@@ -100,4 +99,3 @@ Market data is not in the audit trail (MySQL keeps it, ADR-0027). The trail hold
 | Debug a failed message           | `docs/operations/runbooks/runbook-message-bus-outage.md` |
 | Set up monitoring                | `docs/operations/ALERTING.md`                   |
 | Deploy to Kubernetes             | `docs/deployment/KUBERNETES.md`                 |
-| Run the full test suite          | `bun run test`                         |
