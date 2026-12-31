@@ -63,7 +63,7 @@ export interface RehydratedModel {
  * to the ADR-0097 buy and hold PnL on the same bars, and each failed criterion
  * of a rejected model. A value the run did not measure is not set.
  */
-export function reportAdmission(
+function reportAdmission(
 	symbol: string,
 	meta: GenomeFitnessMeta | undefined,
 	market: readonly MarketStep[],
