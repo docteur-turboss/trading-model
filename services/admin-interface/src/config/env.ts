@@ -17,6 +17,8 @@ export const ENV = validateEnv(
 		ALERTMANAGER_URL: z.url().default("http://alertmanager:9093"),
 		/** Loki read by `GET /api/alerts/:fingerprint/logs` (read only). */
 		LOKI_URL: z.url().default("http://loki:3100"),
+		/** Prometheus read by `GET /api/alerts/history` (read only). */
+		PROMETHEUS_URL: z.url().default("http://prometheus:9090"),
 		TASKS_CACHE_SECONDS: z.coerce.number().int().positive().default(180),
 	})
 );
