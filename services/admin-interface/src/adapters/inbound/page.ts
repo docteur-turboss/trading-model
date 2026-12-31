@@ -143,17 +143,17 @@ const tasks=t&&t.data.configured?t.data:null;
 const old=(x,n)=>x&&x.stale?'<p role="alert">'+n+" de "+hm(x.at)+" : source injoignable.</p>":"";
 const lines=tasks?GROUPS.filter(([k])=>tasks.groups[k].length).map(([k,one,many])=>{const l=tasks.groups[k];return'<li><a href="/taches"><strong>'+l.length+" "+(l.length>1?many:one)+"</strong><span>#"+l[0].number+" "+esc(l[0].title)+"</span></a></li>"}):[];
 const left=tasks?GROUPS.reduce((n,[k])=>n+tasks.groups[k].length,0):0;
-const problems=!alerts?'<p role="alert">Alertmanager injoignable : impossible de dire s\\'il y a des problèmes.</p>':alerts.length?"<ul>"+alerts.map((x)=>{const c=x.severity==="critical";return'<li><a href="/probleme?alerte='+encodeURIComponent(x.name)+'&debut='+encodeURIComponent(x.startsAt)+'"><span class="tag '+(c?"crit":"warn")+'">'+(c?"Critique":"Avertissement")+"</span><span>"+esc(x.summary||x.name)+"</span><code>"+esc(x.name)+"</code><time>"+hm(new Date(x.startsAt))+"</time></a></li>"}).join("")+"</ul>":"<p>Aucun problème. Dernière vérification à <time>"+hm(a.at)+"</time>.</p>";
+const problems=!alerts?'<p role="alert">Alertmanager injoignable : impossible de dire s\\'il y a des problèmes.</p>':alerts.length?"<ul>"+alerts.map((x)=>{const c=x.severity==="critical";return'<li><a href="/probleme?alerte='+encodeURIComponent(x.name)+'&debut='+encodeURIComponent(x.startsAt)+'&service='+encodeURIComponent(x.service||"")+'"><span class="tag '+(c?"crit":"warn")+'">'+(c?"Critique":"Avertissement")+"</span><span>"+esc(x.summary||x.name)+"</span><code>"+esc(x.name)+"</code><time>"+hm(new Date(x.startsAt))+"</time></a></li>"}).join("")+"</ul>":"<p>Aucun problème. Dernière vérification à <time>"+hm(a.at)+"</time>.</p>";
 const todo=!t?'<p role="alert">GitHub injoignable : les tâches ne peuvent pas être lues.</p>':!tasks?'<p role="alert">Tâches non configurées : pas de jeton GitHub.</p>':(left?"<ul>"+lines.join("")+"</ul>":"<p>Rien à faire.</p>")+(tasks.stale?'<p role="alert">Liste de '+hm(new Date(tasks.fetchedAt))+" : GitHub injoignable.</p>":"");
 const sum=[alerts?alerts.length+(alerts.length>1?" problèmes":" problème"):"problèmes inconnus",tasks?left+" à faire":"tâches inconnues"].join(" · ");
 document.getElementById("main").innerHTML="<h2>Problèmes</h2>"+problems+old(a,"Alertes")+"<h2>À faire</h2>"+todo+old(t,"Tâches")+'<p class="sum">'+sum+"</p>"})}`;
 
-/** `/probleme?alerte=<name>&debut=<start>`: title, plain explanation with a short timeline and the advised solution, raw logs folded. Firing or ended (history, 7 days); no button, no action exists yet. */
+/** `/probleme?alerte=<name>&debut=<start>&service=<job>`: title, plain explanation with a short timeline and the advised solution, raw logs folded. Firing or ended (history, 7 days); no button, no action exists yet. */
 export const PROBLEM_JS = `if(location.pathname==="/probleme"){
 document.getElementById("title").textContent="Problème";
 const esc=(s)=>String(s).replace(/[&<>"']/g,(c)=>"&#"+c.charCodeAt(0)+";");
 const q=new URLSearchParams(location.search),at=Date.parse(q.get("debut")),main=document.getElementById("main");
-const near=(x)=>x.name===q.get("alerte")&&Math.abs(Date.parse(x.startsAt)-at)<=120000;
+const near=(x)=>x.name===q.get("alerte")&&(x.service||"")===(q.get("service")||"")&&Math.abs(Date.parse(x.startsAt)-at)<=120000;
 const dt=(s)=>new Date(s).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"});
 const J=(u)=>fetch(u).then((r)=>{if(!r.ok)throw new Error(u);return r.json()});
 const fail=(m)=>{main.innerHTML='<p role="alert">'+m+"</p>"};
@@ -165,5 +165,5 @@ if(!x)return fail("Problème introuvable : il date de plus de 7 jours ou n'a jam
 const t=x.text,c=x.severity==="critical";
 main.innerHTML="<h2>"+esc(t?t.titre:x.name)+'</h2><p><span class="tag '+(c?"crit":"warn")+'">'+(c?"Critique":"Avertissement")+"</span> <code>"+esc(x.name)+"</code> "+esc(x.service)+"</p>"+(ended?'<p class="old"><strong>Terminé</strong> : ce problème est résolu, il reste consultable pendant 7 jours.</p>':"")+"<p>"+esc(t?t.explication:x.summary||"Aucune explication connue pour cette alerte.")+"</p><ul><li>Début : <time>"+dt(x.startsAt)+"</time></li><li>"+(ended?"Fin : <time>"+dt(x.endsAt)+"</time>":"Toujours en cours")+"</li></ul>"+(t?"<h2>Solution conseillée</h2><p>"+esc(t.solution)+"</p>":"")+'<details><summary>Logs bruts</summary><pre id="logs">Chargement…</pre></details>';
 const logs=document.getElementById("logs");
-try{const l=await J(ended?"/api/alerts/ended/logs?"+new URLSearchParams({name:x.name,startsAt:x.startsAt}):"/api/alerts/"+x.fingerprint+"/logs");logs.textContent=l.lines.length?l.lines.join("\\n"):"Aucune ligne de log."}catch{logs.textContent="Loki injoignable : logs non lus."}
+try{const l=await J(ended?"/api/alerts/ended/logs?"+new URLSearchParams({name:x.name,startsAt:x.startsAt,service:x.service||""}):"/api/alerts/"+x.fingerprint+"/logs");logs.textContent=l.lines.length?l.lines.join("\\n"):"Aucune ligne de log."}catch{logs.textContent="Loki injoignable : logs non lus."}
 })()}`;

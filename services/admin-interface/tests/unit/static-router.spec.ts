@@ -243,7 +243,7 @@ describe("Problème", () => {
 			solution: "Suivre <runbook>",
 		},
 	};
-	const open = (firing: unknown[], ended: unknown[]) => {
+	const open = (firing: unknown[], ended: unknown[], svc = "api-gateway") => {
 		const urls: string[] = [];
 		return boot(
 			["/probleme.js"],
@@ -258,7 +258,7 @@ describe("Problème", () => {
 			[],
 			{
 				pathname: "/probleme",
-				search: "?alerte=ServiceDown&debut=2026-12-30T11:40:00Z",
+				search: `?alerte=ServiceDown&debut=2026-12-30T11:40:00Z&service=${svc}`,
 			}
 		).then((page) => ({ ...page, urls }));
 	};
@@ -274,6 +274,12 @@ describe("Problème", () => {
 		expect(page.urls).toContain("/api/alerts/f1/logs");
 		expect(page.title.textContent).toBe("Problème");
 	});
+	it("same name and start on two services: the address picks its service", async () => {
+		const other = { ...x, service: "scraper", fingerprint: "f2" };
+		const page = await open([x, other], [], "scraper");
+		expect(page.html()).toContain("scraper");
+		expect(page.urls).toContain("/api/alerts/f2/logs");
+	});
 	it("an ended alert stays readable and says it is over", async () => {
 		const page = await open([], [x]);
 		expect(page.html()).toContain("<strong>Terminé</strong>");
@@ -282,7 +288,7 @@ describe("Problème", () => {
 			"/api/alerts/ended/logs?name=ServiceDown"
 		);
 	});
-	it("says so when the problem is unknown or a source is down", async () => {
+	it("says so when the problem is unknown", async () => {
 		expect((await open([], [])).html()).toContain("introuvable");
 	});
 });
@@ -341,7 +347,7 @@ describe("state dot and Accueil", () => {
 		expect(html.indexOf("À faire")).toBeLessThan(html.indexOf('class="sum"'));
 		expect(html).toContain("&#60;b&#62;x");
 		expect(html).toContain(
-			'href="/probleme?alerte=ModelReplayFailing&debut=2026-12-30T11%3A40%3A00Z"'
+			'href="/probleme?alerte=ModelReplayFailing&debut=2026-12-30T11%3A40%3A00Z&service="'
 		);
 		expect(html).toContain("1 décision à trancher");
 		expect(html).toContain('href="/taches"');

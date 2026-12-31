@@ -47,6 +47,11 @@ const server = express()
 								service: "api-gateway",
 								startsAt: "2026-01-01T00:01:00.000Z",
 							} as never,
+							{
+								name: "Gone",
+								service: "scraper",
+								startsAt: "2026-01-01T00:01:00.000Z",
+							} as never,
 						],
 					};
 				},
@@ -82,11 +87,14 @@ describe("alerts router", () => {
 	});
 
 	it("ended alert logs: from the history, never from the query", async () => {
-		const q = "name=Gone&startsAt=2026-01-01T00:01:00.000Z";
-		expect((await get(`/api/alerts/ended/logs?${q}`)).body).toEqual({
+		const q = "name=Gone&startsAt=2026-01-01T00:01:00.000Z&service=";
+		expect((await get(`/api/alerts/ended/logs?${q}api-gateway`)).body).toEqual({
 			service: "api-gateway",
 			lines: ["line of api-gateway"],
 		});
+		expect((await get(`/api/alerts/ended/logs?${q}scraper`)).body.service).toBe(
+			"scraper"
+		);
 		expect(
 			(await get("/api/alerts/ended/logs?name=Nope&startsAt=x")).status
 		).toBe(404);
