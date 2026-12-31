@@ -24,7 +24,7 @@ export interface DecisionGenome {
 	topK?: number;
 	/** Set: detectors and `minGap` read a bounded history, whatever the series' first bar. */
 	anchorBars?: number;
-	/** FEATURE_EXTRA_EVENT_DETECTORS: each detector fires only if its gene is set. */
+	/** Each detector fires only if its gene is set. */
 	bookImbalance?: number;
 	tradeMultiple?: number;
 	maFast?: number;
@@ -71,7 +71,7 @@ export function expectedInputDim(
  * Detectors on bar `index`, from the bars closed up to and including it (the
  * decision is taken on its close): the close moved by `priceMove` over the
  * last EVENT_WINDOW bars, or the volume / its standard deviation (`volumeRatio`) reached `volumeMultiple`.
- * Genes set by FEATURE_EXTRA_EVENT_DETECTORS add three more: the top-10 book
+ * Extra detector genes add three more: the top-10 book
  * imbalance reached `bookImbalance` in absolute value, the largest trade size over
  * its own 24 h mean reached `tradeMultiple` (both read from the market group inputs
  * of the step, ADR-0099), and the `maFast` and `maSlow` bar averages of the close crossed.
