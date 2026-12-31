@@ -1,12 +1,12 @@
 /**
- * Measures ADR-0076 step 4 (FEATURE_SECTOR_MANAGER) on real candles
+ * Measures ADR-0076 step 4 on real candles
  * (scripts/fetch-klines.ts), the symbols forming one sector: per seed, one
  * analyst per symbol then the manager over them, as the trainer does; both
  * replayed by the evaluator's `replaySectors` on the next `test` candles,
  * which no training saw (ADR-0068). The reference is the untrained
  * equal-weight manager (decision 2 on #3171): equal weights, exposure output 1,
  * same analysts, same simulator. Groups separated by `;` measure ADR-0076
- * step 5 (FEATURE_ALLOCATOR): one manager per group, then the allocator over
+ * step 5: one manager per group, then the allocator over
  * them, against the untrained allocator (zero weights: equal sector shares,
  * same limits, so the same exposure cap).
  *
@@ -68,7 +68,6 @@ async function measure(seed: number): Promise<SeedResult> {
 		generations: Number(arg("generations", "30")),
 		populationSize: Number(arg("population", "20")),
 		seedOffset: seed,
-		signalVector: process.argv.includes("--vector"),
 	};
 	const groups = arg("data")
 		.split(";")

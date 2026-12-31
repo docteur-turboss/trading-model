@@ -33,7 +33,7 @@ interface SectorBar {
 	/** Manager input of each asset: its own signal, then the mean of the sector's. */
 	inputs: Float32Array[];
 	returns: number[];
-	/** Per asset: `barMove` and volume ratio, what the event genes read (FEATURE_ALLOCATOR_EVENTS). */
+	/** Per asset: `barMove` and volume ratio, what the event genes read. */
 	moves: number[];
 	ratios: number[];
 }

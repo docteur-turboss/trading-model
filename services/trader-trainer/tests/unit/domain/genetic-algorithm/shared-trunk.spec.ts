@@ -56,6 +56,9 @@ async function run(group: boolean, options: { failSave?: string } = {}) {
 	const trainer = makeTrainer(buffer, {
 		settings: SETTINGS,
 		runner: async (...args) => {
+			if (args[1].analyst) {
+				throw new Error("hierarchy off");
+			}
 			session = await runInProcess(...args);
 			return session;
 		},
