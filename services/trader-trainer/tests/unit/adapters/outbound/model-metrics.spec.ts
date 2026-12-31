@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
+import { holdReferencePnl } from "@trading-model/model-runtime/env/multi-asset-wallet";
 import { EpisodeScores } from "@trading-model/model-runtime/episode-scores";
 import { FEATURE_LAYOUT } from "@trading-model/model-runtime/feature-vector-codec";
 import { replayModel } from "@trading-model/model-runtime/replay";
@@ -14,6 +15,13 @@ import type {
 import { CorrelationId, Price } from "@trading-model/primitives/primitives";
 import { runWithCorrelationId } from "@trading-model/runtime-http/correlation-id";
 import { ModelPublisher } from "../../../../src/adapters/outbound/model-publisher";
+import { reportAdmission } from "../../../../src/application/model-artifact-service";
+import {
+	MODEL_ADMISSION_FAILED_TOTAL,
+	MODEL_CALMAR,
+	MODEL_HOLD_GAP,
+	MODEL_TRADES,
+} from "../../../../src/config/metrics";
 import { NETWORK_INPUT_LAYOUT } from "../../../../src/domain/agent/agent-state";
 import { evalPhase } from "../../../../src/domain/genetic-algorithm/evaluation-phase";
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
@@ -161,6 +169,11 @@ describe("training.model.published identity of the artifact", () => {
 });
 
 describe("admission of a model (ADR-0069)", () => {
+	const holdPnl = (market: { price: Price }[]) =>
+		holdReferencePnl(
+			{ ...SIMULATOR_PARAMS, initialPrice: market[0].price } as never,
+			{ BTCUSDT: market.map((bar) => Number(bar.price)) }
+		).reduce((sum, change) => sum + change, 0);
 	// Straight line from the first to the last price over `count` bars.
 	const bars = (prices: number[], count = MIN_ADMISSION_TEST_BARS) => {
 		const [first, last] = [prices[0], prices[prices.length - 1]];
@@ -171,6 +184,37 @@ describe("admission of a model (ADR-0069)", () => {
 	};
 	const testMeta = (barsPerYear: number) =>
 		({ evaluatedOn: "test", pnlCurve: CURVE, barsPerYear, trades: 1 }) as never;
+
+	it("exports the test ratios, trades, hold gap and failed criteria of a rejected model", async () => {
+		const market = bars([1, 2, 3, 4]);
+		const meta = testMeta(100) as never;
+		const admission = assessAdmission(meta, market, 1);
+		MODEL_ADMISSION_FAILED_TOTAL.reset();
+		reportAdmission("BTCUSDT", meta, market, admission as never);
+
+		const labels = { symbol: "BTCUSDT", segment: "test" };
+		const value = async (gauge: typeof MODEL_CALMAR) =>
+			(await gauge.get()).values.find(
+				(v) => v.labels.symbol === labels.symbol && v.labels.segment === "test"
+			)?.value;
+		expect(await value(MODEL_CALMAR)).toBeCloseTo(CURVE.calmar() * 100);
+		expect(await value(MODEL_TRADES)).toBe(1);
+		const gap = CURVE.total() - holdPnl(market);
+		expect(await value(MODEL_HOLD_GAP)).toBeCloseTo(gap);
+		const failed = (await MODEL_ADMISSION_FAILED_TOTAL.get()).values;
+		expect(failed.map((v) => v.labels.criterion)).toContain("buyAndHold");
+		expect(failed.map((v) => v.labels.criterion)).not.toContain("trades");
+	});
+
+	it("does not export trades the run did not count", async () => {
+		MODEL_TRADES.reset();
+		const market = bars([5, 4, 3, 2]);
+		const meta = { ...(testMeta(100) as object), trades: undefined } as never;
+		reportAdmission("ETHUSDT", meta, market, {
+			...assessAdmission(testMeta(100), market, 1),
+		} as never);
+		expect((await MODEL_TRADES.get()).values).toEqual([]);
+	});
 
 	it.each([
 		["above every threshold and buy and hold", 100, [5, 4, 3, 2], true],

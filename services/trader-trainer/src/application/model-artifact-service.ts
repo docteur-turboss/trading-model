@@ -2,21 +2,36 @@ import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
 import { isEventDriven } from "@trading-model/model-runtime/agent/decision-events";
+import { holdReferencePnl } from "@trading-model/model-runtime/env/multi-asset-wallet";
+import { Cash, Percentage, Price } from "@trading-model/primitives/primitives";
 import { DAY_MS } from "@trading-model/primitives/time";
 import {
+	MODEL_ADMISSION_FAILED_TOTAL,
 	MODEL_ADMISSION_TOTAL,
 	MODEL_ARTIFACTS_TOTAL,
+	MODEL_CALMAR,
+	MODEL_HOLD_GAP,
+	MODEL_SORTINO,
+	MODEL_TRADES,
 } from "../config/metrics";
 import {
 	eventInputLayout,
 	networkInputLayout,
 } from "../domain/agent/agent-state";
 import type { WindowSet } from "../domain/genetic-algorithm/generation-types";
+import type {
+	GenomeFitnessMeta,
+	MarketStep,
+} from "../domain/genetic-algorithm/genome";
 import { SIMULATOR_PARAMS } from "../domain/genetic-algorithm/rl-backend";
 import { summaryFromManifest } from "../domain/genome-summary-builder";
 import type { MarketDataBuffer } from "../domain/market-data-buffer";
 import type { TradingSymbol } from "../domain/market-data-types";
-import { assessAdmission } from "../domain/model-admission";
+import {
+	assessAdmission,
+	failedCriteria,
+	type ModelAdmission,
+} from "../domain/model-admission";
 import type {
 	ModelComponent,
 	ModelReplayWindow,
@@ -42,6 +57,53 @@ export interface RehydratedModel {
 	snapshot: ArtifactTrainingInfo;
 	lastModel: LastModel;
 	ref: StoredModelRef;
+}
+
+/**
+ * Exports what the verdict measured on the test segment: ratios, trades, gap
+ * to the ADR-0097 buy and hold PnL on the same bars, and each failed criterion
+ * of a rejected model. A value the run did not measure is not set.
+ */
+export function reportAdmission(
+	symbol: string,
+	meta: GenomeFitnessMeta | undefined,
+	market: readonly MarketStep[],
+	admission: ModelAdmission
+): void {
+	const curve = meta?.pnlCurve;
+	if (!curve) {
+		return;
+	}
+	const labels = { symbol, segment: admission.evaluatedOn };
+	MODEL_SORTINO.set(labels, admission.criteria.sortino);
+	MODEL_CALMAR.set(labels, admission.criteria.calmar);
+	if (meta.trades !== undefined) {
+		MODEL_TRADES.set(labels, meta.trades);
+	}
+	const closes = (meta.benchmark ?? market).map((bar) => Number(bar.price));
+	const hold = holdReferencePnl(
+		{
+			initialCash: Cash.of(SIMULATOR_PARAMS.initialCash),
+			initialPrice: Price.of(closes[0]),
+			feeRate: Percentage.of(SIMULATOR_PARAMS.feeRate),
+			executionCostRate: Percentage.of(SIMULATOR_PARAMS.executionCostRate),
+		},
+		{ [symbol]: closes }
+	);
+	MODEL_HOLD_GAP.set(
+		labels,
+		curve.total() - hold.reduce((sum, change) => sum + change, 0)
+	);
+	if (!admission.admissible) {
+		const failed = failedCriteria(
+			admission.criteria,
+			curve.maxDrawdown() / SIMULATOR_PARAMS.initialCash,
+			admission.thresholds.minSharpe
+		);
+		for (const criterion of meta.trades ? failed : [...failed, "trades"]) {
+			MODEL_ADMISSION_FAILED_TOTAL.inc({ criterion });
+		}
+	}
 }
 
 /**

@@ -111,17 +111,29 @@ export function assessAdmission(
 	};
 }
 
+/** Names of the ADR-0030 thresholds the test-segment ratios miss; `drawdown` is a fraction of the initial cash. */
+export function failedCriteria(
+	criteria: SegmentRatios,
+	drawdown: number,
+	minSharpe: number = ADMISSION_THRESHOLDS.minSharpe
+): string[] {
+	const checks = {
+		sharpe: criteria.sharpe >= minSharpe,
+		sortino: criteria.sortino >= ADMISSION_THRESHOLDS.minSortino,
+		calmar: criteria.calmar >= ADMISSION_THRESHOLDS.minCalmar,
+		drawdown: drawdown <= ADMISSION_THRESHOLDS.maxDrawdown,
+		buyAndHold: criteria.sharpe > criteria.buyAndHoldSharpe,
+	};
+	return Object.entries(checks)
+		.filter(([, ok]) => !ok)
+		.map(([name]) => name);
+}
+
 /** ADR-0030 thresholds on test-segment ratios; `drawdown` is a fraction of the initial cash. */
 export function meetsThresholds(
 	criteria: SegmentRatios,
 	drawdown: number,
 	minSharpe: number = ADMISSION_THRESHOLDS.minSharpe
 ): boolean {
-	return (
-		criteria.sharpe >= minSharpe &&
-		criteria.sortino >= ADMISSION_THRESHOLDS.minSortino &&
-		criteria.calmar >= ADMISSION_THRESHOLDS.minCalmar &&
-		drawdown <= ADMISSION_THRESHOLDS.maxDrawdown &&
-		criteria.sharpe > criteria.buyAndHoldSharpe
-	);
+	return failedCriteria(criteria, drawdown, minSharpe).length === 0;
 }
