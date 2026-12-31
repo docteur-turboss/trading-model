@@ -634,19 +634,36 @@ _upload_offsite_to() {
 		return 0
 		;;
 	esac
-	local list dest
+	local list dest sent
 	for list in "$work"/*.list; do
 		[ -f "$list" ] || continue
 		tier="$(basename "$list" .list)"
 		dest="${bucket%/}"
 		[ "$tier" = flat ] || dest="${dest}/${tier}"
+		# Names already sent to this destination (a lost file only means a
+		# full check). An incremental pass skips them: rclone lists the bucket
+		# at every start, 48 passes a day, and class C calls cost (#5359). A
+		# daily pass forgets them, so the next incremental pass checks all.
+		sent="${BACKUP_DIR}/.offsite-sent/${dest//[^A-Za-z0-9]/_}"
+		if [ "${BACKUP_RUN:-}" != incremental ]; then
+			rm -f "$sent"
+		elif [ -f "$sent" ]; then
+			grep -vxFf "$sent" "$list" >"$list.todo" || true
+			mv "$list.todo" "$list"
+		fi
+		[ -s "$list" ] || continue
 		log "Copying $(wc -l <"$list" | tr -d ' ') encrypted file(s) to ${dest}"
 		# Paths keep their timestamped names (fetch-offsite.sh relies on it).
 		# A name never changes content, so --ignore-existing skips it from the
 		# listing: no HeadObject per file to compare modification times, which
 		# runs out the 2,500 daily calls of a free Backblaze B2 account.
-		RCLONE_S3_ENV_AUTH=true rclone copy --s3-no-check-bucket --ignore-existing \
-			--files-from "$list" "$BACKUP_DIR" "$(offsite_remote "$dest")" || copied=false
+		if RCLONE_S3_ENV_AUTH=true rclone copy --s3-no-check-bucket --ignore-existing \
+			--files-from "$list" "$BACKUP_DIR" "$(offsite_remote "$dest")"; then
+			mkdir -p "${sent%/*}"
+			cat "$list" >>"$sent"
+		else
+			copied=false
+		fi
 	done
 	rm -rf "$work"
 	if $copied; then
@@ -664,6 +681,8 @@ _upload_offsite_to() {
 # the alert stays silent instead of firing on a wrong value.
 write_offsite_size() {
 	[ -n "$_METRICS_TMP" ] && command -v rclone >/dev/null || return 0
+	# The listing of the whole bucket is class C calls: daily pass only (#5359).
+	[ "${BACKUP_RUN:-}" != incremental ] || return 0
 	local json bytes
 	if ! json="$(RCLONE_S3_ENV_AUTH=true rclone size --json "$(offsite_remote "${BACKUP_S3_BUCKET%/}")")"; then
 		warn "Cannot size the off-site bucket: backup_offsite_bytes not published"

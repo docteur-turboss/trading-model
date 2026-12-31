@@ -387,6 +387,20 @@ echo x >"$BACKUP_DIR/mysql/binlog/uuid-1/binlog.000003_2026-11-02_030000.gz.age"
 OUTPUTS=("mysql/binlog/uuid-1/binlog.000003_2026-11-02_030000.gz.age")
 upload_run "2026-11-02_030000"
 check "an incremental run (no manifest) catches nothing up" test "$(destinations)" = ":s3:bucket/prod/daily"
+# Incremental passes remember what they sent: no rclone call (no listing) for it.
+rm -rf "$BACKUP_DIR/.offsite-sent"
+BACKUP_RUN=incremental upload_run "2026-11-02_030000"
+check "incremental: first pass sends the archive" test "$(wc -l <"$RCLONE_LOG")" -eq 1
+BACKUP_RUN=incremental upload_run "2026-11-02_040000"
+check "incremental: a pass with nothing new makes no rclone call" test ! -s "$RCLONE_LOG"
+echo x >"$BACKUP_DIR/mysql/binlog/uuid-1/binlog.000004_2026-11-02_050000.gz.age"
+OUTPUTS+=("mysql/binlog/uuid-1/binlog.000004_2026-11-02_050000.gz.age")
+RCLONE_FAIL=1 BACKUP_RUN=incremental upload_run "2026-11-02_050000"
+BACKUP_RUN=incremental upload_run "2026-11-02_060000"
+check "incremental: a failed send is retried, the sent one is not" test "$(wc -l <"$RCLONE_LOG")" -eq 1
+rm -rf "$BACKUP_DIR/.offsite-sent"
+BACKUP_RUN=incremental upload_run "2026-11-02_070000"
+check "incremental: lost sent list, full catch-up" test "$(wc -l <"$RCLONE_LOG")" -eq 2
 # A month that started more than RETENTION_DAYS ago may have lost its first
 # run locally: its oldest run left is not promoted a second time.
 rm -rf "$BACKUP_DIR"
