@@ -425,6 +425,9 @@ networkPolicies:
       # Alertmanager, read only (GET /api/v2/alerts).
       - ports: [{port: 9093, protocol: TCP}]
         to: [podSelector: {matchLabels: {app.kubernetes.io/component: alertmanager}}]
+      # Loki, read only (GET query_range).
+      - ports: [{port: 3100, protocol: TCP}]
+        to: [podSelector: {matchLabels: {app.kubernetes.io/component: loki}}]
   api-gateway-network-policy:
     # edge-proxy (only caller of the SVID ACL), Prometheus, the blackbox /ping probe,
     # and api-gateway itself (the deploy checks exec into the pod).
