@@ -123,7 +123,7 @@ data:
         replace    = "[REDACTED]"
       }
       stage.replace {
-        expression = "(?i)([\\w.-]*(?:token|secret|passw(?:or)?d|signature|hmac|authorization|cookie|api[-_]?key|private[-_]?key)[\\w.-]*[\"']?\\s*[=:]\\s*[\"']?)[^\\s\"'&,;]+"
+        expression = "(?i)([\\w.-]*(?:token|secret|passw(?:or)?d|signature|hmac|authorization|cookie|api[-_]?key|private[-_]?key)[\\w.-]*\\s*[=:]\\s*\\\\?[\"']?)[^\\s\"'&,;\\\\]+"
         replace    = "$1[REDACTED]"
       }
       stage.json {

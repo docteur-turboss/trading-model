@@ -24,6 +24,9 @@ describe("sanitizeForLog", () => {
 		["key: value", "api_key: hunter2, retry", "hunter2"],
 		["URL parameter", "GET /x?a=1&access_token=hunter2&b=2", "hunter2"],
 		["GitHub", "token ghp_abcdefghijklmnopqrstuvwxyz0123", "ghp_abcdef"],
+		["value with colon", "token=abc:def", "abc:def"],
+		["value with colon pair", "password=user:pass", "user:pass"],
+		["value with equals", "password=a=b", "a=b"],
 		["age key", "AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQ", "QQQQQQQQQQ"],
 	];
 
