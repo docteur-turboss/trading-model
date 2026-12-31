@@ -29,6 +29,12 @@ of the four is missing.
 heartbeat check of an external service (healthchecks.io...). Configure that
 check to notify someone directly (email, SMS), not through this Alertmanager.
 
+### Warnings
+
+`#alerts-warning` gets one message when a warning starts, one when it ends, and
+one digest each morning (08:00 to 09:00, Europe/Paris) of those still active,
+with their start. No repeat, no digest when none is active. Criticals repeat as before.
+
 ## Alerts on the alerting path
 
 - `AlertmanagerNotificationsFailing`: a receiver rejects notifications. Check the webhook and keys in the credentials above
