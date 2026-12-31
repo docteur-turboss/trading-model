@@ -391,6 +391,9 @@ services:
       SERVICE_NAME: admin-interface
       INSTANCE_ID: admin-interface-1
       GITHUB_READ_TOKEN: ${GITHUB_READ_TOKEN:-}
+      CF_ACCESS_ISSUER: ${CF_ACCESS_ISSUER:-}
+      CF_ACCESS_AUDIENCE: ${CF_ACCESS_AUDIENCE:-}
+      CF_ACCESS_EMAIL: ${CF_ACCESS_EMAIL:-}
     volumes:
       - svid-admin:/var/run/secrets/spiffe.io:ro
     networks:

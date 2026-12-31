@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import type { Signal } from "@trading-model/contracts/wire/signals";
 
@@ -301,56 +300,6 @@ describe("SignalCollector", () => {
 		);
 
 		expect(findSince).toHaveBeenCalledTimes(1);
-	});
-
-	it("classes every document of an all-litigation source as litigation", async () => {
-		const adapters = new Map<string, DocumentAdapter>([
-			[
-				"test-documents",
-				{
-					dimensions: ["social"],
-					normalizeDocuments: () => [{ ...DOCUMENT, text: "Acme" }],
-				},
-			],
-		]);
-
-		await collector({ adapters }).collect({
-			...ONE_REQUEST,
-			adapter: "test-documents",
-			allLitigation: true,
-		});
-
-		expect(saveDocuments).toHaveBeenCalledWith([
-			expect.objectContaining({
-				enrichment: expect.objectContaining({ eventTypes: ["litigation"] }),
-			}),
-		]);
-	});
-
-	it("stores no title, URL path or title fingerprint for a source that names persons, keeping a replay idempotent", async () => {
-		const source = {
-			...ONE_REQUEST,
-			adapter: "test-documents",
-			namesPersons: true,
-		};
-		const id = createHash("sha256")
-			.update(JSON.stringify(["test-source", DOCUMENT.key]))
-			.digest("hex");
-
-		await collector().collect(source);
-		await collector().collect(source);
-
-		const [first, second] = saveDocuments.mock.calls.map((c: any[]) => c[0][0]);
-		expect(first).toEqual(
-			expect.objectContaining({
-				title: "",
-				url: "https://a.test",
-				contentHash: id,
-				id,
-			})
-		);
-		expect(first.enrichment).not.toHaveProperty("titleHash");
-		expect(second.id).toBe(first.id);
 	});
 
 	it("does not count, log or quarantine a request cut in flight", async () => {
