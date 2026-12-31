@@ -99,6 +99,31 @@ SH
 	grep -qx 'backup_offsite_bytes 123456' "$_METRICS_TMP"
 ) && pass "backup_offsite_bytes published from rclone size" || failed "backup_offsite_bytes missing"
 
+echo "audit anchors to the second bucket"
+stub rclone <<'SH'
+#!/usr/bin/env bash
+src="${@: -2:1}" dest="${@: -1}"
+echo "$*" >>"$RCLONE_LOG"
+[ "${RCLONE_FAIL:-0}" = 1 ] && exit 1
+case "$src" in
+*audit-chain-mysql*) mkdir -p "$dest" && echo '{}' >"$dest/1-abc.json" && touch -d '2026-12-30 10:00:00' "$dest/1-abc.json" ;;
+*) cp "$src" "$RCLONE_SENT" ;;
+esac
+SH
+anchors() (
+	export PATH="$WORK/bin:$PATH" RCLONE_LOG="$WORK/anchors.log" RCLONE_SENT="$WORK/sent.tar.age" TIMESTAMP=2026-12-31_020000
+	export AUDIT_ANCHOR_BUCKET=anchors METRICS_FILE="" BACKUP_FAILURES=0 RCLONE_FAIL="${1:-0}"
+	upload_audit_anchors s3://second/prod offsite-secondary-anchors 2>/dev/null
+	echo "$BACKUP_FAILURES"
+)
+: >"$WORK/anchors.log"
+check "one failed copy is counted, never raised" test "$(anchors 1)" = 1
+check "anchors read from the anchor bucket, the run succeeds" test "$(anchors)" = 0
+check "the send uses --ignore-existing under audit-anchors/" \
+	test "$(grep -c ignore-existing "$WORK/anchors.log")" -ge 1 -a "$(grep -c 'audit-anchors' "$WORK/anchors.log")" -ge 1
+mtime_kept() { BACKUP_AGE_IDENTITY="$WORK/key.txt" open_backup "$WORK/sent.tar.age" | tar tvf - | grep -q '2026-12-30'; }
+check "the tar keeps the anchor's original date, and is sealed" mtime_kept
+
 echo "restore scripts find *.age backups (through the run manifest)"
 BACKUPS="$WORK/backups"
 mkdir -p "$BACKUPS/mysql" "$BACKUPS/risk" "$BACKUPS/checkpoints"
