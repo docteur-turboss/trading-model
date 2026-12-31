@@ -45,10 +45,6 @@ services:
       FEATURE_SIGNAL_INPUTS: "true"
       TRAINER_SIGNAL_FEATURES: BTC:social:pageviews,ETH:social:pageviews
       TRAINER_FITNESS_TYPE: composite
-  decision-consumer:
-    config:
-      FEATURE_TRAINED_DECISION_BARS: "true"
-      FEATURE_HIERARCHY_DECISIONS: "true"
 
 persistentVolumeClaims:
   trainer-checkpoints-pvc:

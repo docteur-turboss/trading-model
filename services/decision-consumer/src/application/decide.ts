@@ -103,11 +103,9 @@ interface Deps {
 	engine: Pick<EngineState, "record">;
 	/** Bars of the window the model decides on (features normalise from its first bar). */
 	windowBars: number;
-	/** FEATURE_TRAINED_DECISION_BARS: no intent on a bar the model does not decide on. */
-	trainedBarsOnly?: boolean;
 	/** Capital of risk-execution (`RISK_ALLOCATED_CAPITAL`): orders are sized on it, not on the manifest's simulated cash. */
 	allocatedCapital: number;
-	/** FEATURE_HIERARCHY_DECISIONS: the promoted `allocator.default` decides its assets from the hierarchy, `highWater` keeps its drawdown peak. */
+	/** Set with Redis: the promoted `allocator.default` decides its assets from the hierarchy (ADR-0076 §8), `highWater` keeps its drawdown peak. */
 	highWater?: {
 		read(version: string): Promise<HighWater | undefined>;
 		update(version: string, state: HighWater): Promise<number>;
@@ -443,7 +441,7 @@ async function decide(
 		);
 		return;
 	}
-	if (ctx.deps.trainedBarsOnly && !decision.decisionBar) {
+	if (!decision.decisionBar) {
 		markDecided(ctx, model.symbol, bar);
 		return;
 	}

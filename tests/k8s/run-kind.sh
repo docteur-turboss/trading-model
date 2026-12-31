@@ -633,7 +633,9 @@ full_rollback() {
 	local unknown migrations_before out drift
 	log "full rollback N → N-1 (deploy.yml rollback=true)"
 	mysql_root "INSERT INTO financial_scraper._migrations (id, name, checksum) VALUES ('999_unknown_to_n1', 'x', 'x')" || return 1
-	mkdir -p "$WORK/n-migrations" && echo '-- additive' >"$WORK/n-migrations/999_unknown_to_n1.up.sql" || return 1
+	# N's own migrations too: those N-1 does not know are applied by now, schema-check needs their files.
+	mkdir -p "$WORK/n-migrations" && cp "$ROOT"/scripts/migrations/*.up.sql "$WORK/n-migrations/" &&
+		echo '-- additive' >"$WORK/n-migrations/999_unknown_to_n1.up.sql" || return 1
 	release_script schema-check "$NS" "$PREVIOUS/scripts/migrations" "$WORK/n-migrations" || fail "schema-check refused an additive migration unknown to N-1" || return
 	echo '-- contract: v9.9.9' >"$WORK/n-migrations/999_unknown_to_n1.up.sql"
 	! release_script schema-check "$NS" "$PREVIOUS/scripts/migrations" "$WORK/n-migrations" 2>/dev/null || fail "schema-check accepted a contract migration unknown to N-1" || return
