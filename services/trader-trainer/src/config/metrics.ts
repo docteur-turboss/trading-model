@@ -105,7 +105,7 @@ export const MODEL_BUY_AND_HOLD_SHARPE = new promClient.Gauge({
 	labelNames: MODEL_LABELS,
 });
 
-// In memory: a restart starts the streak again (alert ModelBelowBuyAndHold).
+// In memory: a restart starts the streak again.
 export const MODEL_BELOW_BUY_AND_HOLD_STREAK = new promClient.Gauge({
 	name: "tt_model_below_buy_and_hold_streak",
 	help: "Consecutive stored models whose Sharpe is below buy and hold, since startup",
