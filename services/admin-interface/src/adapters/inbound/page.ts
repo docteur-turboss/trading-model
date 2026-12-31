@@ -42,6 +42,9 @@ export const SECTIONS = [
 	},
 ];
 
+/** Stable address of one problem, usable in a notification: its name and its start (the history keeps no fingerprint). */
+export const PROBLEM_PATH = "/probleme";
+
 const FLASK =
 	"M9 3h6M10 3v6L4.5 19a1.5 1.5 0 001.3 2h12.4a1.5 1.5 0 001.3-2L14 9V3M7.5 15h9";
 const drawIcon = (path: string) =>
@@ -55,7 +58,7 @@ const link = (section: (typeof SECTIONS)[number], tab = false) =>
 	`<li><a href="${section.path}">${drawIcon(section.icon)}<span>${tab ? (section.short ?? section.label) : section.label}</span></a></li>`;
 
 /** The shell of every page: side menu on a computer, four tabs on a phone, title, mode badge, update time. */
-export const PAGE_HTML = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${PRODUCT_NAME}</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script><script src="/home.js" defer></script></head><body><nav class="menu" aria-label="Navigation principale"><strong>${STATE_DOT}${PRODUCT_NAME}</strong><ul>${SECTIONS.map((section) => link(section)).join("")}</ul></nav><header><h1 id="title"></h1><span class="brand">${STATE_DOT}${PRODUCT_NAME}</span><div class="status"><span class="badge">${drawIcon(FLASK)}Simulation</span><span id="updated" hidden><i class="dot"></i><span class="lbl">Mis à jour à </span><time></time></span></div></header><main id="main"></main><nav class="tabs" aria-label="Onglets"><ul>${SECTIONS.filter(
+export const PAGE_HTML = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${PRODUCT_NAME}</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script><script src="/home.js" defer></script><script src="/probleme.js" defer></script></head><body><nav class="menu" aria-label="Navigation principale"><strong>${STATE_DOT}${PRODUCT_NAME}</strong><ul>${SECTIONS.map((section) => link(section)).join("")}</ul></nav><header><h1 id="title"></h1><span class="brand">${STATE_DOT}${PRODUCT_NAME}</span><div class="status"><span class="badge">${drawIcon(FLASK)}Simulation</span><span id="updated" hidden><i class="dot"></i><span class="lbl">Mis à jour à </span><time></time></span></div></header><main id="main"></main><nav class="tabs" aria-label="Onglets"><ul>${SECTIONS.filter(
 	(section) => section.tab
 )
 	.map((section) => link(section, true))
@@ -72,6 +75,8 @@ body{margin:0;background:var(--bg);color:var(--text);font:400 var(--text-size)/1
 a{color:var(--text-2);text-decoration:none;border-radius:var(--radius-sm)}
 a:hover{color:var(--text)}
 a:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+pre{overflow:auto;font:400 var(--text-size) var(--font-mono)}
+.old{color:var(--text-2)}
 a[aria-current=page]{color:var(--text);background:var(--surface-high)}
 svg{flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 ul{list-style:none;margin:0;padding:0}
@@ -138,7 +143,27 @@ const tasks=t&&t.data.configured?t.data:null;
 const old=(x,n)=>x&&x.stale?'<p role="alert">'+n+" de "+hm(x.at)+" : source injoignable.</p>":"";
 const lines=tasks?GROUPS.filter(([k])=>tasks.groups[k].length).map(([k,one,many])=>{const l=tasks.groups[k];return'<li><a href="/taches"><strong>'+l.length+" "+(l.length>1?many:one)+"</strong><span>#"+l[0].number+" "+esc(l[0].title)+"</span></a></li>"}):[];
 const left=tasks?GROUPS.reduce((n,[k])=>n+tasks.groups[k].length,0):0;
-const problems=!alerts?'<p role="alert">Alertmanager injoignable : impossible de dire s\\'il y a des problèmes.</p>':alerts.length?"<ul>"+alerts.map((x)=>{const c=x.severity==="critical";return'<li><a href="/infrastructure"><span class="tag '+(c?"crit":"warn")+'">'+(c?"Critique":"Avertissement")+"</span><span>"+esc(x.summary||x.name)+"</span><code>"+esc(x.name)+"</code><time>"+hm(new Date(x.startsAt))+"</time></a></li>"}).join("")+"</ul>":"<p>Aucun problème. Dernière vérification à <time>"+hm(a.at)+"</time>.</p>";
+const problems=!alerts?'<p role="alert">Alertmanager injoignable : impossible de dire s\\'il y a des problèmes.</p>':alerts.length?"<ul>"+alerts.map((x)=>{const c=x.severity==="critical";return'<li><a href="/probleme?alerte='+encodeURIComponent(x.name)+'&debut='+encodeURIComponent(x.startsAt)+'&service='+encodeURIComponent(x.service||"")+'"><span class="tag '+(c?"crit":"warn")+'">'+(c?"Critique":"Avertissement")+"</span><span>"+esc(x.summary||x.name)+"</span><code>"+esc(x.name)+"</code><time>"+hm(new Date(x.startsAt))+"</time></a></li>"}).join("")+"</ul>":"<p>Aucun problème. Dernière vérification à <time>"+hm(a.at)+"</time>.</p>";
 const todo=!t?'<p role="alert">GitHub injoignable : les tâches ne peuvent pas être lues.</p>':!tasks?'<p role="alert">Tâches non configurées : pas de jeton GitHub.</p>':(left?"<ul>"+lines.join("")+"</ul>":"<p>Rien à faire.</p>")+(tasks.stale?'<p role="alert">Liste de '+hm(new Date(tasks.fetchedAt))+" : GitHub injoignable.</p>":"");
 const sum=[alerts?alerts.length+(alerts.length>1?" problèmes":" problème"):"problèmes inconnus",tasks?left+" à faire":"tâches inconnues"].join(" · ");
 document.getElementById("main").innerHTML="<h2>Problèmes</h2>"+problems+old(a,"Alertes")+"<h2>À faire</h2>"+todo+old(t,"Tâches")+'<p class="sum">'+sum+"</p>"})}`;
+
+/** `/probleme?alerte=<name>&debut=<start>&service=<job>`: title, plain explanation with a short timeline and the advised solution, raw logs folded. Firing or ended (history, 7 days); no button, no action exists yet. */
+export const PROBLEM_JS = `if(location.pathname==="/probleme"){
+document.getElementById("title").textContent="Problème";
+const esc=(s)=>String(s).replace(/[&<>"']/g,(c)=>"&#"+c.charCodeAt(0)+";");
+const q=new URLSearchParams(location.search),at=Date.parse(q.get("debut")),main=document.getElementById("main");
+const near=(x)=>x.name===q.get("alerte")&&(x.service||"")===(q.get("service")||"")&&Math.abs(Date.parse(x.startsAt)-at)<=120000;
+const dt=(s)=>new Date(s).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"});
+const J=(u)=>fetch(u).then((r)=>{if(!r.ok)throw new Error(u);return r.json()});
+const fail=(m)=>{main.innerHTML='<p role="alert">'+m+"</p>"};
+(async()=>{
+let x,ended=false;
+try{x=(await J("/api/alerts")).alerts.find(near)}catch{return fail("Alertmanager injoignable : impossible de lire ce problème.")}
+if(!x){ended=true;try{x=(await J("/api/alerts/history")).alerts.find(near)}catch{return fail("Prometheus injoignable : impossible de lire l'historique.")}}
+if(!x)return fail("Problème introuvable : il date de plus de 7 jours ou n'a jamais existé.");
+const t=x.text,c=x.severity==="critical";
+main.innerHTML="<h2>"+esc(t?t.titre:x.name)+'</h2><p><span class="tag '+(c?"crit":"warn")+'">'+(c?"Critique":"Avertissement")+"</span> <code>"+esc(x.name)+"</code> "+esc(x.service)+"</p>"+(ended?'<p class="old"><strong>Terminé</strong> : ce problème est résolu, il reste consultable pendant 7 jours.</p>':"")+"<p>"+esc(t?t.explication:x.summary||"Aucune explication connue pour cette alerte.")+"</p><ul><li>Début : <time>"+dt(x.startsAt)+"</time></li><li>"+(ended?"Fin : <time>"+dt(x.endsAt)+"</time>":"Toujours en cours")+"</li></ul>"+(t?"<h2>Solution conseillée</h2><p>"+esc(t.solution)+"</p>":"")+'<details><summary>Logs bruts</summary><pre id="logs">Chargement…</pre></details>';
+const logs=document.getElementById("logs");
+try{const l=await J(ended?"/api/alerts/ended/logs?"+new URLSearchParams({name:x.name,startsAt:x.startsAt,service:x.service||""}):"/api/alerts/"+x.fingerprint+"/logs");logs.textContent=l.lines.length?l.lines.join("\\n"):"Aucune ligne de log."}catch{logs.textContent="Loki injoignable : logs non lus."}
+})()}`;

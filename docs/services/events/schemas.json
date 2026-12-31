@@ -539,6 +539,12 @@
 					"admissible": {
 						"type": "boolean"
 					},
+					"failed": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
 					"evaluatedOn": {
 						"type": "string",
 						"const": "test"

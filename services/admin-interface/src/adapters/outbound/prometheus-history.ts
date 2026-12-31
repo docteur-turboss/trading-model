@@ -1,3 +1,5 @@
+import type { AlertText } from "./alertmanager-alerts";
+
 const TIMEOUT_MS = 5000;
 const STEP_S = 60;
 const WINDOW_S = 7 * 86_400;
@@ -9,6 +11,8 @@ interface EndedAlert {
 	summary: string;
 	startsAt: string;
 	endsAt: string;
+	/** Null for an alert the texts file does not know. */
+	text: AlertText | null;
 }
 
 interface AlertHistory {
@@ -31,10 +35,11 @@ interface Series {
  */
 export function createPrometheusHistory(opts: {
 	url: string;
+	texts: Record<string, AlertText>;
 	fetchFn?: typeof fetch;
 	now?: () => number;
 }): { get(): Promise<AlertHistory> } {
-	const { url, fetchFn = fetch, now = Date.now } = opts;
+	const { url, texts, fetchFn = fetch, now = Date.now } = opts;
 	const query = async <Result>(
 		path: string,
 		params: Record<string, string>
@@ -82,6 +87,7 @@ export function createPrometheusHistory(opts: {
 							summary: "",
 							startsAt: iso(from),
 							endsAt: iso(at),
+							text: texts[metric.alertname ?? ""] ?? null,
 						});
 					}
 					from = next;

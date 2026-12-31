@@ -77,6 +77,7 @@ async function generate(root: string): Promise<void> {
 		// Not measured: the E2E stub history cannot pass the ADR-0030 gate (43 200 test bars).
 		admission: {
 			admissible: true,
+			failed: [],
 			evaluatedOn: "test",
 			criteria: { sharpe: 2, sortino: 3, calmar: 2, buyAndHoldSharpe: 1 },
 			thresholds: {
