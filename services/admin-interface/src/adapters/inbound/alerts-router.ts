@@ -8,6 +8,7 @@ import type { createPrometheusHistory } from "../outbound/prometheus-history";
  * `GET /api/alerts`: firing alerts. 502 when Alertmanager is unreachable: never an empty list.
  * `GET /api/alerts/history`: alerts that are over and how far back the history goes, read from
  * Prometheus; 502 when it is unreachable: never an empty list.
+ * `GET /api/alerts/ended/logs?name&startsAt&service`: same for an ended alert, picked from that history.
  * `GET /api/alerts/:fingerprint/logs`: log lines of the alert's service around its start; the
  * fingerprint only selects a firing alert, the Loki query is never taken from the request.
  */
@@ -35,6 +36,31 @@ export function createAlertsRouter(
 				reason: (err as Error).message,
 			});
 			res.status(502).json({ error: "Prometheus unreachable" });
+		}
+	});
+	router.get("/api/alerts/ended/logs", async (req: Request, res: Response) => {
+		try {
+			const ended = (await history.get()).alerts.find(
+				(item) =>
+					item.name === req.query.name &&
+					item.startsAt === req.query.startsAt &&
+					(item.service || "") === (req.query.service ?? "")
+			);
+			if (!ended) {
+				res.status(404).json({ error: "Alert not in history" });
+				return;
+			}
+			res.json({
+				service: ended.service || null,
+				lines: ended.service
+					? await logs.around(ended.service, ended.startsAt)
+					: [],
+			});
+		} catch (err) {
+			logger.warn("Ended alert logs read failed", {
+				reason: (err as Error).message,
+			});
+			res.status(502).json({ error: "Prometheus or Loki unreachable" });
 		}
 	});
 	router.get(

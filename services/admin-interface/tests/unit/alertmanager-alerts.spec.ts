@@ -138,6 +138,7 @@ describe("prometheus history", () => {
 	const history = (result: unknown[], status = 200) =>
 		createPrometheusHistory({
 			url: "http://p:9090",
+			texts: { Gone: { titre: "T", explication: "E", solution: "S" } },
 			now: () => NOW * 1000,
 			fetchFn: async (input) =>
 				new Response(
@@ -161,6 +162,7 @@ describe("prometheus history", () => {
 			["Gone", "1970-01-01T01:23:20.000Z", "1970-01-01T01:24:20.000Z"],
 			["Gone", "1970-01-01T00:16:40.000Z", "1970-01-01T00:18:40.000Z"],
 		]);
+		expect(out.alerts[0].text?.titre).toBe("T");
 		expect(out.since).toBe(new Date((NOW - 3600) * 1000).toISOString());
 	});
 

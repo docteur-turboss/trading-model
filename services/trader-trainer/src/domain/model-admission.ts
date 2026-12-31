@@ -53,6 +53,8 @@ export interface ModelAdmission {
 	criteria: SegmentRatios;
 	/** `minSharpe` is the effective one: base + `attemptSharpePenalty`. */
 	thresholds: Record<keyof typeof ADMISSION_THRESHOLDS, number>;
+	/** Criteria missed (`failedCriteria`, plus `trades` without a trade and `attempt` for an unknown rank); empty when admissible. */
+	failed: string[];
 	/** Rank of this verdict among the symbol's published models (1 = first); absent in older manifests. */
 	attempt?: number;
 }
@@ -94,21 +96,41 @@ export function assessAdmission(
 	const minSharpe =
 		ADMISSION_THRESHOLDS.minSharpe +
 		attemptSharpePenalty(attempt ?? 1, test.length, barsPerYear);
+	const failed = [
+		...failedCriteria(
+			criteria,
+			curve.maxDrawdown() / SIMULATOR_PARAMS.initialCash,
+			minSharpe
+		),
+		...(meta.trades ? [] : ["trades"]),
+		...(attempt === undefined ? ["attempt"] : []),
+	];
 	return {
-		admissible:
-			attempt !== undefined &&
-			meta.trades !== undefined &&
-			meta.trades > 0 &&
-			meetsThresholds(
-				criteria,
-				curve.maxDrawdown() / SIMULATOR_PARAMS.initialCash,
-				minSharpe
-			),
+		admissible: failed.length === 0,
 		evaluatedOn: "test",
 		criteria,
+		failed,
 		thresholds: { ...ADMISSION_THRESHOLDS, minSharpe },
 		...(attempt !== undefined && { attempt }),
 	};
+}
+
+/** Names of the ADR-0030 thresholds the test-segment ratios miss; `drawdown` is a fraction of the initial cash. */
+export function failedCriteria(
+	criteria: SegmentRatios,
+	drawdown: number,
+	minSharpe: number = ADMISSION_THRESHOLDS.minSharpe
+): string[] {
+	const checks = {
+		sharpe: criteria.sharpe >= minSharpe,
+		sortino: criteria.sortino >= ADMISSION_THRESHOLDS.minSortino,
+		calmar: criteria.calmar >= ADMISSION_THRESHOLDS.minCalmar,
+		drawdown: drawdown <= ADMISSION_THRESHOLDS.maxDrawdown,
+		buyAndHold: criteria.sharpe > criteria.buyAndHoldSharpe,
+	};
+	return Object.entries(checks)
+		.filter(([, ok]) => !ok)
+		.map(([name]) => name);
 }
 
 /** ADR-0030 thresholds on test-segment ratios; `drawdown` is a fraction of the initial cash. */
@@ -117,11 +139,5 @@ export function meetsThresholds(
 	drawdown: number,
 	minSharpe: number = ADMISSION_THRESHOLDS.minSharpe
 ): boolean {
-	return (
-		criteria.sharpe >= minSharpe &&
-		criteria.sortino >= ADMISSION_THRESHOLDS.minSortino &&
-		criteria.calmar >= ADMISSION_THRESHOLDS.minCalmar &&
-		drawdown <= ADMISSION_THRESHOLDS.maxDrawdown &&
-		criteria.sharpe > criteria.buyAndHoldSharpe
-	);
+	return failedCriteria(criteria, drawdown, minSharpe).length === 0;
 }

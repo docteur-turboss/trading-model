@@ -1,6 +1,14 @@
 import { type Request, type Response, Router } from "express";
 import { FONT_FILES, FONT_LICENSE } from "./fonts";
-import { HOME_JS, PAGE_CSS, PAGE_HTML, PAGE_JS, SECTIONS } from "./page";
+import {
+	HOME_JS,
+	PAGE_CSS,
+	PAGE_HTML,
+	PAGE_JS,
+	PROBLEM_JS,
+	PROBLEM_PATH,
+	SECTIONS,
+} from "./page";
 
 /** Static files of the page, served from the same origin as the service API (ADR-0100). */
 export const STATIC_FILES: Record<
@@ -13,6 +21,11 @@ export const STATIC_FILES: Record<
 			{ type: "text/html; charset=utf-8", body: PAGE_HTML },
 		])
 	),
+	[PROBLEM_PATH]: { type: "text/html; charset=utf-8", body: PAGE_HTML },
+	"/probleme.js": {
+		type: "text/javascript; charset=utf-8",
+		body: PROBLEM_JS,
+	},
 	...Object.fromEntries(
 		Object.entries(FONT_FILES).map(([path, body]) => [
 			path,
