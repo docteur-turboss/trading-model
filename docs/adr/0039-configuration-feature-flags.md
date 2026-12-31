@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-11
 **Related:** [ADR-0016](./0016-shared-contracts-ownership.md), [ADR-0025](./0025-ga-fitness-wired-to-fitness-type.md)
-**Verified by:** `packages/runtime-http/tests/unit/config/feature-flags.spec.ts`, `services/trader-trainer/tests/unit/domain/genetic-algorithm/fitness-flag.spec.ts`, `bun run config:check`
+**Verified by:** `packages/runtime-http/tests/unit/config/feature-flags.spec.ts`, `bun run config:check`
 
 ## Context
 
@@ -13,8 +13,8 @@ No way to turn a risky behaviour on or off without a new image (issue #426).
 
 1. **A flag is a boolean environment variable named `FEATURE_<NAME>`**, declared in the Zod env schema of the service that reads it with `featureFlag(default)` (`@trading-model/runtime-http/config/feature-flags`, a thin `z.stringbool().default(...)`). An invalid value fails `validateEnv` at startup. No flag service, no percentage rollout.
 2. **Scope.** Only the service that owns the behaviour reads its flag. Flags turn a behaviour off (fallback switches): the default is the normal behaviour, the deployment sets the flag in `services.<service>.config` of `deploy/helm/trading-model/values.yaml`, `docker-compose.yml`, `.env.example` and `docs/deployment/ENV.md` (`config:check` fails otherwise). They are not trading kill switches: no emergency stop of orders exists (see `docs/compliance/algorithmic-trading-compliance.md`).
-3. **Lifetime.** A flag is removed (code branch, env var, doc row) once its behaviour has run stable in production for two releases, or when the behaviour is dropped. Remove it in the same change as the dead branch.
-4. **First flag: `FEATURE_RISK_ADJUSTED_FITNESS`** (trader-trainer, default `true`). `false` forces the GA fitness to `total_pnl` whatever `TRAINER_FITNESS_TYPE` is (ADR-0025).
+3. **Lifetime.** A flag is removed (code branch, env var, doc row) once its behaviour has run stable in staging for two stable releases (there is no production yet), or when the behaviour is dropped. Remove it in the same change as the dead branch.
+4. **First flag** `FEATURE_RISK_ADJUSTED_FITNESS` (trader-trainer) was removed in #5301: `TRAINER_FITNESS_TYPE` alone picks the fitness (ADR-0025).
 5. **Not covered:** the market data source (`BINANCE_BASE_URL` already switches it, ADR-0026). A flag changes in the chart values and ships through `deploy.yml`: the `checksum/config` pod annotation changes with the ConfigMap and rolls the Deployment.
 
 ## Alternatives Considered
