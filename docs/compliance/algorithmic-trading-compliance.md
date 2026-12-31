@@ -55,7 +55,7 @@ The platform should undergo an annual review covering:
 
 | Control | Implementation |
 |---|---|
-| **Max order volume/ value** | Partial: exposure cap `maxExposureFraction` only (§3.1) in training; `risk-execution` caps leverage at `maxLeverage` (default 1: none; above 1 only with `FEATURE_ALLOCATOR_LEVERAGE`) and limits the order notional (paper only) |
+| **Max order volume/ value** | Partial: exposure cap `maxExposureFraction` only (§3.1) in training; `risk-execution` caps leverage at `maxLeverage` (default 1: none) and limits the order notional (paper only) |
 | **Max order frequency** | Implemented in `risk-execution` (orders per minute per symbol and global, ADR-0064 §2), paper only; the trainer simulation keeps no limit |
 | **Dual-channel price validation** | Not implemented — simulation only. For production: requires independent price feed comparison |
 | **Pre-trade risk checks** | Implemented in `risk-execution` (paper only, simulated broker), required before any order flow: [ADR-0064](../adr/0064-risk-and-execution-context-before-order-flow.md) (Accepted, option A) |

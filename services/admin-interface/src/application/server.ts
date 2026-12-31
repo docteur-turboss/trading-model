@@ -14,6 +14,7 @@ import {
 } from "../adapters/outbound/alertmanager-alerts";
 import { createGithubTasks } from "../adapters/outbound/github-tasks";
 import { createLokiLogs } from "../adapters/outbound/loki-logs";
+import { createPrometheusHistory } from "../adapters/outbound/prometheus-history";
 import { ENV } from "../config/env";
 
 /** `/metrics` answers without identity; everything mounted after the guard needs the owner's token. */
@@ -42,7 +43,8 @@ export function mountRoutes(app: Application) {
 				// Copied into the image by the Dockerfile; the process runs from /app.
 				texts: loadAlertTexts(join(process.cwd(), "alert-texts.yml")),
 			}),
-			createLokiLogs({ url: ENV.LOKI_URL })
+			createLokiLogs({ url: ENV.LOKI_URL }),
+			createPrometheusHistory({ url: ENV.PROMETHEUS_URL })
 		)
 	);
 	app.use("/", createStaticRouter());

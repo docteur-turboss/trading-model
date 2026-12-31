@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { describe, expect, it, jest } from "@jest/globals";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import { policyNetworkConfig } from "@trading-model/model-runtime/replay";
@@ -31,17 +30,6 @@ function series(length: number) {
 		return step;
 	});
 }
-
-const FROZEN = {
-	analyst: {
-		bounds: [-0.00010000000000010001, 0.010000000000000009],
-		classes: 3,
-		horizon: 2,
-	},
-	weights: "022933692c58c36e",
-	managerNetwork: 6,
-	managerWeights: "7f8ffe355c827b25",
-};
 
 /** Share of the steps whose greedy class is the one that occurred. */
 function hitRate(genome: AnalystGenome, steps: MarketStep[]): number {
@@ -101,7 +89,7 @@ describe("analyst (ADR-0076 §3)", () => {
 		expect(analystFitness(trained, steps)).toBeGreaterThan(0.9);
 	});
 
-	it("evolves N and the horizon within their bounds and returns the best analyst", async () => {
+	it("evolves the horizon within its bounds and returns the best analyst", async () => {
 		const steps = series(120);
 		const result = await runAnalystSession(
 			[
@@ -116,14 +104,12 @@ describe("analyst (ADR-0076 §3)", () => {
 		);
 		const { analyst, network } = result.bestGenome;
 		expect(result.generation).toBe(2);
-		expect(analyst.classes).toBeGreaterThanOrEqual(3);
-		expect(analyst.classes).toBeLessThanOrEqual(9);
-		expect(analyst.bounds).toHaveLength(analyst.classes - 1);
-		expect(network.outputDim).toBe(analyst.classes);
+		expect(analyst.output).toBe("vector");
+		expect(network.outputDim).toBe(7);
 		expect(result.bestGenome.trainedWeights?.length).toBeGreaterThan(0);
 	});
 
-	it("without the flag, trains the analyst and manager of the base branch; with it, emits a bounded signal vector (#4185)", async () => {
+	it("emits a bounded signal vector (#4185)", async () => {
 		const steps = series(120).map((step, idx) => ({ ...step, timestamp: idx }));
 		const windows = [
 			{ id: "w", train: steps.slice(0, 80), validation: steps.slice(80) },
@@ -133,33 +119,7 @@ describe("analyst (ADR-0076 §3)", () => {
 			populationSize: 4,
 			timeBudgetMs: 60_000,
 		};
-		const digest = (weights?: Float32Array) =>
-			createHash("sha256")
-				.update(weights ?? "")
-				.digest("hex")
-				.slice(0, 16);
-
-		const off = await runAnalystSession(windows, {
-			...settings,
-			signalVector: false,
-		});
-		const manager = await runManagerSession(
-			windows,
-			[off.bestGenome],
-			settings
-		);
-		// Frozen on origin/development, before FEATURE_ANALYST_SIGNAL_VECTOR.
-		expect({
-			analyst: off.bestGenome.analyst,
-			weights: digest(off.bestGenome.trainedWeights),
-			managerNetwork: manager.bestGenome.network.inputDim,
-			managerWeights: digest(manager.bestGenome.trainedWeights),
-		}).toEqual(FROZEN);
-
-		const on = await runAnalystSession(windows, {
-			...settings,
-			signalVector: true,
-		});
+		const on = await runAnalystSession(windows, settings);
 		const { analyst, network, trainedWeights } = on.bestGenome;
 		expect(analyst.output).toBe("vector");
 		expect(network.outputDim).toBe(7);
