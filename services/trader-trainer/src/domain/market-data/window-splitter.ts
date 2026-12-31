@@ -78,9 +78,9 @@ type Split = Pick<WindowSet, "id" | "train" | "validation">;
 export class WindowSplitter {
 	constructor(
 		private readonly _states: Map<TradingSymbol, SymbolState>,
-		/** Signal metrics fed to the network (FEATURE_SIGNAL_INPUTS); empty: market inputs only. */
+		/** Signal metrics fed to the network; empty: market inputs only. */
 		readonly signalKeys: readonly string[] = [],
-		/** FEATURE_MARKET_INPUT_GROUPS (ADR-0099): higher-cadence candles, order book and trade inputs. */
+		/** Market input groups (ADR-0099): higher-cadence candles, order book and trade inputs. */
 		readonly marketGroups = false
 	) {}
 

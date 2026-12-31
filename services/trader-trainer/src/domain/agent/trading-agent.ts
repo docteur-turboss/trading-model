@@ -14,7 +14,7 @@ import { NeuralNetwork, type QNetwork } from "../neural-network/neural-network";
 
 export interface TradingAgentConfig extends Omit<PolicyAgentConfig, "rng"> {
 	nnConfig: NeuralNetworkConfig;
-	/** Encoders and head instead of one MLP (FEATURE_SHARED_ENCODERS). */
+	/** Encoders and head instead of one MLP. */
 	encoders?: EncoderLayout;
 }
 

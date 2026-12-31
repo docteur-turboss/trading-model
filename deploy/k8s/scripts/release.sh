@@ -42,10 +42,6 @@
 #       release's file of one has a `-- contract:` line or is missing (ADR-0040: N-1 runs on an expanded schema).
 #   release.sh prune-network-policies <ns> < app-scope.yaml
 #       Rollback input of deploy.yml: deletes the overlay NetworkPolicies the render lacks.
-#   release.sh prune-promtail
-#       After the node agents: deletes the Promtail objects Alloy replaced (#4688).
-#   release.sh prune-prometheus-operator <ns>
-#       Before the overlay: deletes the Prometheus Operator, its Prometheus and Alertmanager (#4699).
 #   release.sh smoke-test <ns> | verify-market-data <ns> | verify-release <ns> | firing-critical <ns>
 #       Post-deploy gates: health of every service, market data back, the release window.
 #   release.sh migrate-down <ns> [N|all]
@@ -364,26 +360,6 @@ prune_network_policies() {
 	comm -13 <(echo "$keep") <(kubectl get networkpolicies -n "$ns" -l app.kubernetes.io/part-of=trading-model -o json |
 		jq -r '.items[] | select(.metadata.annotations["meta.helm.sh/release-name"] == null) | "networkpolicy.networking.k8s.io/" + .metadata.name' | sort) |
 		xargs -r kubectl delete -n "$ns"
-}
-
-# Promtail was replaced by Alloy (#4586); `kubectl apply` of the node agents never deletes it.
-prune_promtail() {
-	kubectl -n trading-model-node delete --ignore-not-found daemonset/promtail serviceaccount/promtail configmap/promtail service/promtail &&
-		kubectl delete --ignore-not-found clusterrole/promtail clusterrolebinding/promtail
-}
-
-# The Prometheus Operator was removed (#4699): `kubectl apply` of the overlay never deletes what it
-# created. The CRs go first, so the operator deletes the StatefulSets it made. The CRDs are no longer applied; an existing cluster keeps them.
-prune_prometheus_operator() {
-	local ns="$1"
-	kubectl get crd prometheuses.monitoring.coreos.com >/dev/null 2>&1 &&
-		kubectl -n "$ns" delete --ignore-not-found --wait=true prometheus,alertmanager,prometheusrule --all
-	kubectl -n "$ns" delete --ignore-not-found deployment/monitoring-operator service/monitoring-operator \
-		serviceaccount/monitoring-operator rolebinding/prometheus-operator service/monitoring-alertmanager \
-		service/monitoring-prometheus secret/alertmanager-monitoring-generated &&
-		kubectl delete --ignore-not-found clusterrole/prometheus-operator &&
-		kubectl -n "$ns" delete --ignore-not-found pvc -l app.kubernetes.io/name=prometheus,operator.prometheus.io/name=monitoring &&
-		kubectl -n "$ns" delete --ignore-not-found pvc -l app.kubernetes.io/name=alertmanager,alertmanager=monitoring
 }
 
 # Revision of the Redis StatefulSet before the release ("redis <ControllerRevision>"): the
@@ -732,8 +708,6 @@ cluster-prereqs) [ $# -eq 0 ] || usage; cluster_prereqs ;;
 pre-migrate-backup) [ $# -eq 3 ] || usage; pre_migrate_backup "$@" ;;
 schema-check) [ $# -eq 3 ] || usage; schema_check "$1" "$2" "$3" ;;
 prune-network-policies) [ $# -eq 1 ] || usage; prune_network_policies "$1" ;;
-prune-promtail) [ $# -eq 0 ] || usage; prune_promtail ;;
-prune-prometheus-operator) [ $# -eq 1 ] || usage; prune_prometheus_operator "$1" ;;
 smoke-test | verify-market-data | verify-release | firing-critical | migrate-down)
 	[ $# -ge 1 ] || usage
 	NAMESPACE="$1"

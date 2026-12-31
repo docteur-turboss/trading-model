@@ -63,11 +63,11 @@ export interface GAControlGenome {
 	fitnessType: FitnessType;
 	mutationRate: Percentage;
 	mutationStd: Percentage;
-	/** FEATURE_ACTION_SPACE_GENE (ADR-0039): the action set may mutate. Absent: never. */
+	/** Action space gene (ADR-0039): the action set may mutate. Absent: never. */
 	actionSetGene?: boolean;
-	/** FEATURE_TOPOLOGY_GENES (ADR-0039): depth and layer width evolve within fixed bounds. Absent: unbounded as before. */
+	/** Topology genes (ADR-0039): depth and layer width evolve within fixed bounds. Absent: unbounded as before. */
 	topologyGene?: boolean;
-	/** FEATURE_SHARED_ENCODERS (ADR-0076 step 2): one encoder gene per active input group. Absent: none. */
+	/** Shared encoders (ADR-0076 step 2): one encoder gene per active input group. Absent: none. */
 	encoderGene?: boolean;
 }
 

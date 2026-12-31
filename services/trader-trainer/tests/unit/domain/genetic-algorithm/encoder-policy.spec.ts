@@ -29,7 +29,7 @@ const withEncoders: LamarckGenome = {
 };
 const state = new Float32Array(plain.network.inputDim).fill(0.5);
 
-describe("encoder network backend (FEATURE_SHARED_ENCODERS)", () => {
+describe("encoder network backend", () => {
 	test("without encoder genes: the same weights as before, per seed", () => {
 		const weights = (seed: number) =>
 			makeTradingAgentBackend(plain, makePRNG(seed)).getWeights();

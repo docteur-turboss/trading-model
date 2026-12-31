@@ -1,7 +1,7 @@
 [
   {
     "break": "training.model.published $.role: enum value \"encoder\" added",
-    "reason": "Encoders (ADR-0076 §7, #4301) are published only with FEATURE_SHARED_ENCODERS, false by default: no N-1 reader sees the value before the flag is turned on, after readers are updated."
+    "reason": "Encoders (ADR-0076 §7, #4301) are published only by trainers with encoder genes, off until readers are updated."
   },
   {
     "break": "risk.promotion.loaded $: event removed",

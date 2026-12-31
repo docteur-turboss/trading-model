@@ -29,7 +29,7 @@ const BOOK_FIELDS = [
 	"AskQuantity10",
 ];
 
-/** Input groups added by FEATURE_MARKET_INPUT_GROUPS (ADR-0099), in input order: each one a mask group. */
+/** Input groups added by the market input groups (ADR-0099), in input order: each one a mask group. */
 export const MARKET_GROUPS = [
 	...CANDLE_MINUTES.map((minutes) => {
 		const cadence = minutes === 60 ? "1h" : `${minutes}m`;

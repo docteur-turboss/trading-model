@@ -110,7 +110,7 @@ function _maybeAddOrRemoveLayer(
 /** Rare discrete genes (normalisation, action set) mutate at a fifth of the base rate. */
 const DISCRETE_GENE_RATE_FACTOR = 0.2;
 
-/** FEATURE_TOPOLOGY_GENES (ADR-0076 §4): fixed, written bounds of the depth and width genes. */
+/** Topology genes (ADR-0076 §4): fixed, written bounds of the depth and width genes. */
 export const TOPOLOGY_BOUNDS = {
 	maxLayers: 4,
 	minNeurons: 8,
@@ -125,7 +125,7 @@ function _boundTopology(layers: LayerGenome[]): LayerGenome[] {
 	}));
 }
 
-/** FEATURE_SHARED_ENCODERS: allowed encoder vector sizes (ADR-0076 §4). */
+/** Shared encoders: allowed encoder vector sizes (ADR-0076 §4). */
 const ENCODER_SIZES = [16, 32, 64, 128];
 
 /** Mutates one encoder; a missing one is created from `base`. The last layer always has `vectorSize` neurons. */
