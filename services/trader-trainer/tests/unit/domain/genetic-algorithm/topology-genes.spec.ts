@@ -21,7 +21,7 @@ const withLayers = (neurons: number[]): LamarckGenome["network"] => ({
 	hiddenLayers: neurons.map((n) => ({ ...layer, neurons: n as PositiveInt })),
 });
 
-describe("topology genes (FEATURE_TOPOLOGY_GENES)", () => {
+describe("topology genes", () => {
 	const mutate = (
 		topologyGene?: boolean,
 		neurons = [500, 500, 500, 500, 500, 2]

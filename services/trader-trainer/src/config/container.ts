@@ -83,9 +83,7 @@ export function createTraderTrainerContainer(
 			return [TradingSymbol.of(symbol), AssetId.parse(asset)];
 		})
 	);
-	const signalKeys = settings.FEATURE_SIGNAL_INPUTS
-		? parseCommaSeparated(settings.TRAINER_SIGNAL_FEATURES)
-		: [];
+	const signalKeys = parseCommaSeparated(settings.TRAINER_SIGNAL_FEATURES);
 	const symbols = [
 		...new Set([
 			...parseCommaSeparated(settings.TRAINER_SYMBOLS).map((symbol) =>
@@ -114,22 +112,13 @@ export function createTraderTrainerContainer(
 		episodesPerIndividual: settings.TRAINER_EPISODES_PER_INDIVIDUAL,
 		fitnessType: settings.TRAINER_FITNESS_TYPE,
 		observePosition: settings.TRAINER_OBSERVE_POSITION,
-		actionSpaceGene: settings.FEATURE_ACTION_SPACE_GENE,
-		topologyGenes: settings.FEATURE_TOPOLOGY_GENES,
-		encoderGenes: settings.FEATURE_SHARED_ENCODERS,
-		eventDriven: settings.FEATURE_MARKET_INPUT_GROUPS
-			? "anchored+extended"
-			: "anchored",
+		actionSpaceGene: true,
+		topologyGenes: true,
+		encoderGenes: true,
+		eventDriven: "anchored+extended",
 		seedOffset: settings.TRAINER_SEED_OFFSET,
-		inputGroups: settings.FEATURE_INPUT_MASK_GENE
-			? inputGroupNames(signalKeys, settings.FEATURE_MARKET_INPUT_GROUPS)
-			: undefined,
+		inputGroups: inputGroupNames(signalKeys, true),
 		protectCandleGroup: settings.TRAINER_INPUT_MASK_PROTECT_CANDLE,
-		sectorManager: settings.FEATURE_SECTOR_MANAGER,
-		signalVector: settings.FEATURE_ANALYST_SIGNAL_VECTOR,
-		allocator: settings.FEATURE_ALLOCATOR,
-		allocatorLeverage: settings.FEATURE_ALLOCATOR_LEVERAGE,
-		allocatorEvents: settings.FEATURE_ALLOCATOR_EVENTS,
 		symbolsPerGeneration: settings.FEATURE_SHARED_TRUNK
 			? symbolsPerGeneration(
 					settings.TRAINER_SHARED_TRUNK_SYMBOLS_PER_GENERATION,
@@ -141,7 +130,7 @@ export function createTraderTrainerContainer(
 	const dataBuffer = new MarketDataBuffer({
 		maxSize: settings.TRAINER_DATA_WINDOW,
 		signalKeys,
-		marketGroups: settings.FEATURE_MARKET_INPUT_GROUPS,
+		marketGroups: true,
 		onInconsistentCandle: (symbol) =>
 			DAILY_BAR_ISSUES_TOTAL.inc({ symbol, issue: "ohlc_inconsistent" }),
 		onDataAdded: (symbol, candleCount, symbolCount) => {

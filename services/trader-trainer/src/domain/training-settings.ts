@@ -27,32 +27,22 @@ export interface TrainingSettings {
 	observePosition?: boolean;
 	/** Costs of the symbol's asset class (ADR-0083); absent: `SIMULATOR_PARAMS`. */
 	costs?: SimulatorCosts;
-	/** FEATURE_ACTION_SPACE_GENE (ADR-0039): the GA may choose the action set. */
+	/** Action space gene (ADR-0039): the GA may choose the action set. */
 	actionSpaceGene?: boolean;
-	/** FEATURE_TOPOLOGY_GENES (ADR-0039): the GA evolves depth and width within fixed bounds. */
+	/** Topology genes (ADR-0039): the GA evolves depth and width within fixed bounds. */
 	topologyGenes?: boolean;
-	/** FEATURE_SHARED_ENCODERS (ADR-0076 step 2): the GA evolves one encoder per input group. */
+	/** Shared encoders (ADR-0076 step 2): the GA evolves one encoder per input group. */
 	encoderGenes?: boolean;
 	/** the population decides on market events. */
 	eventDriven?: EventDrivenMode;
-	/** FEATURE_INPUT_MASK_GENE (ADR-0082): names of the input groups the genome masks. */
+	/** the input mask gene (ADR-0082): names of the input groups the genome masks. */
 	inputGroups?: string[];
 	/** FEATURE_SHARED_TRUNK (ADR-0076 step 1): symbols per generation, in [1, N] of the group; absent: all. */
 	symbolsPerGeneration?: number;
-	/** FEATURE_SECTOR_MANAGER (ADR-0076 step 4): each symbol session also trains and publishes `analyst.<symbol>`. */
-	sectorManager?: boolean;
-	/** FEATURE_ANALYST_SIGNAL_VECTOR (#4185): the analysts emit a signal vector. */
-	signalVector?: boolean;
 	/** This run trains the analysts of the symbol, not its trading models. */
 	analyst?: boolean;
 	/** This run trains the manager of a sector over these frozen analysts, one window set per analyst. */
 	sectorAnalysts?: DeepReadonly<LamarckGenome>[];
-	/** FEATURE_ALLOCATOR (ADR-0076 step 5): each new sector manager, once 2 sectors have one, also trains and publishes `allocator.default`. */
-	allocator?: boolean;
-	/** FEATURE_ALLOCATOR_LEVERAGE (ADR-0076 §8): the allocator also learns a leverage multiplier and a short hedge. */
-	allocatorLeverage?: boolean;
-	/** FEATURE_ALLOCATOR_EVENTS (ADR-0076 §5): the allocator also learns the event genes and `topK`, the number of assets that decide on a bar. */
-	allocatorEvents?: boolean;
 	/** This run trains the allocator over these frozen sectors; the window sets are their analysts', sector after sector. */
 	allocatorSectors?: {
 		analysts: DeepReadonly<LamarckGenome>[];

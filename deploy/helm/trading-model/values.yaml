@@ -114,6 +114,10 @@ services:
       - name: NODE_OPTIONS
         value: --max-old-space-size=96
       - *instanceId
+      # Fine-grained GitHub token, issues of this repository only (read and write). Absent: no answer can be sent.
+      - name: GITHUB_WRITE_TOKEN
+        valueFrom:
+          secretKeyRef: {name: trading-model-secrets, key: GITHUB_WRITE_TOKEN, optional: true}
       # Cloudflare Access guard (ADR-0100). Absent: the guard answers 403 to everyone but probes.
       - name: CF_ACCESS_ISSUER
         valueFrom:

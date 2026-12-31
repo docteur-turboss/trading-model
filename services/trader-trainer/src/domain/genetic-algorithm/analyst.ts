@@ -15,7 +15,6 @@ import { encoded } from "./rl-backend";
 import { clamp } from "./utils";
 
 /** GA bounds of the analyst genes (ADR-0076 §3, owner decision B.3 on #3171). */
-const ANALYST_CLASSES = { min: 3, max: 9 };
 const ANALYST_HORIZON = { min: 1, max: 24 };
 /** Brings the volatility error (about 0.6) to the scale of the rank correlation (a few hundredths). */
 const VOLATILITY_WEIGHT = 0.1;
@@ -291,8 +290,6 @@ export interface SessionSettings {
 	populationSize: number;
 	timeBudgetMs: number;
 	seedOffset?: number;
-	/** FEATURE_ANALYST_SIGNAL_VECTOR: the analysts emit a signal vector. */
-	signalVector?: boolean;
 }
 
 export interface SessionResult<TGenome> {
@@ -320,22 +317,12 @@ export async function runAnalystSession(
 	const inputDim = encoded(last.train[0].features).length;
 	// shortcut: newest fold only, not every walk-forward fold; upgrade with the sector manager measure (#3856).
 	const { train, validation } = last;
-	const vector = settings.signalVector === true;
 	const population = Array.from({ length: settings.populationSize }, (_, idx) =>
-		analystGenome(
-			`analyst-0-${idx}`,
-			inputDim,
-			vector
-				? {
-						output: "vector",
-						classes: SCORE_LEVELS.length,
-						horizon: pick(ANALYST_HORIZON),
-					}
-				: {
-						classes: pick(ANALYST_CLASSES),
-						horizon: pick(ANALYST_HORIZON),
-					}
-		)
+		analystGenome(`analyst-0-${idx}`, inputDim, {
+			output: "vector",
+			classes: SCORE_LEVELS.length,
+			horizon: pick(ANALYST_HORIZON),
+		})
 	);
 	const { best, fitness, generation } = await evolve(
 		population,
@@ -343,14 +330,11 @@ export async function runAnalystSession(
 			train: (genome) => trainAnalyst(genome, train, rng),
 			fitness: (genome) => analystFitness(genome, validation),
 			child: (parent, id) => {
-				const { classes, horizon } = parent.analyst;
-				// The levels of a vector analyst are fixed: only its horizon moves.
-				const moved = !vector && rng() < 0.5;
 				const step = rng() < 0.5 ? -1 : 1;
+				// The levels of a vector analyst are fixed: only its horizon moves.
 				const gene = {
 					...parent.analyst,
-					classes: moved ? between(classes + step, ANALYST_CLASSES) : classes,
-					horizon: moved ? horizon : between(horizon + step, ANALYST_HORIZON),
+					horizon: between(parent.analyst.horizon + step, ANALYST_HORIZON),
 				};
 				return analystGenome(
 					`analyst-${id}`,

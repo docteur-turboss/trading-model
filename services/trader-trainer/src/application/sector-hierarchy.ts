@@ -18,7 +18,7 @@ import type { TrainingTracker } from "./training-progress";
 
 /** Analyst, sector and allocator models trained after an asset model (ADR-0076). */
 export class SectorHierarchy {
-	/** FEATURE_SECTOR_MANAGER: newest stored analyst of each symbol, its sector and newest fold. */
+	/** newest stored analyst of each symbol, its sector and newest fold. */
 	// shortcut: in memory only, a restart forgets the analysts until each is retrained; rebuild from the store if sectors must train right after a restart.
 	// shortcut: keeps one full fold per symbol (every MarketStep, ~tens of MB intraday) and copies the sector's folds to the worker at each manager session; revisit beyond a few intraday symbols or before the #3856 measure.
 	private readonly _analysts = new Map<
@@ -30,7 +30,7 @@ export class SectorHierarchy {
 			windowSet: WindowSet;
 		}
 	>();
-	/** FEATURE_ALLOCATOR: newest stored manager of each sector, over the analysts it was trained on. */
+	/** newest stored manager of each sector, over the analysts it was trained on. */
 	// shortcut: in memory only, as `_analysts`.
 	private readonly _managers = new Map<
 		string,
@@ -54,7 +54,7 @@ export class SectorHierarchy {
 	) {}
 
 	/**
-	 * FEATURE_SECTOR_MANAGER (ADR-0076 §3): trains the analysts of `symbol` on
+	 * (ADR-0076 §3): trains the analysts of `symbol` on
 	 * the same windows, stores and publishes the best as `analyst.<symbol>`.
 	 * Leaves the trading model's snapshot and metrics untouched.
 	 */
@@ -95,7 +95,7 @@ export class SectorHierarchy {
 	}
 
 	/**
-	 * FEATURE_SECTOR_MANAGER (ADR-0076 §4): trains the manager of `sector` over
+	 * (ADR-0076 §4): trains the manager of `sector` over
 	 * the newest analyst of each of its symbols, frozen, then stores and
 	 * publishes it as `sector.<sector>` naming those exact analyst versions.
 	 */
@@ -125,7 +125,7 @@ export class SectorHierarchy {
 			members.map((analyst) => analyst.component),
 			{ role: "sector", symbol: `sector.${sector}` }
 		);
-		if (!(component && this._deps.settings.allocator)) {
+		if (!component) {
 			return;
 		}
 		this._managers.set(sector, {
@@ -139,7 +139,7 @@ export class SectorHierarchy {
 	}
 
 	/**
-	 * FEATURE_ALLOCATOR (ADR-0076 §5): trains the allocator over the newest
+	 * (ADR-0076 §5): trains the allocator over the newest
 	 * manager of each sector, frozen with its analysts, then stores and
 	 * publishes it as `allocator.default` naming those exact manager versions.
 	 */
@@ -174,7 +174,7 @@ export class SectorHierarchy {
 	}
 
 	/**
-	 * FEATURE_SHARED_ENCODERS (ADR-0076 §7): stores and publishes each encoder of
+	 * Shared encoders (ADR-0076 §7): stores and publishes each encoder of
 	 * the best genome as `encoder.<group>`; returns the components an asset model
 	 * names, immutable: a later encoder is a new version, no published model changes.
 	 */
