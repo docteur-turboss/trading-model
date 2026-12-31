@@ -795,6 +795,15 @@ verify_network() {
 	log "  training status: $(curl -s -H "x-api-key: $API_KEY" "$url")"
 }
 
+# Secrets in clear text reach Loki masked (issue #5340): written on stdout of audit-logger, read back from Loki.
+verify_log_masking() {
+	log "Alloy masks secrets before Loki"
+	local fake="ghp_0123456789abcdefghijABCDEFGHIJ0123"
+	$KN exec deploy/audit-logger -c audit-logger -- sh -c "echo 'mask5340 connect redis://default:S3cretPw@redis:6380 failed password=hunter2 Bearer abcDEF123.tok $fake' > /proc/1/fd/1"
+	local q="%7Bcomponent%3D%22audit-logger%22%7D%20%7C%3D%20%22mask5340%22"
+	wait_for 180 "$KN get --raw '/api/v1/namespaces/$NS/services/loki:http/proxy/loki/api/v1/query_range?query=$q' | grep -qF 'mask5340 connect redis://default:[REDACTED]@redis:6380 failed password=[REDACTED] Bearer [REDACTED] [REDACTED]'"
+}
+
 verify_observability() {
 	verify_traces
 
@@ -806,6 +815,7 @@ verify_observability() {
 	log "Loki receives the pod logs (alloy)"
 	wait_for 180 "$KN get --raw /api/v1/namespaces/$NS/services/loki:http/proxy/loki/api/v1/label/component/values | grep -q audit-logger"
 
+	verify_log_masking
 	verify_alerts
 	verify_release
 	verify_svid_rotation
