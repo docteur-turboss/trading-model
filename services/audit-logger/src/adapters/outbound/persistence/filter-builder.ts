@@ -31,6 +31,8 @@ export interface AuditEventQuery
 	topic?: Topic;
 	publisher?: ServiceId;
 	correlationId?: CorrelationId;
+	/** Pseudonym `op-NN` of `payload.actor` (index `idx_audit_events_actor`). */
+	actor?: string;
 	/** Keyset cursor: only events with a `chainSequence` below it. */
 	before?: number;
 	/** `true` adds the count (`total`); default: no count. */
@@ -47,6 +49,7 @@ const COLUMNS = {
 	topic: "topic",
 	publisher: "publisher",
 	correlationId: "correlation_id",
+	actor: "actor",
 } as const;
 
 export function buildAuditEventFilter(query: AuditEventQuery): SqlFilter {
@@ -55,7 +58,12 @@ export function buildAuditEventFilter(query: AuditEventQuery): SqlFilter {
 		filter.conditions.push(condition);
 		filter.values.push(value);
 	};
-	for (const field of ["topic", "publisher", "correlationId"] as const) {
+	for (const field of [
+		"topic",
+		"publisher",
+		"correlationId",
+		"actor",
+	] as const) {
 		if (query[field]) {
 			add(`${COLUMNS[field]} = ?`, query[field]);
 		}

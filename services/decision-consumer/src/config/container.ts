@@ -21,12 +21,9 @@ import { ENV } from "./env";
 export async function createDecisionConsumerApp() {
 	const tls = buildTlsFromEnv(ENV);
 	const redis = redisConnectionFromEnv(ENV);
-	if (ENV.FEATURE_HIERARCHY_DECISIONS && !redis) {
-		throw new Error("FEATURE_HIERARCHY_DECISIONS needs REDIS_URL");
-	}
 	const promoted = parsePromoted(ENV.PROMOTED_MODELS);
 	const engine = new EngineState(
-		ENV.FEATURE_HIERARCHY_DECISIONS &&
+		Boolean(redis) &&
 			promoted.some(({ symbol }) => symbol === ALLOCATOR_MODEL_SYMBOL)
 	);
 	const tick = createDecisionTick({
@@ -38,13 +35,9 @@ export async function createDecisionConsumerApp() {
 		risk: new RiskClient(tls),
 		audit: new PromotionAudit(createServiceBusClient(ENV)),
 		windowBars: ENV.DECISION_WINDOW_BARS,
-		trainedBarsOnly: ENV.FEATURE_TRAINED_DECISION_BARS,
 		allocatedCapital: ENV.RISK_ALLOCATED_CAPITAL,
 		orderLimits: orderLimitsFromEnv(ENV),
-		highWater:
-			ENV.FEATURE_HIERARCHY_DECISIONS && redis
-				? new HighWaterMark(createRedisClient(redis))
-				: undefined,
+		highWater: redis ? new HighWaterMark(createRedisClient(redis)) : undefined,
 	});
 	const stop = startDecisionLoop(tick, DurationMs.of(ENV.DECISION_TICK_MS));
 	return { server: await createServer(engine), stop };

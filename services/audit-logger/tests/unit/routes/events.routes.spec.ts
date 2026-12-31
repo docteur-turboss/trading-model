@@ -59,7 +59,7 @@ describe("audit-logger HTTP API (AUDIT_API)", () => {
 			const { status, body } = await get(
 				AUDIT_API.listEvents,
 				"/events?topic=market.candles.fetch&publisher=financial-scraper-service" +
-					"&correlationId=c-1&startDate=2026-10-01&endDate=2026-10-28T23:59:59Z&before=50&withTotal=true&limit=10"
+					"&correlationId=c-1&actor=op-01&startDate=2026-10-01&endDate=2026-10-28T23:59:59Z&before=50&withTotal=true&limit=10"
 			);
 
 			expect(status).toBe(200);
@@ -71,6 +71,7 @@ describe("audit-logger HTTP API (AUDIT_API)", () => {
 				topic: "market.candles.fetch",
 				publisher: "financial-scraper-service",
 				correlationId: "c-1",
+				actor: "op-01",
 				dateRange: expect.objectContaining({
 					start: new Date("2026-10-01"),
 					end: new Date("2026-10-28T23:59:59Z"),
@@ -88,6 +89,7 @@ describe("audit-logger HTTP API (AUDIT_API)", () => {
 				topic: undefined,
 				publisher: undefined,
 				correlationId: undefined,
+				actor: undefined,
 				dateRange: undefined,
 				before: undefined,
 				limit: 200,
