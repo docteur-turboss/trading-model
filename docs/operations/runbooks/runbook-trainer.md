@@ -140,36 +140,6 @@ Compose: `docker logs trading-trainer 2>&1 | grep ...` and
 **Resolution check:** `sum(increase(tt_model_artifacts_total{result="stored"}[9h]))`
 is above 0 again; the alert resolves at the next evaluation.
 
-## ModelBelowBuyAndHold
-
-The last 3 stored models of a symbol have an out-of-sample Sharpe below buy and
-hold on the same bars. The streak
-(`tt_model_below_buy_and_hold_streak`) restarts with the trainer.
-
-### Diagnosis
-
-```bash
-# Model vs baseline, by symbol (Prometheus)
-tt_model_sharpe - on (job, instance, symbol, segment) tt_model_buy_and_hold_sharpe
-# The published metrics of the stored versions (newest first)
-kubectl -n $NS exec pod/trader-trainer-0 -c trader-trainer --   ls /data/checkpoints/models/<SYMBOL>
-```
-
-Dashboard "Trader Trainer", panel "Model Sharpe vs buy and hold".
-
-- A strong trend (buy and hold Sharpe high on the validation bars) is hard to
-  beat for a model that also goes flat: look at several symbols before acting.
-- Every symbol below for long: the training settings (`TRAINER_FITNESS_TYPE`,
-  generations, time budget) or a regression of the release; compare with the
-  `build_info` of the last good period.
-
-### Remediation
-
-No automatic action. Do not publish these models to a consumer. Re-run the
-ADR-0030 walk-forward criteria on the symbol before any use; if the streak
-follows a release, roll it back. The alert resolves at the next stored model at
-or above buy and hold.
-
 ## TrainerFeatureDrift
 
 `tt_feature_drift_score` is the largest `|live mean - model mean| / model std`
