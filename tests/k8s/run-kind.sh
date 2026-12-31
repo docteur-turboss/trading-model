@@ -951,12 +951,12 @@ verify_db_ingress() {
 	done
 }
 
-# The admin page answers over mTLS, with the pod's own SVID (no public route yet, ADR-0100).
+# Without Cloudflare Access configuration the admin page refuses everyone (403, issue #5202), over mTLS with the pod's own SVID.
 verify_admin_page() {
-	log "admin-interface: the page answers"
+	log "admin-interface: the page refuses without Cloudflare Access"
 	# shellcheck disable=SC2016 # runs in the pod
-	$KN exec deploy/admin-interface -c admin-interface -- node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/";require("https").get("https://localhost:3000/",{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),rejectUnauthorized:false},r=>{let b="";r.on("data",c=>b+=c).on("end",()=>process.exit(r.statusCode===200&&b.includes("<html")?0:1))}).on("error",()=>process.exit(1))' ||
-		fail "  the admin page did not answer 200 with HTML" || return
+	$KN exec deploy/admin-interface -c admin-interface -- node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/";require("https").get("https://localhost:3000/",{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),rejectUnauthorized:false},r=>{let b="";r.on("data",c=>b+=c).on("end",()=>process.exit(r.statusCode===403&&!b.includes("<html")?0:1))}).on("error",()=>process.exit(1))' ||
+		fail "  the admin page did not refuse with 403 (no Cloudflare Access configured)" || return
 }
 
 # Redis TLS (issue #930, ADR-0047): verified by name on 6380, clear port closed.
