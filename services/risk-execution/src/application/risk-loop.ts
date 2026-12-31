@@ -8,7 +8,9 @@ import {
 	RISK_DRAWDOWN_RATIO,
 	RISK_EQUITY,
 	RISK_EXPOSURE_RATIO,
+	RISK_FEES,
 	RISK_KILL_SWITCH,
+	RISK_LEDGER_DAYS,
 	RISK_MARKET_DATA_AGE_SECONDS,
 	RISK_MODEL_DRAWDOWN_RATIO,
 	RISK_MODEL_PNL,
@@ -60,6 +62,8 @@ export function startRiskLoop({
 			RISK_MODEL_PNL.set(labels, model.pnl);
 			RISK_MODEL_DRAWDOWN_RATIO.set(labels, model.drawdownRatio);
 		}
+		RISK_LEDGER_DAYS.set({ mode }, snapshot.days);
+		RISK_FEES.set({ mode }, snapshot.fees);
 		RISK_OPEN_ORDERS.set({ mode }, snapshot.openOrders);
 	};
 	// Computed at each scrape: the age keeps growing while a tick never finishes.

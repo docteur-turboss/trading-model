@@ -166,6 +166,11 @@ export class RiskExecution {
 				(this._d.limits.drawdownPct * this._d.limits.allocatedCapital),
 			exposureRatio: grossExposure(state) / this._d.limits.allocatedCapital,
 			dailyLoss: dailyLoss(state),
+			// `days` since the ledger started and `fees` paid since: 0 before the first reconciliation.
+			days: this._ctx.ledger
+				? (this._ctx.now() - this._ctx.ledger.startedAt) / 86_400_000
+				: 0,
+			fees: this._ctx.ledger?.fees ?? 0,
 			openOrders: Object.values(state.orders).filter(isOpen).length,
 			positions: state.positions,
 			/** Per symbol: the promoted model's P&L and its drawdown over the allocated capital. */

@@ -83,6 +83,18 @@ export const RISK_OPEN_ORDERS = new promClient.Gauge({
 	labelNames: ["mode"] as const,
 });
 
+export const RISK_LEDGER_DAYS = new promClient.Gauge({
+	name: "risk_ledger_days",
+	help: "Days since the paper ledger started",
+	labelNames: ["mode"] as const,
+});
+
+export const RISK_FEES = new promClient.Gauge({
+	name: "risk_fees",
+	help: "Fees paid since the paper ledger started, in quote currency",
+	labelNames: ["mode"] as const,
+});
+
 export const RISK_TICK_FAILURES = new promClient.Counter({
 	name: "risk_tick_failures_total",
 	help: "Risk ticks that threw (state write, reconciliation), by mode",
