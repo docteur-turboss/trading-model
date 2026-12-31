@@ -70,7 +70,17 @@ mounts (ADR-0040).
 
 ## Rotation
 
-A quarterly reminder issue (workflow `Secret Rotation Reminder`) points here.
+Workflow `Secret Rotation` (quarterly, or manual with `dry_run`, default true) runs
+`--component auto` on the staging runner: `mysql`, `migrator`, `retention`, `audit`, then `redis`
+for each Redis user, one at a time, only on a healthy staging, in the `deploy-staging` concurrency
+group (never during a deploy). It stops at the first failure and opens a `manuel` issue naming
+the component; the issue links a PR that also carries the partial file on failure (the cluster already uses those
+passwords), so merge it, fix the cause, rerun. On success it opens the same PR with the renewed
+file: merge it and cut a release. `GITHUB_TOKEN` starts no CI on that PR: close and reopen it to run
+the required checks. Until then `deploy.yml` (Check secrets) refuses any tag whose
+file differs from the live Secret of the deployed cluster for these keys (an unreadable key also
+refuses), so an older tag cannot reapply old passwords; an urgent fix waits for the rotation PR,
+merged first (a rollback is not checked).
 `scripts/rotate-secrets.sh` sets the new value in `SECRETS_FILE` (default the
 staging-local file, `NAMESPACE` default `trading-model-staging`), applies the Secret, restarts the consumers; commit the file
 afterwards. It needs the environment's age key (`SOPS_AGE_KEY_FILE`).
@@ -95,6 +105,6 @@ Redis: `REDIS_USER=<service|exporter> bash scripts/rotate-secrets.sh --component
 restarts the single `redis` pod, then the service (ADR-0047: no `ACL SETUSER`).
 The bus pauses meanwhile (the AOF keeps the journal): pick a quiet window.
 
-Still manual: `MYSQL_ROOT_PASSWORD`; `MYSQL_EXPORTER_PASSWORD` (restarts the
+Still manual: `tokens` (the client gets the new key); `MYSQL_ROOT_PASSWORD`; `MYSQL_EXPORTER_PASSWORD` (restarts the
 single `mysql` pod: quiet window, then rerun `db-migrate-user`);
 `REDIS_INTERNAL_PASSWORD` (`operator`: probes and operator procedures).
