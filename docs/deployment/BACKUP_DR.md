@@ -563,7 +563,7 @@ credentials of the cloud account (not the ones stored in the cluster);
    production, optional elsewhere):
    fetch from it by setting `BACKUP_S3_BUCKET` and the `AWS_*` / `RCLONE_S3_*`
    variables of `scripts/fetch-offsite.sh` to its values. The anchor bucket has a
-   copy at the second backup bucket: one sealed tar a day under `audit-anchors/` (ADR-0027). To check a restored chain, fetch the tars with `scripts/fetch-offsite.sh` settings (or `rclone copy`), decrypt with the age key (`age -d -i key anchors_*.tar.age | tar xf -`), and put the objects (`anchors/<seq>-<hash>.json`, acknowledgements) back under `AUDIT_ANCHOR_PREFIX` of the anchor bucket; then `chain-cli.js report` checks the chain against them, dates from the file times. Owner action: the Backblaze lifecycle rule must not expire `audit-anchors/` (only `daily/` expires in 7 days).
+   copy at the second backup bucket: one sealed tar a day under `audit-anchors/` (ADR-0027). To check a restored chain, fetch the tars with `scripts/fetch-offsite.sh` settings (or `rclone copy`), decrypt each with the age key (`for f in anchors_*.tar.age; do age -d -i key "$f" | tar xf - -C restored; done`), and put the objects (`anchors/<seq>-<hash>.json`, acknowledgements) back under `AUDIT_ANCHOR_PREFIX` of the anchor bucket; then `chain-cli.js report` checks the chain against them, dates from the file times. It reads `AUDIT_ANCHOR_PREFIX` of a scratch review bucket, never the production Object Lock bucket. Owner action: the Backblaze lifecycle rule must not expire `audit-anchors/` (only `daily/` expires in 7 days).
 
    If reachable:
    - keep the **same buckets**: Object Lock (compliance mode; 30 days

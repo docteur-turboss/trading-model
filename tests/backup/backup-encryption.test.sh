@@ -111,18 +111,39 @@ case "$src" in
 esac
 SH
 anchors() (
-	export PATH="$WORK/bin:$PATH" RCLONE_LOG="$WORK/anchors.log" RCLONE_SENT="$WORK/sent.tar.age" TIMESTAMP=2026-12-31_020000
+	export PATH="$WORK/bin:$PATH" RCLONE_LOG="$WORK/anchors.log" RCLONE_SENT="$WORK/sent" TIMESTAMP="${TS:-2026-12-31_020000}"
 	export AUDIT_ANCHOR_BUCKET=anchors METRICS_FILE="" BACKUP_FAILURES=0 RCLONE_FAIL="${1:-0}"
 	upload_audit_anchors s3://second/prod offsite-secondary-anchors 2>/dev/null
 	echo "$BACKUP_FAILURES"
 )
+mkdir -p "$WORK/sent"
 : >"$WORK/anchors.log"
-check "one failed copy is counted, never raised" test "$(anchors 1)" = 1
+check "a failed copy does not fail the backup" test "$(anchors 1)" = 0
+failed_metric() (
+	export METRICS_FILE="$WORK/anc.prom" BACKUP_FAILURES=0 AUDIT_ANCHOR_BUCKET=anchors RCLONE_FAIL=1 _METRICS_TMP=""
+	export PATH="$WORK/bin:$PATH" RCLONE_LOG="$WORK/anchors.log" TIMESTAMP=2026-12-31_020000
+	upload_audit_anchors s3://second/prod offsite-secondary-anchors 2>/dev/null
+	finalize_metrics 2>/dev/null
+	grep -qx 'backup_last_status{component="offsite-secondary-anchors"} 0' "$METRICS_FILE"
+)
+check "the failure shows in the component metric" failed_metric
+skipped() (
+	export METRICS_FILE="$WORK/skip.prom" BACKUP_FAILURES=0 AUDIT_ANCHOR_BUCKET="" _METRICS_TMP=""
+	upload_audit_anchors s3://second/prod offsite-secondary-anchors 2>/dev/null
+	finalize_metrics 2>/dev/null
+	[ "$BACKUP_FAILURES" = 0 ] && grep -qx 'backup_last_status{component="offsite-secondary-anchors"} 0' "$METRICS_FILE"
+)
+check "a skipped copy is reported, not silent" skipped
 check "anchors read from the anchor bucket, the run succeeds" test "$(anchors)" = 0
 check "the send uses --ignore-existing under audit-anchors/" \
 	test "$(grep -c ignore-existing "$WORK/anchors.log")" -ge 1 -a "$(grep -c 'audit-anchors' "$WORK/anchors.log")" -ge 1
-mtime_kept() { BACKUP_AGE_IDENTITY="$WORK/key.txt" open_backup "$WORK/sent.tar.age" | tar tvf - | grep -q '2026-12-30'; }
-check "the tar keeps the anchor's original date, and is sealed" mtime_kept
+TS=2026-12-31_140000 anchors >/dev/null
+check "a second run the same day sends nothing new" test "$(ls "$WORK/sent" | wc -l)" -eq 1
+restored() {
+	mkdir -p "$WORK/restored" && BACKUP_AGE_IDENTITY="$WORK/key.txt" open_backup "$WORK/sent/anchors_2026-12-31.tar.age" | tar xf - -C "$WORK/restored" &&
+		[ "$(date -r "$WORK/restored/1-abc.json" +%F)" = 2026-12-30 ]
+}
+check "the sealed tar restores the anchors with their original date (the stub sets it; real rclone copy sets mtime from LastModified)" restored
 
 echo "restore scripts find *.age backups (through the run manifest)"
 BACKUPS="$WORK/backups"

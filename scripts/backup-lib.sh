@@ -678,15 +678,22 @@ write_offsite_size() {
 # (outside the 7-day `daily/` expiry): one sealed tar per run, a handful of
 # calls instead of one per anchor. The anchor store is only read; tar keeps each
 # anchor's LastModified (the file mtime), which dates it. Metric `$2`.
-# shortcut: the last 72 h are re-sent each run (covers missed runs), no marker.
+# The archive is named by day: a second run the same day sends nothing
+# (--ignore-existing). shortcut: it holds the last 72 h (covers missed runs), no marker.
+# Never counted in BACKUP_FAILURES: only its metric shows a failure.
 upload_audit_anchors() {
-	local bucket="$1" component="$2" work file
-	[ -n "${AUDIT_ANCHOR_BUCKET:-}" ] && [ -n "$AGE_SUFFIX" ] && command -v rclone >/dev/null || return 0
+	local bucket="$1" component="$2" work file keep="$BACKUP_FAILURES"
+	if [ -z "${AUDIT_ANCHOR_BUCKET:-}" ] || [ -z "$AGE_SUFFIX" ] || ! command -v rclone >/dev/null; then
+		fail "Audit anchor copy skipped: needs AUDIT_ANCHOR_BUCKET (secret audit-anchor-s3), an age recipient and rclone"
+		write_metric "$component" 0
+		BACKUP_FAILURES="$keep"
+		return 0
+	fi
 	work="$(mktemp -d)"
-	file="$work/anchors_${TIMESTAMP}.tar${AGE_SUFFIX}"
+	file="$work/anchors_${TIMESTAMP%%_*}.tar${AGE_SUFFIX}"
 	if (
 		export AWS_ACCESS_KEY_ID="${AUDIT_ANCHOR_ACCESS_KEY_ID:-}" AWS_SECRET_ACCESS_KEY="${AUDIT_ANCHOR_SECRET_ACCESS_KEY:-}"
-		export AWS_REGION="${AUDIT_ANCHOR_REGION:-}" RCLONE_S3_PROVIDER="${AUDIT_ANCHOR_PROVIDER:-Other}"
+		export AWS_REGION="${AUDIT_ANCHOR_REGION:-}" RCLONE_S3_PROVIDER=Other
 		if [ -n "${AUDIT_ANCHOR_ENDPOINT:-}" ]; then export RCLONE_S3_ENDPOINT="$AUDIT_ANCHOR_ENDPOINT"; else unset RCLONE_S3_ENDPOINT; fi
 		RCLONE_S3_ENV_AUTH=true rclone copy --max-age 72h \
 			"$(offsite_remote "${AUDIT_ANCHOR_BUCKET}/${AUDIT_ANCHOR_PREFIX:-audit-chain-mysql/}")" "$work/a"
@@ -698,6 +705,7 @@ upload_audit_anchors() {
 		fail "Audit anchor copy failed"
 		write_metric "$component" 0
 	fi
+	BACKUP_FAILURES="$keep"
 	rm -rf "$work"
 }
 
