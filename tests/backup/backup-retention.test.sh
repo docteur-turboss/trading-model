@@ -398,6 +398,13 @@ OUTPUTS+=("mysql/binlog/uuid-1/binlog.000004_2026-11-02_050000.gz.age")
 RCLONE_FAIL=1 BACKUP_RUN=incremental upload_run "2026-11-02_050000"
 BACKUP_RUN=incremental upload_run "2026-11-02_060000"
 check "incremental: a failed send is retried, the sent one is not" test "$(wc -l <"$RCLONE_LOG")" -eq 1
+check "incremental: rclone receives only the new name" grep -q 'binlog.000004' "$RCLONE_LOG"
+check "incremental: the sent name is not given to rclone" not grep -q 'binlog.000003' "$RCLONE_LOG"
+check "backup_listing leaves the sent lists out" not grep -q offsite-sent < <(backup_listing)
+printf 'x\n' >"$BACKUP_DIR/.offsite-sent/old"
+touch -d '2020-01-01' "$BACKUP_DIR/.offsite-sent/old"
+TIMESTAMP="2026-11-02_060000" prune_old >/dev/null 2>&1
+check "prune_old keeps the sent lists" test -f "$BACKUP_DIR/.offsite-sent/old"
 rm -rf "$BACKUP_DIR/.offsite-sent"
 BACKUP_RUN=incremental upload_run "2026-11-02_070000"
 check "incremental: lost sent list, full catch-up" test "$(wc -l <"$RCLONE_LOG")" -eq 2
