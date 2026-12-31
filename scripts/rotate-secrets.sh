@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Rotates application secrets of trading-model-secrets, by hand (no CronJob does it).
-# Usage: bash scripts/rotate-secrets.sh [--component tokens|mysql|migrator|retention|audit|redis|all]
+# Usage: bash scripts/rotate-secrets.sh [--component tokens|mysql|migrator|retention|audit|redis|auto|all]
+#   auto     mysql migrator retention audit, then redis for every REDIS_USER (the quarterly workflow)
 #   tokens   AUTH_TOKENS           -> api-gateway (only the key API_KEY_NAME is replaced, the others kept;
 #            ADR-0059 `name:scopes:secret`). The new key is written to a 0600 file, path logged.
 #   all      tokens (mysql only when named)
@@ -144,6 +145,23 @@ redis_rotate() {
   }
 }
 
+# Quarterly run (secret-rotation.yml): one component at a time, stops at the first failure
+# (die exits), only on a healthy staging. tokens and the manual passwords are left out.
+rotate_auto() {
+  local w c u
+  [ "$DRY_RUN" = true ] || for w in $(kubectl get deployment,statefulset -n "$NAMESPACE" -o name); do
+    kubectl rollout status "$w" -n "$NAMESPACE" --timeout=60s || die "staging not healthy: ${w}, nothing rotated"
+  done
+  for c in mysql migrator retention audit; do
+    log "auto: starting ${c}"
+    rotate_component "$c"
+  done
+  for u in audit-logger trader-trainer risk-execution decision-consumer model-evaluator exporter; do
+    log "auto: starting redis ${u}"
+    REDIS_USER=$u rotate_component redis
+  done
+}
+
 rotate_component() {
   case "$1" in
     tokens)
@@ -159,7 +177,7 @@ rotate_component() {
 }
 
 COMPONENT=all
-USAGE="Usage: $0 [--component tokens|mysql|migrator|retention|audit|redis|all]"
+USAGE="Usage: $0 [--component tokens|mysql|migrator|retention|audit|redis|auto|all]"
 if [ $# -gt 0 ]; then
   [ $# -eq 2 ] && [ "$1" = --component ] || { echo "$USAGE" >&2; exit 1; }
   COMPONENT="$2"
@@ -167,6 +185,7 @@ fi
 
 case "$COMPONENT" in
   tokens | mysql | migrator | retention | audit | redis) rotate_component "$COMPONENT" ;;
+  auto) rotate_auto ;;
   all) rotate_component tokens ;;
   exporter | MYSQL_EXPORTER_PASSWORD)
     die "exporter is not rotated by this script: the sidecar reads the password from an env var, so the rotation restarts the single-pod StatefulSet mysql and stops MySQL for every service. Set it in the SOPS file, apply the Secret and restart mysql in a quiet window, then rerun db-migrate-user (docs/deployment/secrets.md)" ;;

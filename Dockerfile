@@ -49,6 +49,8 @@ COPY --chown=appuser:appgroup --from=build /app/packages ./packages
 COPY --chown=appuser:appgroup --from=build /app/services/${SERVICE}/package.json ./services/${SERVICE}/
 COPY --chown=appuser:appgroup --from=build /app/services/${SERVICE}/dist ./services/${SERVICE}/dist
 COPY --chown=appuser:appgroup deploy/probe.js ./probe.js
+# Read by admin-interface (GET /api/alerts); checked by scripts/observability-gate.mjs.
+COPY --chown=appuser:appgroup deploy/k8s/infra/config/alert-texts.yml ./alert-texts.yml
 RUN chown appuser:appgroup /app
 # A named volume copies the owner of its mount point: without this, compose mounts the data dir root-owned (EACCES on mkdir).
 # trader-trainer checkpoints (ADR-0022), model-evaluator, risk-execution.

@@ -10,6 +10,8 @@ export const ENV = validateEnv(
 		.extend({
 			/** Read-only GitHub token (issues and pull requests); unset: the tasks answer "not configured". */
 			GITHUB_READ_TOKEN: z.string().optional(),
+			/** GitHub token limited to the issues of the repository (read and write): answers a decision; unset: no answer can be sent. */
+			GITHUB_WRITE_TOKEN: z.string().optional(),
 			GITHUB_REPOSITORY: z.string().default("docteur-turboss/trading-model"),
 			/** Cloudflare Access: team domain, application audience and the only allowed address. Any one missing: everybody is refused. */
 			CF_ACCESS_ISSUER: z.string().optional(),

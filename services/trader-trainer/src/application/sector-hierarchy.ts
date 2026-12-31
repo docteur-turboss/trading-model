@@ -174,7 +174,7 @@ export class SectorHierarchy {
 	}
 
 	/**
-	 * FEATURE_SHARED_ENCODERS (ADR-0076 §7): stores and publishes each encoder of
+	 * Shared encoders (ADR-0076 §7): stores and publishes each encoder of
 	 * the best genome as `encoder.<group>`; returns the components an asset model
 	 * names, immutable: a later encoder is a new version, no published model changes.
 	 */

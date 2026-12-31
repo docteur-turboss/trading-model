@@ -44,7 +44,7 @@ export function keepHead(genome: Genome, symbol: string): Genome {
 
 /**
  * One replay buffer for all the training windows of a genome
- * (FEATURE_SHARED_ENCODERS, ADR-0076 step 2). `symbol` and `genome` (its heads)
+ * (ADR-0076 step 2). `symbol` and `genome` (its heads)
  * are those of the window in training.
  */
 export interface PooledReplay {

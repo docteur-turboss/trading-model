@@ -1,5 +1,8 @@
+import { copyFileSync, mkdtempSync } from "node:fs";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, jest } from "@jest/globals";
 import express from "express";
 
 let server: ReturnType<ReturnType<typeof express>["listen"]>;
@@ -11,6 +14,13 @@ beforeAll(async () => {
 	for (const key of ["TLS_KEY_PATH", "TLS_CERT_PATH", "TLS_CA_PATH"]) {
 		process.env[key] = "/unused";
 	}
+	// The service reads alert-texts.yml from its working directory (the image's /app).
+	const cwd = mkdtempSync(join(tmpdir(), "admin-"));
+	copyFileSync(
+		join(__dirname, "../../../../deploy/k8s/infra/config/alert-texts.yml"),
+		join(cwd, "alert-texts.yml")
+	);
+	jest.spyOn(process, "cwd").mockReturnValue(cwd);
 	const { mountRoutes } =
 		require("../../src/application/server") as typeof import("../../src/application/server");
 	const app = express();

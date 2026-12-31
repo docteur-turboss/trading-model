@@ -319,6 +319,20 @@ jobs:
             echo "::error::$file still holds CHANGE_ME placeholder values (docs/deployment/secrets.md)"
             exit 1
           fi
+          # Rotated by secret-rotation.yml: a tag cut before the renewed file was merged would apply the
+          # old passwords, already refused by MySQL / Redis. A live value that differs from the tag's refuses it.
+          stale=""
+          for key in MYSQL_PASSWORD MYSQL_MIGRATE_PASSWORD MYSQL_RETENTION_PASSWORD MYSQL_AUDIT_PASSWORD REDIS_AUDIT_LOGGER_PASSWORD REDIS_TRADER_TRAINER_PASSWORD REDIS_RISK_EXECUTION_PASSWORD REDIS_DECISION_CONSUMER_PASSWORD REDIS_MODEL_EVALUATOR_PASSWORD REDIS_EXPORTER_PASSWORD; do
+            live=$(kubectl get secret trading-model-secrets -n "$NAMESPACE" -o "jsonpath={.data.$key}" 2>/dev/null | base64 -d || true)
+            [ -n "$live" ] || continue
+            want=$(sops decrypt --extract "[\"stringData\"][\"$key\"]" "$file" || true)
+            [ -n "$want" ] || { echo "::error::$key cannot be read from $file"; exit 1; }
+            [ "$live" = "$want" ] || stale="$stale $key"
+          done
+          if [ -n "$stale" ]; then
+            echo "::error::$file differs from the live Secret for:$stale. A rotation is not merged into this tag yet: deploy a release cut after the rotation PR (docs/deployment/secrets.md#rotation)"
+            exit 1
+          fi
           # ADR-0063 §5: OIDC signs up every account of the IdP unless domains are listed.
           if grep -qiE "^ +GRAFANA_OIDC_ENABLED: [\"']?(true|t|1|yes|y|on)\b" <<<"$plain" &&
             ! grep -qE "^ +GRAFANA_OIDC_ALLOWED_DOMAINS: [\"']?[A-Za-z0-9]" <<<"$plain"; then
@@ -639,19 +653,6 @@ jobs:
         run: |
           kubectl kustomize "deploy/k8s/overlays/$OVERLAY/node-agents" | kubectl apply -f -
 
-      # A rollback re-applies the N-1 node agents, Promtail included: kept until the next upgrade.
-      - name: Remove Promtail (replaced by Alloy)
-        id: prune_promtail
-        if: ${{ !inputs.rollback }}
-        run: bash deploy/k8s/scripts/release.sh prune-promtail
-
-      # Before the overlay: the operator would fight the new Prometheus for the objects it made (#4699).
-      # A rollback keeps them: the N-1 overlay brings the operator back.
-      - name: Remove the Prometheus Operator
-        id: prune_operator
-        if: ${{ !inputs.rollback }}
-        run: bash deploy/k8s/scripts/release.sh prune-prometheus-operator "$NAMESPACE"
-
       # MySQL dump from the db-backup CronJob: the restore point of a destructive migration.
       - name: Check the live schema is known to the rollback target
         if: ${{ inputs.rollback }}
@@ -821,8 +822,6 @@ jobs:
         env:
           CLUSTER_PREREQS: ${{ steps.cluster_prereqs.outcome }}
           NODE_AGENTS: ${{ steps.node_agents.outcome }}
-          PRUNE_PROMTAIL: ${{ steps.prune_promtail.outcome }}
-          PRUNE_OPERATOR: ${{ steps.prune_operator.outcome }}
           SECRETS: ${{ steps.apply_secrets.outcome }}
         run: |
           {
@@ -831,8 +830,6 @@ jobs:
             echo "Already changed by earlier steps, never undone automatically:"
             echo "- cluster prerequisites (CRDs, CSI driver): $CLUSTER_PREREQS"
             echo "- node agents (trading-model-node): $NODE_AGENTS"
-            echo "- Promtail removal: $PRUNE_PROMTAIL"
-            echo "- Prometheus Operator removal (Prometheus, Alertmanager and their PVCs): $PRUNE_OPERATOR"
             echo "- application secrets (trading-model-secrets): $SECRETS"
           } >> "$GITHUB_STEP_SUMMARY"
 

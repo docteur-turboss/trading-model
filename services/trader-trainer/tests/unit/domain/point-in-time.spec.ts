@@ -37,7 +37,7 @@ describe("point-in-time features (ADR-0030)", () => {
 		);
 	});
 
-	// FEATURE_MARKET_INPUT_GROUPS off (above): base inputs only, so the same genome as before.
+	// market groups off (above): base inputs only, so the same genome as before.
 	it("adds the market groups after unchanged base inputs (ADR-0099)", () => {
 		const grouped = features(bufferWith(30, true));
 
