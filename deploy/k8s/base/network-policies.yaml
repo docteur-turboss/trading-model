@@ -71,8 +71,10 @@ spec:
   ingress:
     - from:
         - podSelector:
-            matchLabels:
-              app.kubernetes.io/component: grafana
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values: ["grafana", "admin-interface"]
       ports:
         - port: 9090
           protocol: TCP
