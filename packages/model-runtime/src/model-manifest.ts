@@ -157,6 +157,8 @@ export const ModelManifestSchema = z.object({
 	admission: z
 		.object({
 			admissible: z.boolean(),
+			/** Criteria missed (`failedCriteria`, `trades`, `attempt`); absent in older manifests. */
+			failed: z.array(z.string()).optional(),
 			evaluatedOn: z.literal("test"),
 			criteria: z.object({
 				sharpe: z.number(),
