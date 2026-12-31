@@ -5,7 +5,7 @@
 > **Architecture:** [ADR-0064](../adr/0064-risk-and-execution-context-before-order-flow.md) (Accepted, option A, owner, 2026-11-20)  
 > **Last review:** 2026-12-29 (project owner)
 
-> **Status (§8): paper only, simulated broker.** The values below are the hard ceilings and defaults of `services/risk-execution/src/domain/limits.ts`; a configuration above them refuses to start. Live execution stays forbidden until every prerequisite of ADR-0064 §9 is met. `FEATURE_RISK_ADJUSTED_FITNESS` is not a kill switch.
+> **Status (§8): paper only, simulated broker.** The values below are the hard ceilings and defaults of `services/risk-execution/src/domain/limits.ts`; a configuration above them refuses to start. Live execution stays forbidden until every prerequisite of ADR-0064 §9 is met.
 
 ## 1. Purpose
 
@@ -82,7 +82,7 @@ Re-arming is manual only, through the admin route, by an operator (§2), with a 
 
 ## 5. Independence from the decision component
 
-The kill switch and the limits live in the Risk/Execution service, outside the model and the decision consumer ([ADR-0064](../adr/0064-risk-and-execution-context-before-order-flow.md) §1 and §5). The decision side can neither read nor change them: no model bug or compromised consumer can lift a limit. The switch state survives restarts. Not a kill switch: an api-gateway control (the order path never crosses the gateway), a feature flag read at startup (ADR-0039), or `FEATURE_RISK_ADJUSTED_FITNESS`.
+The kill switch and the limits live in the Risk/Execution service, outside the model and the decision consumer ([ADR-0064](../adr/0064-risk-and-execution-context-before-order-flow.md) §1 and §5). The decision side can neither read nor change them: no model bug or compromised consumer can lift a limit. The switch state survives restarts. Not a kill switch: an api-gateway control (the order path never crosses the gateway), a feature flag read at startup (ADR-0039).
 
 ## 6. Operator absent: worst case
 
