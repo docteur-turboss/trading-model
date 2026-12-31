@@ -40,6 +40,23 @@ loki.process "logs" {
     expression = "remote_addr=(\\S+)"
     replace    = "anonymized"
   }
+  // Secrets written in clear text by MySQL, Redis or third-party tools (same shapes as runtime-http sanitize.ts).
+  stage.replace {
+    expression = "(?i)(://[^\\s/:@]*):[^\\s/]*@"
+    replace    = "$1:[REDACTED]@"
+  }
+  stage.replace {
+    expression = "(?i)\\b(bearer|basic)\\s+[\\w~+/.=-]+"
+    replace    = "$1 [REDACTED]"
+  }
+  stage.replace {
+    expression = "\\beyJ[\\w-]{5,}\\.[\\w-]{5,}\\.[\\w-]*|\\b(?:gh[pousr]_\\w{20,}|github_pat_\\w{20,}|AGE-SECRET-KEY-1[A-Z0-9]{20,})"
+    replace    = "[REDACTED]"
+  }
+  stage.replace {
+    expression = "(?i)([\\w.-]*(?:token|secret|passw(?:or)?d|signature|hmac|authorization|cookie|api[-_]?key|private[-_]?key)[\\w.-]*\\s*[=:]\\s*\\\\?[\"']?)[^\\s\"'&,;\\\\]+"
+    replace    = "$1[REDACTED]"
+  }
   stage.json {
     expressions = {level = "level", msg = "msg"}
   }
