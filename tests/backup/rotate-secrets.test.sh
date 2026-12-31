@@ -120,6 +120,13 @@ REDIS_USER=exporter run --component redis
 REDIS_USER=risk-execution DRY_RUN=true run --component redis
 [ "$RC" = 0 ] && [ -z "$(calls)" ] && pass "redis: DRY_RUN calls nothing" || failed "redis DRY_RUN: rc=$RC"
 
+run --component auto
+[ "$RC" = 0 ] && [ "$(calls | grep -c 'rollout restart statefulset/redis')" = 6 ] && ! calls | grep -q AUTH_TOKENS && pass "auto: mysql users then every redis user, no tokens" || failed "auto: rc=$RC"
+DRY_RUN=true run --component auto
+[ "$RC" = 0 ] && [ -z "$(calls)" ] && pass "auto: DRY_RUN lists, calls nothing" || failed "auto DRY_RUN: rc=$RC"
+# Failure in the middle: audit's rollout fails, no redis user is touched.
+STUB_ROLLOUT_FAIL=1 run --component auto
+[ "$RC" != 0 ] && ! calls | grep -q "statefulset/redis" && pass "auto: stops at the first failure, later components untouched" || failed "auto midway: rc=$RC"
 run --component tokens
 rm -f "$WORK/state/calls"
 printf 'stringData:\n  A: CHANGE_ME\n' >"$WORK/secrets.yaml"
