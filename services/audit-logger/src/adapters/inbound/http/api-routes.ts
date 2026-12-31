@@ -63,6 +63,11 @@ export const AUDIT_API = {
 				topic: optionalFilter(Topic.of),
 				publisher: optionalFilter(ServiceId.of),
 				correlationId: optionalFilter(CorrelationId.of),
+				/** Owner pseudonym (`op-01`) of `payload.actor`: the human actions. */
+				actor: z
+					.string()
+					.regex(/^op-[0-9]{2,4}$/)
+					.optional(),
 				/** Inclusive bounds on `receivedAt`. */
 				startDate: DATE.optional(),
 				endDate: END_DATE.optional(),

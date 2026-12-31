@@ -33,7 +33,7 @@ export interface TrainingSettings {
 	topologyGenes?: boolean;
 	/** FEATURE_SHARED_ENCODERS (ADR-0076 step 2): the GA evolves one encoder per input group. */
 	encoderGenes?: boolean;
-	/** FEATURE_EVENT_DRIVEN_DECISIONS (ADR-0039): the population decides on market events. */
+	/** the population decides on market events. */
 	eventDriven?: EventDrivenMode;
 	/** FEATURE_INPUT_MASK_GENE (ADR-0082): names of the input groups the genome masks. */
 	inputGroups?: string[];

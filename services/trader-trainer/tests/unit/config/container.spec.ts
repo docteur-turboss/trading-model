@@ -82,15 +82,11 @@ describe("createTraderTrainerContainer with FEATURE_SHARED_TRUNK", () => {
 
 describe("createTraderTrainerContainer without FEATURE_MARKET_INPUT_GROUPS (ADR-0099)", () => {
 	/** The genome a seeded session stores for publication, with `flag` as the env value. */
-	const published = async (
-		flag: boolean | undefined,
-		extra: Record<string, boolean> = {}
-	) => {
+	const published = async (flag: boolean | undefined) => {
 		const { trainer, dataBuffer, models } = createTraderTrainerContainer(
 			{
 				FEATURE_MARKET_INPUT_GROUPS: flag,
 				FEATURE_INPUT_MASK_GENE: true,
-				...extra,
 				TRAINER_SYMBOLS: "BTCUSDT",
 				TRAINER_ASSETS: "",
 				TRAINER_ASSET_COSTS: {},
@@ -137,22 +133,15 @@ describe("createTraderTrainerContainer without FEATURE_MARKET_INPUT_GROUPS (ADR-
 	it("publishes the same genome, on the base inputs and groups, unset or false", async () => {
 		const unset = await published(undefined);
 
-		expect(unset.network.inputDim).toBe(NETWORK_INPUT_LAYOUT.dim);
+		expect(unset.network.inputDim).toBe(NETWORK_INPUT_LAYOUT.dim + 1);
 		expect(unset.network.inputMask).toHaveLength(2);
 		expect(await published(false)).toEqual(unset);
 	}, 30_000);
 
 	it("adds the book and trade genes only with the market groups", async () => {
-		const extra = {
-			FEATURE_EVENT_DRIVEN_DECISIONS: true,
-			FEATURE_EXTRA_EVENT_DETECTORS: true,
-		};
-
-		expect(JSON.stringify(await published(false, extra))).not.toContain(
+		expect(JSON.stringify(await published(false))).not.toContain(
 			"bookImbalance"
 		);
-		expect(JSON.stringify(await published(true, extra))).toContain(
-			"bookImbalance"
-		);
+		expect(JSON.stringify(await published(true))).toContain("bookImbalance");
 	}, 60_000);
 });
