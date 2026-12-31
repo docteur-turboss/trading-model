@@ -1,0 +1,73 @@
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
+import express from "express";
+import { createAlertsRouter } from "../../src/adapters/inbound/alerts-router";
+
+const alert = (fingerprint: string, service: string) => ({
+	fingerprint,
+	service,
+	name: "n",
+	severity: "critical",
+	summary: "",
+	text: null,
+	startsAt: "2026-01-01T00:00:00Z",
+});
+let alertsDown = false;
+let lokiDown = false;
+const server = express()
+	.use(
+		createAlertsRouter(
+			{
+				get: async () => {
+					if (alertsDown) {
+						throw new Error("am");
+					}
+					return [alert("a", "api-gateway"), alert("b", "")];
+				},
+			},
+			{
+				around: async (service) => {
+					if (lokiDown) {
+						throw new Error("loki");
+					}
+					return [`line of ${service}`];
+				},
+			}
+		)
+	)
+	.listen(0);
+const get = async (path: string) => {
+	const res = await fetch(
+		`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`
+	);
+	return { status: res.status, body: await res.json() };
+};
+
+describe("alerts router", () => {
+	beforeAll(() => new Promise((r) => server.once("listening", r)));
+	afterAll(() => new Promise((r) => server.close(r)));
+
+	it("lists alerts, 502 when Alertmanager is down", async () => {
+		expect((await get("/api/alerts")).body.alerts).toHaveLength(2);
+		alertsDown = true;
+		expect((await get("/api/alerts")).status).toBe(502);
+		expect((await get("/api/alerts/a/logs")).status).toBe(502);
+		alertsDown = false;
+	});
+
+	it.each([
+		["a", 200, { service: "api-gateway", lines: ["line of api-gateway"] }],
+		["b", 200, { service: null, lines: [] }],
+		["zzz", 404, { error: "Alert not firing" }],
+	])("logs of %s", async (fp, status, body) => {
+		expect(await get(`/api/alerts/${fp}/logs`)).toEqual({ status, body });
+	});
+
+	it("502 when Loki is down", async () => {
+		lokiDown = true;
+		expect(await get("/api/alerts/a/logs")).toEqual({
+			status: 502,
+			body: { error: "Loki unreachable" },
+		});
+	});
+});

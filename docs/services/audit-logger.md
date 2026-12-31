@@ -30,6 +30,7 @@ List and filter audit events, newest first. Parameters and responses: `AUDIT_API
 | `topic`         | string                | Filter by event topic (empty: no filter)        |
 | `publisher`     | string                | Filter by publisher service                     |
 | `correlationId` | string                | Filter by correlation ID                        |
+| `actor`         | string (`op-NN`)      | Only the human actions of this owner pseudonym  |
 | `startDate`     | ISO date or date-time | `receivedAt` (emitter's `emittedAt`) at or after                        |
 | `endDate`       | ISO date or date-time | `receivedAt` at or before (a date: whole UTC day); before `startDate`: 400 |
 | `before`        | integer ≥ 1           | Cursor: events with `chainSequence` below it (`nextCursor` of the previous page) |

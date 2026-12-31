@@ -175,6 +175,26 @@ const emitted = emittedMetricNames(); // + recording rules below, reused by chec
 	}
 }
 
+// ── 7b: every alert has a plain-French title, explanation and solution ──────
+// The solution names the runbook file it comes from: that file must exist.
+{
+	const texts = Bun.YAML.parse(k8sConfigFile("alert-texts.yml")) ?? {};
+	for (const name of ALERT_RULES.keys()) {
+		for (const field of ["titre", "explication", "solution"]) {
+			if (!texts[name]?.[field]) errors.push(`alert-texts.yml: alert ${name} has no ${field}`);
+		}
+	}
+	for (const [name, text] of Object.entries(texts)) {
+		if (!ALERT_RULES.has(name)) errors.push(`alert-texts.yml: ${name} is not an alert of alerting.yml`);
+		const file = /\((docs\/[^)#]+)/.exec(text.solution ?? "")?.[1];
+		if (!file || !existsSync(join(ROOT, file))) errors.push(`alert-texts.yml: solution of ${name} cites no existing runbook file`);
+	}
+}
+
+if (!/^COPY .*deploy\/k8s\/infra\/config\/alert-texts\.yml \.\/alert-texts\.yml$/m.test(readFileSync(join(ROOT, "Dockerfile"), "utf8"))) {
+	errors.push("Dockerfile: alert-texts.yml is not copied to /app/alert-texts.yml (read by admin-interface)");
+}
+
 // ── 8: Alertmanager: one config, file-based credentials, dead man's switch ───
 {
 	const compose = Bun.YAML.parse(k8sConfigFile("alertmanager.yml"));

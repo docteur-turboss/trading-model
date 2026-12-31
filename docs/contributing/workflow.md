@@ -102,7 +102,7 @@ Steps, flags and workflow jobs: [release.md](release.md).
 
 Deploys run on Kubernetes only. Docker Compose is for development hosts, with no real data.
 
-Run the **Deploy** workflow (`deploy.yml`, manual `workflow_dispatch`) with the released tag, on `staging` (no production target until ADR-0098 is decided).
+Run the **Deploy** workflow (`deploy.yml`, manual `workflow_dispatch`) with the released tag, on `staging` (ADR-0098: paper trading on staging).
 
 Inputs, secrets and phases: [DEPLOY.md](../deployment/DEPLOY.md).
 

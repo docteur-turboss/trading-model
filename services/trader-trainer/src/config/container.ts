@@ -20,7 +20,6 @@ import { MarketDataBuffer } from "../domain/market-data-buffer";
 import type { CandleHistoryPort } from "../domain/ports/candle-history.port";
 import type { SignalHistoryPort } from "../domain/ports/signal-history.port";
 import {
-	effectiveFitnessType,
 	symbolsPerGeneration,
 	type TrainingSettings,
 } from "../domain/training-settings";
@@ -113,21 +112,14 @@ export function createTraderTrainerContainer(
 		populationSize: settings.TRAINER_POPULATION_SIZE,
 		timeBudgetMs: settings.TRAINER_TIME_BUDGET_MS,
 		episodesPerIndividual: settings.TRAINER_EPISODES_PER_INDIVIDUAL,
-		fitnessType: effectiveFitnessType(settings),
+		fitnessType: settings.TRAINER_FITNESS_TYPE,
 		observePosition: settings.TRAINER_OBSERVE_POSITION,
 		actionSpaceGene: settings.FEATURE_ACTION_SPACE_GENE,
 		topologyGenes: settings.FEATURE_TOPOLOGY_GENES,
 		encoderGenes: settings.FEATURE_SHARED_ENCODERS,
-		eventDriven:
-			settings.FEATURE_EVENT_DRIVEN_DECISIONS &&
-			(settings.FEATURE_EXTRA_EVENT_DETECTORS &&
-			settings.FEATURE_MARKET_INPUT_GROUPS
-				? settings.FEATURE_ANCHORED_EVENT_DECISIONS
-					? "anchored+extended"
-					: "extended"
-				: settings.FEATURE_ANCHORED_EVENT_DECISIONS
-					? "anchored"
-					: true),
+		eventDriven: settings.FEATURE_MARKET_INPUT_GROUPS
+			? "anchored+extended"
+			: "anchored",
 		seedOffset: settings.TRAINER_SEED_OFFSET,
 		inputGroups: settings.FEATURE_INPUT_MASK_GENE
 			? inputGroupNames(signalKeys, settings.FEATURE_MARKET_INPUT_GROUPS)

@@ -1,36 +1,58 @@
+import { join } from "node:path";
 import { ServiceId } from "@trading-model/primitives/primitives";
 import { metricsHandler } from "@trading-model/runtime-http/metrics-handler";
 import { svidReadinessCheck } from "@trading-model/runtime-http/readiness";
 import { createServiceServer } from "@trading-model/runtime-http/service-server-factory";
+import type { Application } from "express";
+import { createAccessGuard } from "../adapters/inbound/access-guard";
 import { createAlertsRouter } from "../adapters/inbound/alerts-router";
 import { createStaticRouter } from "../adapters/inbound/static-router";
 import { createTasksRouter } from "../adapters/inbound/tasks-router";
-import { createAlertmanagerAlerts } from "../adapters/outbound/alertmanager-alerts";
+import {
+	createAlertmanagerAlerts,
+	loadAlertTexts,
+} from "../adapters/outbound/alertmanager-alerts";
 import { createGithubTasks } from "../adapters/outbound/github-tasks";
+import { createLokiLogs } from "../adapters/outbound/loki-logs";
 import { ENV } from "../config/env";
+
+/** `/metrics` answers without identity; everything mounted after the guard needs the owner's token. */
+export function mountRoutes(app: Application) {
+	app.get("/metrics", metricsHandler);
+	app.use(
+		createAccessGuard({
+			issuer: ENV.CF_ACCESS_ISSUER,
+			audience: ENV.CF_ACCESS_AUDIENCE,
+			email: ENV.CF_ACCESS_EMAIL,
+		})
+	);
+	app.use(
+		createTasksRouter(
+			createGithubTasks({
+				token: ENV.GITHUB_READ_TOKEN,
+				repository: ENV.GITHUB_REPOSITORY,
+				ttlMs: ENV.TASKS_CACHE_SECONDS * 1000,
+			})
+		)
+	);
+	app.use(
+		createAlertsRouter(
+			createAlertmanagerAlerts({
+				url: ENV.ALERTMANAGER_URL,
+				// Copied into the image by the Dockerfile; the process runs from /app.
+				texts: loadAlertTexts(join(process.cwd(), "alert-texts.yml")),
+			}),
+			createLokiLogs({ url: ENV.LOKI_URL })
+		)
+	);
+	app.use("/", createStaticRouter());
+}
 
 export function createServer() {
 	return createServiceServer({
 		env: ENV,
 		serviceId: ServiceId.of("admin-interface"),
-		routes: (app) => {
-			app.get("/metrics", metricsHandler);
-			app.use(
-				createTasksRouter(
-					createGithubTasks({
-						token: ENV.GITHUB_READ_TOKEN,
-						repository: ENV.GITHUB_REPOSITORY,
-						ttlMs: ENV.TASKS_CACHE_SECONDS * 1000,
-					})
-				)
-			);
-			app.use(
-				createAlertsRouter(
-					createAlertmanagerAlerts({ url: ENV.ALERTMANAGER_URL })
-				)
-			);
-			app.use("/", createStaticRouter());
-		},
+		routes: mountRoutes,
 		readiness: [svidReadinessCheck(ENV)],
 	});
 }

@@ -114,6 +114,20 @@ services:
       - name: NODE_OPTIONS
         value: --max-old-space-size=96
       - *instanceId
+      # Fine-grained GitHub token, issues of this repository only (read and write). Absent: no answer can be sent.
+      - name: GITHUB_WRITE_TOKEN
+        valueFrom:
+          secretKeyRef: {name: trading-model-secrets, key: GITHUB_WRITE_TOKEN, optional: true}
+      # Cloudflare Access guard (ADR-0100). Absent: the guard answers 403 to everyone but probes.
+      - name: CF_ACCESS_ISSUER
+        valueFrom:
+          secretKeyRef: {name: trading-model-secrets, key: CF_ACCESS_ISSUER, optional: true}
+      - name: CF_ACCESS_AUDIENCE
+        valueFrom:
+          secretKeyRef: {name: trading-model-secrets, key: CF_ACCESS_AUDIENCE, optional: true}
+      - name: CF_ACCESS_EMAIL
+        valueFrom:
+          secretKeyRef: {name: trading-model-secrets, key: CF_ACCESS_EMAIL, optional: true}
     resources:
       requests: {cpu: 25m, memory: 64Mi}
       limits: {cpu: 200m, memory: 128Mi}
@@ -412,7 +426,7 @@ x-in-3000: &in3000
     ports: [{port: 3000, protocol: TCP}]
 networkPolicies:
   admin-interface-network-policy:
-    # api-gateway (deploy smoke test) and the blackbox /ping probe; edge-proxy egress is unchanged, the public access issue opens it.
+    # api-gateway (deploy smoke test) and the blackbox /ping probe; edge-proxy ingress is unchanged, the public access issue opens it.
     ingress:
       - from:
           - podSelector:
@@ -425,6 +439,11 @@ networkPolicies:
       # Alertmanager, read only (GET /api/v2/alerts).
       - ports: [{port: 9093, protocol: TCP}]
         to: [podSelector: {matchLabels: {app.kubernetes.io/component: alertmanager}}]
+      # Loki, read only (GET query_range).
+      - ports: [{port: 3100, protocol: TCP}]
+        to: [podSelector: {matchLabels: {app.kubernetes.io/component: loki}}]
+      # Cloudflare Access signing keys (<issuer>/cdn-cgi/access/certs).
+      - *internetHttps
   api-gateway-network-policy:
     # edge-proxy (only caller of the SVID ACL), Prometheus, the blackbox /ping probe,
     # and api-gateway itself (the deploy checks exec into the pod).

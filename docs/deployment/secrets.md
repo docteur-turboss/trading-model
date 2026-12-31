@@ -39,6 +39,12 @@ Optional (Grafana OIDC, ADR-0063): `GRAFANA_OIDC_ENABLED`,
 Optional: `SIGNAL_KEY_FRED`, `SIGNAL_KEY_EIA`, `SIGNAL_KEY_TWELVEDATA`
 (staging-local only: its terms are non-commercial, ADR-0075).
 
+Optional: `CF_ACCESS_ISSUER`, `CF_ACCESS_AUDIENCE`, `CF_ACCESS_EMAIL` (admin-interface guard, ADR-0100;
+absent: it answers 403 to everyone but probes).
+
+Optional: `GITHUB_WRITE_TOKEN` (admin-interface: fine-grained GitHub token, this repository only,
+Issues: read and write; absent: no answer can be sent). Created by the owner; replace it before it expires.
+
 Draw passwords with `openssl rand -hex 16`: `db-migrate-user` refuses
 characters outside `[A-Za-z0-9_.@%+=-]`. Never change `MYSQL_ROOT_PASSWORD`
 of an initialised database in the file alone: change it in the database first.
@@ -67,7 +73,17 @@ mounts (ADR-0040).
 
 ## Rotation
 
-A quarterly reminder issue (workflow `Secret Rotation Reminder`) points here.
+Workflow `Secret Rotation` (quarterly, or manual with `dry_run`, default true) runs
+`--component auto` on the staging runner: `mysql`, `migrator`, `retention`, `audit`, then `redis`
+for each Redis user, one at a time, only on a healthy staging, in the `deploy-staging` concurrency
+group (never during a deploy). It stops at the first failure and opens a `manuel` issue naming
+the component; the issue links a PR that also carries the partial file on failure (the cluster already uses those
+passwords), so merge it, fix the cause, rerun. On success it opens the same PR with the renewed
+file: merge it and cut a release. `GITHUB_TOKEN` starts no CI on that PR: close and reopen it to run
+the required checks. Until then `deploy.yml` (Check secrets) refuses any tag whose
+file differs from the live Secret of the deployed cluster for these keys (an unreadable key also
+refuses), so an older tag cannot reapply old passwords; an urgent fix waits for the rotation PR,
+merged first (a rollback is not checked).
 `scripts/rotate-secrets.sh` sets the new value in `SECRETS_FILE` (default the
 staging-local file, `NAMESPACE` default `trading-model-staging`), applies the Secret, restarts the consumers; commit the file
 afterwards. It needs the environment's age key (`SOPS_AGE_KEY_FILE`).
@@ -92,6 +108,6 @@ Redis: `REDIS_USER=<service|exporter> bash scripts/rotate-secrets.sh --component
 restarts the single `redis` pod, then the service (ADR-0047: no `ACL SETUSER`).
 The bus pauses meanwhile (the AOF keeps the journal): pick a quiet window.
 
-Still manual: `MYSQL_ROOT_PASSWORD`; `MYSQL_EXPORTER_PASSWORD` (restarts the
+Still manual: `tokens` (the client gets the new key); `MYSQL_ROOT_PASSWORD`; `MYSQL_EXPORTER_PASSWORD` (restarts the
 single `mysql` pod: quiet window, then rerun `db-migrate-user`);
 `REDIS_INTERNAL_PASSWORD` (`operator`: probes and operator procedures).

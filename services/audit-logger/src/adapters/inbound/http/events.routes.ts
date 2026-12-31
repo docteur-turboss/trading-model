@@ -15,6 +15,7 @@ function toAuditEventQuery(query: ListEventsQuery): AuditEventQuery {
 		topic: query.topic,
 		publisher: query.publisher,
 		correlationId: query.correlationId,
+		actor: query.actor,
 		dateRange: DateRange.fromQueryParams(query.startDate, query.endDate),
 		withTotal: query.withTotal,
 		before: query.before,
