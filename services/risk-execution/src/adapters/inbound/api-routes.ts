@@ -96,6 +96,35 @@ export const RISK_API = {
 			403: ErrorResponse,
 		},
 	}),
+	portfolioHistory: defineRoute({
+		method: "GET",
+		path: "/v1/portfolio/history",
+		summary:
+			"Daily portfolio statement (equity, cash, invested, gain, loss, worst drawdown) between two UTC dates, oldest first; a day not recorded is absent",
+		query: z.object({
+			from: z.iso.date().optional(),
+			to: z.iso.date().optional(),
+		}),
+		responses: {
+			200: z.object({
+				/** The file cannot be read: it is left as it is and nothing is recorded. */
+				unreadable: z.boolean(),
+				days: z.array(
+					z.object({
+						date: z.iso.date(),
+						equity: z.number(),
+						cash: z.number(),
+						invested: z.number(),
+						gain: z.number(),
+						loss: z.number(),
+						worstDrawdown: z.number(),
+					})
+				),
+			}),
+			400: ErrorResponse,
+			403: ErrorResponse,
+		},
+	}),
 	riskState: defineRoute({
 		method: "GET",
 		path: "/v1/risk-state",

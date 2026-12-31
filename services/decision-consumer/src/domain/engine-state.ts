@@ -1,4 +1,5 @@
 import type { AllocationDecided } from "@trading-model/contracts/decision-events";
+import { type Market, Reliability } from "./reliability";
 
 /** What `GET /engine` answers: one decision, or the reason there is none. */
 export type EngineView =
@@ -17,12 +18,14 @@ export type EngineView =
 
 /** Last decision of the allocator, kept whole so every field of a read comes from the same bar. */
 export class EngineState {
+	private readonly _reliability = new Reliability();
 	private _last: { decision: AllocationDecided; decidedAt: number } | undefined;
 
 	/** `promoted`: an allocator is promoted and allowed to decide. */
 	constructor(private readonly _promoted: boolean) {}
 
-	record(decision: AllocationDecided, decidedAt: number): void {
+	record(decision: AllocationDecided, decidedAt: number, market: Market): void {
+		this._reliability.update(decision.version, decision.analysts, market);
 		this._last = { decision, decidedAt };
 	}
 
@@ -49,9 +52,9 @@ export class EngineState {
 		if (level === "sectors") {
 			return { ...base, decided: true, sectors };
 		}
-		const analysts = decision.analysts.filter(
-			(one) => sector === undefined || one.sector === sector
-		);
+		const analysts = decision.analysts
+			.filter((one) => sector === undefined || one.sector === sector)
+			.map((one) => ({ ...one, ...this._reliability.read(one.symbol) }));
 		const kept = new Set(analysts.map((one) => one.symbol));
 		return {
 			...base,

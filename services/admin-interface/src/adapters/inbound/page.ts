@@ -108,27 +108,37 @@ main{padding:var(--gap-lg)}
 body{padding-bottom:var(--tabs-height)}
 @media (min-width:900px){.menu{display:block}.tabs,.brand{display:none}h1{display:block}header{margin:0 var(--gap-xl);padding:var(--gap-lg) 0 var(--gap-md)}.lbl{position:static;width:auto;height:auto;clip-path:none}body{padding:0 0 0 var(--menu-width)}}`;
 
-/** Marks the current section, colours the state dot from the alerts, and shows the time of the last answer (its `Date` header) or that the update failed. */
+/** Marks the current section, then the one refresh loop of every page: alerts and tasks every 30 s while the tab is visible. Colours the state dot, shows the time of the last answer (its `Date` header) or that the connection is lost (the last data stay), and sends each result to the page as a `data` event. */
 export const PAGE_JS = `const title=document.getElementById("title");
 for(const a of document.querySelectorAll("nav a"))if(a.pathname===location.pathname){a.setAttribute("aria-current","page");if(a.closest(".menu"))title.textContent=a.textContent}
-const u=document.getElementById("updated");
+const u=document.getElementById("updated"),lbl=u.querySelector(".lbl"),tm=u.querySelector("time");
 const words={critical:"Alerte critique en cours",warning:"Avertissements en cours",ok:"Aucune alerte en cours",unknown:"État inconnu : les alertes ne répondent pas"};
 const setState=(s)=>{for(const d of document.querySelectorAll(".sdot")){d.setAttribute("data-s",s);d.setAttribute("aria-label",words[s]);d.setAttribute("title",words[s])}};
-fetch("/api/alerts").then((r)=>{if(!r.ok)throw new Error("no answer");return r.json()}).then(({alerts})=>setState(alerts.some((a)=>a.severity==="critical")?"critical":alerts.length?"warning":"ok")).catch(()=>setState("unknown"));
-fetch("/api/tasks").then((r)=>{const d=new Date(r.headers.get("date"));if(!r.ok||isNaN(d))throw new Error("no answer");u.querySelector("time").textContent=d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}).catch(()=>{u.textContent="Mise à jour impossible"}).finally(()=>{u.hidden=false});`;
+const hm=(d)=>d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"});
+const get=(url)=>fetch(url).then(async(r)=>{if(!r.ok)throw new Error("no answer");const d=new Date(r.headers.get("date"));if(isNaN(d))throw new Error("no date");return{data:await r.json(),at:d}});
+const last=[null,null];
+const tick=()=>Promise.allSettled(["/api/alerts","/api/tasks"].map(get)).then((rs)=>{
+rs.forEach((r,i)=>{last[i]=r.status==="fulfilled"?r.value:last[i]&&{...last[i],stale:true}});
+const al=last[0];setState(!al||al.stale?"unknown":al.data.alerts.some((a)=>a.severity==="critical")?"critical":al.data.alerts.length?"warning":"ok");
+const seen=last.filter(Boolean),fresh=seen.every((x)=>!x.stale);
+const at=new Date(Math.min(...seen.map((x)=>x.at)));
+const text=fresh&&seen.length?"Mis à jour à ":seen.length?"Connexion perdue, données de ":"Mise à jour impossible";
+lbl.textContent=text;lbl.className=fresh&&seen.length?"lbl":"";tm.textContent=seen.length?hm(at):"";u.hidden=false;
+document.dispatchEvent(new CustomEvent("data",{detail:[...last]}))});
+const poll=()=>{if(!document.hidden)tick()};
+setInterval(poll,30000);document.addEventListener("visibilitychange",poll);tick();`;
 
 /** Accueil only: problems (alerts), what is left (tasks), one summary line; each source that fails says so. */
 export const HOME_JS = `if(location.pathname==="/"){
 const esc=(s)=>String(s).replace(/[&<>"']/g,(c)=>"&#"+c.charCodeAt(0)+";");
-const hm=(d)=>d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"});
-const get=(url)=>fetch(url).then(async(r)=>{if(!r.ok)throw new Error("no answer");const d=new Date(r.headers.get("date"));return{data:await r.json(),at:isNaN(d)?new Date():d}});
 const GROUPS=[["decide","décision à trancher","décisions à trancher"],["withClaude","tâche à faire avec Claude","tâches à faire avec Claude"],["authorize","PR à autoriser","PR à autoriser"]];
-Promise.allSettled([get("/api/alerts"),get("/api/tasks")]).then(([a,t])=>{
-const alerts=a.status==="fulfilled"?a.value.data.alerts:null;
-const tasks=t.status==="fulfilled"&&t.value.data.configured?t.value.data:null;
+document.addEventListener("data",({detail:[a,t]})=>{
+const alerts=a?a.data.alerts:null;
+const tasks=t&&t.data.configured?t.data:null;
+const old=(x,n)=>x&&x.stale?'<p role="alert">'+n+" de "+hm(x.at)+" : source injoignable.</p>":"";
 const lines=tasks?GROUPS.filter(([k])=>tasks.groups[k].length).map(([k,one,many])=>{const l=tasks.groups[k];return'<li><a href="/taches"><strong>'+l.length+" "+(l.length>1?many:one)+"</strong><span>#"+l[0].number+" "+esc(l[0].title)+"</span></a></li>"}):[];
 const left=tasks?GROUPS.reduce((n,[k])=>n+tasks.groups[k].length,0):0;
-const problems=!alerts?'<p role="alert">Alertmanager injoignable : impossible de dire s\\'il y a des problèmes.</p>':alerts.length?"<ul>"+alerts.map((x)=>{const c=x.severity==="critical";return'<li><a href="/infrastructure"><span class="tag '+(c?"crit":"warn")+'">'+(c?"Critique":"Avertissement")+"</span><span>"+esc(x.summary||x.name)+"</span><code>"+esc(x.name)+"</code><time>"+hm(new Date(x.startsAt))+"</time></a></li>"}).join("")+"</ul>":"<p>Aucun problème. Dernière vérification à <time>"+hm(a.value.at)+"</time>.</p>";
-const todo=t.status!=="fulfilled"?'<p role="alert">GitHub injoignable : les tâches ne peuvent pas être lues.</p>':!tasks?'<p role="alert">Tâches non configurées : pas de jeton GitHub.</p>':(left?"<ul>"+lines.join("")+"</ul>":"<p>Rien à faire.</p>")+(tasks.stale?'<p role="alert">Liste de '+hm(new Date(tasks.fetchedAt))+" : GitHub injoignable.</p>":"");
-const sum=[alerts?alerts.length+(alerts.length>1?" problèmes":" problème"):"problèmes inconnus",t.status==="fulfilled"&&tasks?left+" à faire":"tâches inconnues"].join(" · ");
-document.getElementById("main").innerHTML="<h2>Problèmes</h2>"+problems+"<h2>À faire</h2>"+todo+'<p class="sum">'+sum+"</p>"})}`;
+const problems=!alerts?'<p role="alert">Alertmanager injoignable : impossible de dire s\\'il y a des problèmes.</p>':alerts.length?"<ul>"+alerts.map((x)=>{const c=x.severity==="critical";return'<li><a href="/infrastructure"><span class="tag '+(c?"crit":"warn")+'">'+(c?"Critique":"Avertissement")+"</span><span>"+esc(x.summary||x.name)+"</span><code>"+esc(x.name)+"</code><time>"+hm(new Date(x.startsAt))+"</time></a></li>"}).join("")+"</ul>":"<p>Aucun problème. Dernière vérification à <time>"+hm(a.at)+"</time>.</p>";
+const todo=!t?'<p role="alert">GitHub injoignable : les tâches ne peuvent pas être lues.</p>':!tasks?'<p role="alert">Tâches non configurées : pas de jeton GitHub.</p>':(left?"<ul>"+lines.join("")+"</ul>":"<p>Rien à faire.</p>")+(tasks.stale?'<p role="alert">Liste de '+hm(new Date(tasks.fetchedAt))+" : GitHub injoignable.</p>":"");
+const sum=[alerts?alerts.length+(alerts.length>1?" problèmes":" problème"):"problèmes inconnus",tasks?left+" à faire":"tâches inconnues"].join(" · ");
+document.getElementById("main").innerHTML="<h2>Problèmes</h2>"+problems+old(a,"Alertes")+"<h2>À faire</h2>"+todo+old(t,"Tâches")+'<p class="sum">'+sum+"</p>"})}`;

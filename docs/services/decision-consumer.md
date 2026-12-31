@@ -16,7 +16,7 @@ A failure of one model is logged and counted (`decision_skipped_total{reason}`);
 
 ## HTTP
 
-`GET /v1/engine` (gateway `/v1/decision-consumer/engine`, scope `read`): sectors, analysts, shares, views, last decision and its time, all from the last `decision.allocation.decided` kept in memory. `?level=sectors`: sector shares only; `?sector=<symbol>`: that sector and its analysts. No allocator promoted, or none decided yet: 200 with `decided: false` and the `reason`.
+`GET /v1/engine` (gateway `/v1/decision-consumer/engine`, scope `read`): sectors, analysts (with `judged`, the advices whose horizon is over, and `reliability`, the share right of the last 100, absent under 20), shares, views, last decision and its time, all from the last `decision.allocation.decided` kept in memory. `?level=sectors`: sector shares only; `?sector=<symbol>`: that sector and its analysts. No allocator promoted, or none decided yet: 200 with `decided: false` and the `reason`.
 
 ## Events
 
