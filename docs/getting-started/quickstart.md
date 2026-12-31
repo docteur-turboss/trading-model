@@ -89,7 +89,6 @@ docker compose up -d financial-scraper
 
 Market data is not in the audit trail (MySQL keeps it, ADR-0027). The trail holds audit, training, DLQ, risk and decision events, for example `training.model.published` once a model is trained: add `&topic=training.model.published` to the Step 3 query.
 
-
 ## Next Steps
 
 | If you want to...                | Follow this guide                               |

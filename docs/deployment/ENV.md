@@ -119,7 +119,7 @@ ADR-0064. Limits are validated at startup and refuse to start above their hard c
 | Variable | Type | Default | Required | Description | Services |
 | --- | --- | --- | --- | --- | --- |
 | `EXECUTION_MODE` | `paper \| live` | `paper` | no | The service refuses `live` outside production, without live keys, and `paper` with live keys. No live adapter exists yet: `live` stops the start | RX |
-| `DEPLOYMENT_ENV` | `development \| ci \| staging \| production` | `development` | no | The deployment (NODE_ENV is `production` everywhere in K8s); no chart values set `production` until ADR-0098 is decided | RX |
+| `DEPLOYMENT_ENV` | `development \| ci \| staging \| production` | `development` | no | The deployment (NODE_ENV is `production` everywhere in K8s); ADR-0098: paper trading on staging | RX |
 | `BROKER_API_KEY` | string | _(unset)_ | no | Live broker key, in the production Secret only; its presence in paper mode refuses the start | RX |
 | `BROKER_API_SECRET` | string | _(unset)_ | no | Live broker secret, same rule as `BROKER_API_KEY` | RX |
 | `RISK_STATE_DIR` | string | `/data/risk-execution` | no | Durable state (kill switch, orders, paper ledger); a ReadWriteOncePod PVC in K8s; a `.lock` lease (`host:pid:starttime`) refuses a second live writer, also from another pod. An unreadable state engages the global kill switch | RX |

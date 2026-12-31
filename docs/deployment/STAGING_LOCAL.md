@@ -2,7 +2,7 @@
 
 The GitHub environment `staging` deploys to a kind cluster on the operator's
 machine. `deploy.yml` runs there on a self-hosted runner, since GitHub-hosted
-runners cannot reach `127.0.0.1`. There is no production target until ADR-0098 is decided.
+runners cannot reach `127.0.0.1`. ADR-0098: paper trading on staging.
 
 | Piece | Where |
 |-------|-------|
