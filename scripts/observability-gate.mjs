@@ -79,6 +79,7 @@ const PROMQL_WORDS = new Set([
 	"or",
 	"rate",
 	"sum",
+	"sum_over_time",
 	"time",
 	"topk",
 	"unless",

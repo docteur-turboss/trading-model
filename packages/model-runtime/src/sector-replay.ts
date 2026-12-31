@@ -11,16 +11,15 @@ import { applyInputMask } from "./agent/input-mask";
 import { MultiAssetWallet } from "./env/multi-asset-wallet";
 import { FINANCING_RATE_PER_YEAR } from "./env/wallet-config";
 import { EpisodeScores } from "./episode-scores";
-import { type CandleStep, candleSteps } from "./features/feature-builder";
-import {
-	type SignalSeries,
-	withSignalInputs,
-} from "./features/signal-features";
+import type { CandleStep } from "./features/feature-builder";
+import type { MarketRecords } from "./features/market-groups";
+import type { SignalSeries } from "./features/signal-features";
 import {
 	type AnalystOutput,
 	cleanCandles,
 	inferenceEngine,
 	type PolicyGenome,
+	replaySteps,
 	type SimulatorParams,
 	simulatorWallet,
 } from "./replay";
@@ -579,17 +578,17 @@ type SectorReplay = SegmentRatios & {
 
 /** The test steps of each asset by timestamp, pausing after each asset. */
 function* stepMaps(
-	assets: readonly { candles: CandleData[]; signals?: SignalSeries }[],
+	assets: readonly {
+		candles: CandleData[];
+		signals?: SignalSeries;
+		records?: MarketRecords;
+		normalization?: Record<string, unknown>;
+	}[],
 	testFrom: number
 ): Sliced<Map<number, CandleStep>[]> {
 	const maps: Map<number, CandleStep>[] = [];
 	for (const asset of assets) {
-		const cleaned = cleanCandles(asset.candles);
-		const steps = withSignalInputs(
-			candleSteps(cleaned, testFrom),
-			cleaned,
-			asset.signals
-		);
+		const steps = replaySteps(cleanCandles(asset.candles), testFrom, asset);
 		maps.push(new Map(steps.map((step) => [step.timestamp, step])));
 		// shortcut: one asset's candleSteps (~0.3 s at full CPU on 145k bars) runs unsliced, slice it if it nears the liveness.
 		yield;
@@ -606,6 +605,14 @@ export function* replaySectorsSliced(input: {
 			candles: CandleData[];
 			/** Set for an analyst with signal inputs (ADR-0081 §5). */
 			signals?: SignalSeries;
+			/** Set for an analyst that reads the market groups (ADR-0099), with the records of the window. */
+			records?: MarketRecords;
+			/**
+			 * Analyst manifest `normalization`, set for a decision: its `candle`
+			 * statistics are continued over the window (issue #5135). Unset in an
+			 * evaluation, which normalises from the window's first candle (ADR-0030).
+			 */
+			normalization?: Record<string, unknown>;
 		}[];
 		manager: SectorNetwork;
 		pooling: PoolingMode;

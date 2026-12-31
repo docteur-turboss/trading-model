@@ -30,6 +30,10 @@ import type {
 	ModelPublisherPort,
 	StoredModelRef,
 } from "../domain/ports/model-publisher.port";
+import type {
+	TrainingRunner,
+	TrainingSessionResult,
+} from "../domain/ports/training-runner.port";
 import { validateTrainingPrerequisites } from "../domain/training-prerequisite-validator";
 import type { TrainingSettings } from "../domain/training-settings";
 import {
@@ -45,7 +49,6 @@ import type {
 } from "../domain/training-types";
 import { type LastModel, ModelArtifactService } from "./model-artifact-service";
 import { SectorHierarchy } from "./sector-hierarchy";
-import type { TrainingRunner, TrainingSessionResult } from "./training-session";
 
 export type { BestAgentSummary };
 

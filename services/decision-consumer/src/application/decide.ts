@@ -4,7 +4,6 @@ import {
 	ALLOCATOR_MODEL_SYMBOL,
 	type Intent,
 	type IntentResult,
-	worstPriceFactor,
 } from "@trading-model/contracts/order-intent";
 import { expectedInputDim } from "@trading-model/model-runtime/agent/decision-events";
 import { isConsistentCandle } from "@trading-model/model-runtime/features/feature-builder";
@@ -12,7 +11,7 @@ import { MARKET_LOOKBACK_BARS } from "@trading-model/model-runtime/features/mark
 import {
 	manifestSignals,
 	type SignalSeries,
-	signalFieldNames,
+	unfedInputs,
 } from "@trading-model/model-runtime/features/signal-features";
 import type { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
 import type { ModelArtifactReader } from "@trading-model/model-runtime/model-artifact-reader";
@@ -37,11 +36,14 @@ import {
 	decisionId,
 	floor8,
 	type Held,
+	type HighWater,
 	holdReason,
 	MIN_GAP_FRACTION,
-	type orderLimitsFromEnv,
+	nextHighWater,
+	type OrderLimits,
 	type PromotedModel,
 	sized,
+	sliceSize,
 } from "../domain/decision";
 
 import {
@@ -106,14 +108,8 @@ interface Deps {
 		update(version: string, state: HighWater): Promise<number>;
 	};
 	/** Per-order caps of risk-execution (same limits): a larger gap is split into several orders. */
-	orderLimits: ReturnType<typeof orderLimitsFromEnv>;
+	orderLimits: OrderLimits;
 	now?: () => number;
-}
-
-interface HighWater {
-	peak: number;
-	equity: number;
-	bar: number;
 }
 
 /** The dependencies of a pass and the state it keeps between passes. */
@@ -194,15 +190,13 @@ async function load(
 		refuse(signals);
 		return undefined;
 	}
-	const { network } = manifest.genome;
 	const market = expectedInputDim(
 		manifest.genome.rl.horizon,
 		manifest.features?.fields
 	);
 	const { marketGroups } = market;
 	if (
-		network.inputDim !==
-		market.dim + signalFieldNames(signals?.keys ?? []).length
+		unfedInputs(manifest.genome.network.inputDim, market.dim, signals?.keys)
 	) {
 		refuse("incompatible-features");
 		return undefined;
@@ -227,7 +221,7 @@ async function load(
 	return value;
 }
 
-/** Signals of `spec` up to the close of `bar`; a failed read is counted and answers undefined: no decision on the bar. */
+/** Signals of `spec` up to the close of `bar`; a failed read is logged and answers undefined: the caller skips the bar. */
 async function readSignals(
 	ctx: Ctx,
 	model: PromotedModel,
@@ -250,7 +244,6 @@ async function readSignals(
 			...model,
 			error: normalizeError(error),
 		});
-		skip(ctx, model, "signals-unavailable");
 		return undefined;
 	}
 }
@@ -261,29 +254,11 @@ const MAX_CONSECUTIVE_DUPLICATES = 20;
 async function sendSlices(
 	ctx: Ctx,
 	model: PromotedModel,
-	{
-		symbol,
-		bar,
-		side,
-		quantity,
-		price,
-	}: {
-		symbol: string;
-		bar: number;
-		side: Intent["side"];
-		quantity: number;
-		price: number;
-	}
+	{ symbol, bar, price }: { symbol: string; bar: number; price: number },
+	side: Intent["side"],
+	quantity: number
 ): Promise<{ remaining: number; reason: string }> {
-	// Slices of at most the per-order caps, valued at the worst price risk-execution can check (no limit price is sent).
-	const { orderNotionalPct, priceBandPct, maxQuantity } = ctx.deps.orderLimits;
-	const slice = floor8(
-		Math.min(
-			(orderNotionalPct * ctx.deps.allocatedCapital) /
-				(price * worstPriceFactor(priceBandPct)),
-			maxQuantity[symbol] ?? Number.POSITIVE_INFINITY
-		)
-	);
+	const slice = sliceSize(ctx.deps, symbol, price);
 	// A cap rounded down to 0 sends nothing: Intent.parse would refuse a zero quantity on every pass.
 	let remaining = slice > 0 ? quantity : 0;
 	const done = ctx.slicesSent.get(symbol);
@@ -385,16 +360,10 @@ async function trade(
 	DECISION_BAR_TO_SEND_SECONDS.observe(
 		(ctx.now() - bar - order.intervalMs) / 1000
 	);
-	const { remaining, reason } = await sendSlices(ctx, model, {
-		symbol,
-		bar,
-		side,
-		quantity,
-		price,
-	});
+	const sent = await sendSlices(ctx, model, order, side, quantity);
 	return {
-		shortfall: floor8(Math.abs(gap) - quantity + remaining),
-		reason: reason || "sized",
+		shortfall: floor8(Math.abs(gap) - quantity + sent.remaining),
+		reason: sent.reason || "sized",
 	};
 }
 
@@ -428,19 +397,21 @@ async function decide(
 			? Math.max(ctx.deps.windowBars, MARKET_LOOKBACK_BARS)
 			: ctx.deps.windowBars;
 	const from = bar - bars * intervalMs;
-	const candles = await read(from);
-	const records = current.marketGroups
-		? await ctx.deps.scraper.marketRecords(
-				model.symbol,
-				from,
-				bar + intervalMs,
-				AbortSignal.timeout(SCRAPER_READ_TIMEOUT_MS)
-			)
-		: undefined;
-	const signals =
+	const [candles, records, signals] = await Promise.all([
+		read(from),
+		current.marketGroups
+			? ctx.deps.scraper.marketRecords(
+					model.symbol,
+					from,
+					bar + intervalMs,
+					AbortSignal.timeout(SCRAPER_READ_TIMEOUT_MS)
+				)
+			: undefined,
 		current.signals &&
-		(await readSignals(ctx, model, current.signals, bar + intervalMs));
+			readSignals(ctx, model, current.signals, bar + intervalMs),
+	]);
 	if (current.signals && !signals) {
+		skip(ctx, model, "signals-unavailable");
 		return;
 	}
 	const decision = decideOnLastBar({
@@ -454,6 +425,7 @@ async function decide(
 		candles,
 		records,
 		signals,
+		normalization: manifest.normalization,
 	});
 	// Too few bars after the last gap, or the bar is not usable: try again on the next pass.
 	if (!decision || decision.barTimestamp !== bar) {
@@ -495,23 +467,42 @@ async function decideHierarchy(
 	if (bar === undefined) {
 		return;
 	}
-	const symbols = hierarchySymbols(hierarchy);
-	const candles = new Map(
-		await Promise.all(
-			symbols.map(
-				async (symbol) =>
-					[
-						symbol,
-						await ctx.deps.scraper.candles(
+	const assets = hierarchy.sectors.flatMap((sector) => sector.assets);
+	// As for one model: the market groups need their fixed history (one-minute analysts only have them).
+	const bars =
+		assets.some((asset) => asset.marketGroups) && intervalMs === 60_000
+			? Math.max(ctx.deps.windowBars, MARKET_LOOKBACK_BARS)
+			: ctx.deps.windowBars;
+	const from = bar - bars * intervalMs;
+	const timeout = () => AbortSignal.timeout(SCRAPER_READ_TIMEOUT_MS);
+	const read = await Promise.all(
+		hierarchySymbols(hierarchy).map(
+			async (symbol, idx) =>
+				[
+					symbol,
+					...(await Promise.all([
+						ctx.deps.scraper.candles(
 							symbol,
-							bar - ctx.deps.windowBars * intervalMs,
+							from,
 							bar + intervalMs,
 							intervalMs,
-							AbortSignal.timeout(SCRAPER_READ_TIMEOUT_MS)
+							timeout()
 						),
-					] as const
-			)
+						assets[idx].marketGroups
+							? ctx.deps.scraper.marketRecords(
+									symbol,
+									from,
+									bar + intervalMs,
+									timeout()
+								)
+							: undefined,
+					])),
+				] as const
 		)
+	);
+	const candles = new Map(read.map(([symbol, rows]) => [symbol, rows]));
+	const records = new Map(
+		read.flatMap(([symbol, , groups]) => (groups ? [[symbol, groups]] : []))
 	);
 	// Every asset must have the bar: replaySectors plays the bars they all share.
 	if (
@@ -522,14 +513,17 @@ async function decideHierarchy(
 		skip(ctx, model, "missing-bar");
 		return;
 	}
-	const signals = new Map<string, SignalSeries>();
-	for (const { symbol, spec } of hierarchySignals(hierarchy)) {
-		const series = await readSignals(ctx, model, spec, bar + intervalMs);
-		if (!series) {
-			return;
-		}
-		signals.set(symbol, series);
+	const loaded = await Promise.all(
+		hierarchySignals(hierarchy).map(
+			async ({ symbol, spec }) =>
+				[symbol, await readSignals(ctx, model, spec, bar + intervalMs)] as const
+		)
+	);
+	if (loaded.some(([, series]) => !series)) {
+		skip(ctx, model, "signals-unavailable");
+		return;
 	}
+	const signals = new Map(loaded as [string, SignalSeries][]);
 	const start = await highWater.read(model.version);
 	if (start === undefined) {
 		skip(ctx, model, "high-water-lost");
@@ -540,6 +534,7 @@ async function decideHierarchy(
 		candles,
 		capital: ctx.deps.allocatedCapital,
 		signals,
+		records,
 		...start,
 	});
 	// replaySectors cleans the candles: its last bar may be an earlier one.
@@ -552,12 +547,7 @@ async function decideHierarchy(
 		return;
 	}
 	// Bars after start.bar only: a replica that ran this bar first already stored its equity.
-	const equity = start.equity * growth;
-	await highWater.update(model.version, {
-		bar,
-		equity,
-		peak: Math.max(start.peak, equity),
-	});
+	await highWater.update(model.version, nextHighWater(start, bar, growth));
 	for (const { symbol, share } of shares) {
 		const rows = candles.get(symbol) ?? [];
 		const price = Number(rows[rows.length - 1]?.close);
@@ -583,16 +573,17 @@ async function decideHierarchy(
 	markDecided(ctx, model.symbol, bar);
 }
 
-/** Loads, audits (fail closed) and decides the allocator; answers the symbols it decides. */
+/** Loads, audits (fail closed) and decides the allocator; its symbols join `covered` once loaded, even if the bar then fails. */
 async function runAllocator(
 	ctx: Ctx,
 	model: PromotedModel,
-	highWater: NonNullable<Deps["highWater"]>
+	highWater: NonNullable<Deps["highWater"]>,
+	covered: Set<string>
 ) {
 	let hierarchy = ctx.hierarchies.get(model.symbol);
 	if (!hierarchy) {
 		if (ctx.refused.get(model.symbol) === model.version) {
-			return [];
+			return;
 		}
 		const result = await loadHierarchy(ctx.deps.trainer, model).catch(
 			(error: unknown) => {
@@ -609,14 +600,16 @@ async function runAllocator(
 		if (typeof result === "string") {
 			ctx.refused.set(model.symbol, model.version);
 			skip(ctx, model, result);
-			return [];
+			return;
 		}
 		hierarchy = result;
 		ctx.hierarchies.set(model.symbol, hierarchy);
 	}
+	for (const symbol of hierarchySymbols(hierarchy)) {
+		covered.add(symbol);
+	}
 	await auditOnce(ctx, model, hierarchy.manifest.weights.sha256);
 	await decideHierarchy(ctx, model, hierarchy, highWater);
-	return hierarchySymbols(hierarchy);
 }
 
 /**
@@ -656,11 +649,9 @@ export function createDecisionTick(deps: Deps) {
 		const covered = new Set<string>();
 		for (const model of deps.promoted) {
 			if (highWater && model.symbol === ALLOCATOR_MODEL_SYMBOL) {
-				await guarded(model, async () => {
-					for (const symbol of await runAllocator(ctx, model, highWater)) {
-						covered.add(symbol);
-					}
-				});
+				await guarded(model, () =>
+					runAllocator(ctx, model, highWater, covered)
+				);
 			}
 		}
 		// Models of one symbol stay in order (its sends and `decided` mark); symbols run in parallel.

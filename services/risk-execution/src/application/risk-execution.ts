@@ -133,22 +133,6 @@ export class RiskExecution {
 				}
 			}
 			await this._orders.reconcile();
-			const ks = ctx.state.killSwitch;
-			for (const order of orders.filter(
-				(order) => order.status === "accepted"
-			)) {
-				// Its pre-trade checks are stale, the broker is not reconciled or a switch is on: never sent late (ADR-0064 §7).
-				if (
-					now - order.createdAt > this._d.limits.maxIntentAgeMs ||
-					!ctx.ready ||
-					ks.global ||
-					ks.symbols[order.symbol]
-				) {
-					ctx.move(order, "expired");
-				} else {
-					await this._orders.submit(order);
-				}
-			}
 			await ctx.save();
 		});
 	}

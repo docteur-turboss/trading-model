@@ -32,6 +32,7 @@ Clone, `.env`, first start and a 10-minute walkthrough: [Quick Start](docs/getti
 | `audit-logger`          | 8450 | Immutable event traceability (hash-chained audit trail)        |
 | `edge-proxy`            | 8449 | nginx: external HTTP entry, `/v<major>` → api-gateway over mTLS      |
 | `risk-execution`        | 8454 | Order flow owner of ADR-0064: pre-trade checks, kill switch, lifecycle, simulated broker (paper only, no live adapter) |
+| `admin-interface`       | 8455 | Owner admin page, static files only for now (ADR-0100) |
 | `model-evaluator`       | 8453 | Offline check of trained models on each `training.model.published` (ADR-0049); records one evaluation per model, never promotes |
 | `decision-consumer`     | —    | Paper decisions of the promoted models (`PROMOTED_MODELS`) on each closed bar, intents to `risk-execution` (ADR-0087) |
 
@@ -53,18 +54,13 @@ Clone, `.env`, first start and a 10-minute walkthrough: [Quick Start](docs/getti
 ## Commands
 
 ```bash
-bun install --frozen-lockfile                       # Install all workspace dependencies
-bun run build                # Build the shared packages in dependency order
-bun run build:ts             # Full build (packages + every service)
-bun run lint                 # Biome check across the monorepo
-bun run test        # All workspace tests
-bun run test:coverage        # All tests with coverage
-bun run test:contract        # Cross-service contracts (real producer/client code → real consumer/server code)
-bun run api:check            # Documented routes vs the real routes
-bun run test:e2e             # E2E tests (requires Docker Compose up)
-bun run docs:generate        # TypeDoc HTML
-# Release: see docs/contributing/release.md (bun run release, tag vX.Y.Z → "Release" workflow)
+bun install --frozen-lockfile   # Install all workspace dependencies
+bun run build                   # Build the shared packages
+bun run test                    # Run all workspace tests
+bun run lint                    # Biome check across the monorepo
 ```
+
+Full list: [AGENTS.md](AGENTS.md).
 
 ## Deployment
 
@@ -107,14 +103,7 @@ The pre-push git hook is `.husky/pre-push`.
 
 ## Status
 
-**Pre-production — improvements needed before production use.** While the architecture and core services are functional, several areas require hardening before this is ready for production workloads:
-
-- [ ] Full audit of error handling and retry logic across all services
-- [ ] Load testing under realistic market conditions
-- [ ] Security review of all inter-service communication paths
-- [ ] Performance benchmarking and resource profiling
-
-See [GitHub Releases](https://github.com/docteur-turboss/trading-model/releases) for version history (CHANGELOG.md was removed: #3172).
+Paper trading on staging only ([ADR-0098](docs/adr/0098-production-server-purchase-waits-for-measured-return.md)); trainer measured until 2027-02-28 ([ADR-0097](docs/adr/0097-trainer-measurement-gate-until-2027-02-28.md)). See [GitHub Releases](https://github.com/docteur-turboss/trading-model/releases) for version history (CHANGELOG.md was removed: #3172).
 
 ## License
 

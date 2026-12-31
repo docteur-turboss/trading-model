@@ -5,8 +5,11 @@ import {
 	buildFeatures,
 	candleSteps,
 	createCandleNorms,
+	savedCandleNorms,
+	updateCandleNorms,
 } from "../../../src/features/feature-builder";
 import { NormalizationStats } from "../../../src/features/normalization-stats";
+import { makePRNG } from "../../../src/prng";
 import { candle } from "../fixtures";
 
 function build(candles: CandleData[], close = new NormalizationStats()) {
@@ -63,6 +66,42 @@ describe("candleSteps", () => {
 
 		expect(candleSteps(candles, from)).toEqual(
 			candleSteps(candles).filter((step) => step.timestamp >= from)
+		);
+	});
+});
+
+describe("train/serve parity (issue #5097)", () => {
+	const random = makePRNG(7);
+	let close = 100;
+	// TRAINER_DATA_WINDOW bars, served on DECISION_WINDOW_BARS.
+	const training = Array.from({ length: 145_000 }, (_, i) => {
+		const open = close;
+		close = open * (1 + (random() - 0.5) * 0.01);
+		return candle(i, open, close, 1000 + random() * 500, 0.1);
+	});
+	const trainingNorms = createCandleNorms();
+	for (const bar of training) {
+		updateCandleNorms(trainingNorms, bar);
+	}
+	// The manifest `normalization`, as the trainer writes it.
+	const manifest = JSON.parse(JSON.stringify({ candle: trainingNorms }));
+	const lastFeatures = (steps: ReturnType<typeof candleSteps>) =>
+		steps[steps.length - 1].features.toFloat32Array();
+	const gap = (a: Float32Array, b: Float32Array) =>
+		Math.max(...a.map((value, i) => Math.abs(value - b[i])));
+	const trained = lastFeatures(candleSteps(training));
+	const window = training.slice(-500);
+
+	test("a 500-bar decision window gives the last training bar its training features", () => {
+		const served = candleSteps(window, undefined, savedCandleNorms(manifest));
+
+		expect(gap(lastFeatures(served), trained)).toBeLessThan(0.01);
+		expect(gap(lastFeatures(candleSteps(window)), trained)).toBeGreaterThan(1);
+	});
+
+	test("a manifest without candle statistics normalises on the window", () => {
+		expect(candleSteps(window, undefined, savedCandleNorms({}))).toEqual(
+			candleSteps(window)
 		);
 	});
 });

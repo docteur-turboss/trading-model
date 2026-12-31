@@ -14,7 +14,7 @@ bun run deps:check              # knip (knip.json): every import declared, src i
 bun run api:check               # Documented routes reach real routes + every service-to-service route has a caller, no WebSocket server (ADR-0029)
 bun run api:write               # Generate the OpenAPI into docs/services/openapi/ (git-ignored, ADR-0021)
 bun run contracts:check          # Bus message JSON Schema snapshot (docs/services/events/schemas.json) up to date; contracts:write regenerates, contracts:compat compares with the last release tag (ADR-0061)
-bun run test:contract           # Cross-service contracts, real code on both sides: messages (publisher → bus → subscriber, in process), dead letters
+bun run test:contract           # Cross-service contracts, real code on both sides: messages (publisher → bus → subscriber, in process)
 bun run arch:check              # dependency-cruiser (.dependency-cruiser.cjs): no runtime import cycle, every src file reachable from a service main/bin, layer rules (ADR-0015), no deep or self package import, packages in build order (ADR-0016, ADR-0029)
 bun run compose-ports:check   # Gate: fails when a docker-compose*.yml publishes a port without host 127.0.0.1 (short or long form); the E2E job also checks `docker ps` after start (issue #844); also fails when `tests/load/docker-compose.isolate.yml` does not list exactly the services of `docker-compose.yml` (+ `binance-stub`, issue #3772)
 bun run config:check            # Gate: fails on an env var no deployment sets that gates code, read but never parsed, or with no row in `docs/deployment/ENV.md`, or a compose `${X:?}` with no uncommented `X=` line (may be empty) in `.env.example` (ADR-0029)
@@ -30,7 +30,7 @@ bun run release:test            # Version/base cases of release.mjs (--prereleas
 ## Monorepo layout
 
 - `packages/` — 6 shared libraries under `@trading-model/*` scope: `primitives`, `contracts`, `model-runtime`, `persistence`, `runtime-http`, `messaging-client`
-- `services/` — 7 microservices (flat npm names, no scope). Every `src` file must be reachable from a service `main` or `bin` (operator CLIs such as audit-logger `chain-cli` go in `bin`): `arch:check` (ADR-0029). No frontend: `admin-interface` was removed (ADR-0018)
+- `services/` — 7 microservices (flat npm names, no scope). Every `src` file must be reachable from a service `main` or `bin` (operator CLIs such as audit-logger `chain-cli` go in `bin`): `arch:check` (ADR-0029). No frontend yet: `admin-interface` was removed (ADR-0018), its return is decided in ADR-0100 (step issues #5200 to #5240)
 - All linked via bun workspaces (`packages/*` and `services/*`)
 - **No cyclic dependencies**: `primitives` (zero deps) and `contracts` are the foundations — never import `@trading-model/runtime-http` or any higher package from them
 
@@ -91,7 +91,7 @@ Services can then be built in any order. The root `bun run build` builds the pac
 ## Docker Compose
 
 - 20+ containers with health-check-based startup ordering
-- No frontend (ADR-0018). External HTTP enters through `edge-proxy`: see [DOCKER.md](docs/deployment/DOCKER.md#edge-proxy). `edge-proxy` is the only caller the gateway ACL allows. The gateway only proxies the routes of `PUBLIC_ROUTES` (`services/api-gateway/src/shared/public-routes.ts`, source of the OpenAPI): it calls services with its own SVID, so a service-to-service route must never be added there
+- No frontend yet (ADR-0018, superseded by ADR-0100: `admin-interface`, owner only, behind Cloudflare Access). External HTTP enters through `edge-proxy`: see [DOCKER.md](docs/deployment/DOCKER.md#edge-proxy). `edge-proxy` is the only caller the gateway ACL allows. The gateway only proxies the routes of `PUBLIC_ROUTES` (`services/api-gateway/src/shared/public-routes.ts`, source of the OpenAPI): it calls services with its own SVID, so a service-to-service route must never be added there
 - All services expose HTTPS on container port 3000
 - mTLS with SPIFFE certificates (ADR-0011), mandatory: URI SAN `spiffe://trading-model.local/ns/<ns>/sa/<service>` + DNS SAN `<service>`, files `/var/run/secrets/spiffe.io/{tls.crt,tls.key,ca.crt}`. K8s: inline volume `csi.cert-manager.io` (chart helper `tm.spiffe`) from the namespace CA Issuer `spiffe-ca` (`deploy/k8s/infra/spiffe-ca.yaml`), 1 h, renewed 20 min before expiry; the driver (`deploy/k8s/csi-driver/values.yaml`) is applied by `release.sh cluster-prereqs`. Compose: the one-shot `certs` service (`deploy/compose/certs.sh`) writes a dev CA (volume `spiffe-ca`, never committed) and one certificate per workload into its `svid-<x>` volume. The application namespace enforces the `restricted` Pod Security profile: alloy and node-exporter live in the privileged `trading-model-node` namespace (`deploy/k8s/node-agents`, through `overlays/<env>/node-agents`)
 - Service images build with bun but run on **Node**: Bun exposes neither the peer certificate on HTTPS request sockets nor `server.setSecureContext`, which caller identity and SVID rotation need

@@ -20,6 +20,7 @@ import type { ObjectiveVector } from "./pareto/domination";
 import type { PopulationMeta } from "./pareto/nsga2";
 import { buildParetoFronts, sortPopulation } from "./pareto-processor";
 import { createInitialPopulation } from "./population-builder";
+import { encoded } from "./rl-backend";
 import { rotatingWindowSets } from "./shared-trunk";
 import { type DeepReadonly, deepFreeze } from "./shared-types";
 import { StagnationTracker } from "./stagnation-tracker";
@@ -72,7 +73,7 @@ export class GenerationProcessor {
 		this._population = createInitialPopulation(
 			ctrl,
 			this._cfg.eventDriven,
-			step && step.features.toFloat32Array().length + AGENT_STATE_DIM,
+			step && encoded(step.features).length + AGENT_STATE_DIM,
 			this._cfg.inputGroups?.length
 		);
 		this._generation = 0;

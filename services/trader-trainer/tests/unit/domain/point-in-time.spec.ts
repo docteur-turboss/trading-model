@@ -4,7 +4,7 @@ import { MarketDataBuffer } from "../../../src/domain/market-data-buffer";
 import { SYMBOL, waveCandle } from "../../support/data-wave";
 
 // ADR-0030: a candle's features read only what was known at its close.
-// ADR-0078: the candle window is their only source.
+// The stored market data is their only source.
 function bufferWith(candles: number, marketGroups = false): MarketDataBuffer {
 	const buffer = new MarketDataBuffer({ marketGroups });
 	for (let idx = 0; idx < candles; idx++) {
@@ -18,7 +18,7 @@ const features = (buffer: MarketDataBuffer) =>
 		.buildMarketSteps(SYMBOL)
 		.map((step) => Array.from(step.features.toFloat32Array()));
 
-describe("point-in-time features (ADR-0030, ADR-0078)", () => {
+describe("point-in-time features (ADR-0030)", () => {
 	it("leaves every past step unchanged when later data arrives", () => {
 		const past = features(bufferWith(20));
 		const later = features(bufferWith(40)).slice(0, past.length);

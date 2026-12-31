@@ -35,6 +35,7 @@ import {
 	QLEARNING_TRAIN_ERRORS,
 	STAGNATION_GENERATIONS,
 	TIME_BUDGET_STOPS_TOTAL,
+	WORKER_HEAP_USED_BYTES,
 } from "./metrics";
 
 const PROMETHEUS_GA_TELEMETRY: GaTelemetry = {
@@ -53,10 +54,10 @@ const PROMETHEUS_GA_TELEMETRY: GaTelemetry = {
 	timeBudgetExceeded() {
 		TIME_BUDGET_STOPS_TOTAL.inc();
 	},
+	workerHeapUsed(bytes) {
+		WORKER_HEAP_USED_BYTES.set(bytes);
+	},
 };
-
-/** How far back from the session instant the signal window reaches. */
-const SIGNAL_WINDOW_MS = 30 * 24 * 3_600_000;
 
 export function createTraderTrainerContainer(
 	settings: typeof ENV,
@@ -203,7 +204,6 @@ export function createTraderTrainerContainer(
 		signals: {
 			history: signalHistory,
 			assets: symbolAssets,
-			windowMs: SIGNAL_WINDOW_MS,
 		},
 		daily: new Set(dailyCosts.keys()),
 		sharedTrunk: settings.FEATURE_SHARED_TRUNK ? symbols : undefined,

@@ -26,7 +26,7 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0015](./0015-hexagonal-layering-completion.md) | Hexagonal Layering Completion Across Services | Accepted | 2026-10 |
 | [ADR-0016](./0016-shared-contracts-ownership.md) | Shared Contracts Owned by `@trading-model/contracts` and Manifest-Checked Dependencies | Accepted | 2026-10 |
 | [ADR-0017](./0017-no-swallowed-errors.md) | No Swallowed Errors — Lint Rule, GritQL Plugin and Review Criterion | Accepted | 2026-10 |
-| [ADR-0018](./0018-temporary-frontend-removal.md) | Temporary Removal of the Admin Frontend (`admin-interface`) | Accepted | 2026-10 |
+| [ADR-0018](./0018-temporary-frontend-removal.md) | Temporary Removal of the Admin Frontend (`admin-interface`) | Superseded by ADR-0100 | 2026-10 |
 | ADR-0019 | Message Broker As Built — HTTP Pub/Sub Without Message Persistence | Deleted (superseded by ADR-0048, then ADR-0073) | 2026-10 |
 | ADR-0020 | Database Topology As Deployed — MySQL | Deleted (superseded by ADR-0085) | 2026-10 |
 | [ADR-0021](./0021-http-api-schemas-and-generated-openapi.md) | HTTP API Schemas Owned by Services, OpenAPI Generated From Zod | Accepted | 2026-10 |
@@ -107,6 +107,7 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0097](./0097-trainer-measurement-gate-until-2027-02-28.md) | Trainer Measured Until 2027-02-28, Then Frozen Without an Admissible Model | Accepted | 2026-12 |
 | [ADR-0098](./0098-production-server-purchase-waits-for-measured-return.md) | The Production Server Purchase Waits for a Measured Net Return | Accepted | 2026-12 |
 | [ADR-0099](./0099-trainer-inputs-from-order-book-trades-and-higher-candles.md) | The Trainer May Also Read the Order Book, Trades and Higher-Cadence Candles | Accepted | 2026-12 |
+| [ADR-0100](./0100-admin-interface-for-the-owner.md) | An Admin Interface for the Owner, Observation Plus Three Maintenance Actions | Accepted | 2026-12 |
 
 **Numbering gaps.** ADR-0014 and ADR-0028 never existed; do not reuse them.
 

@@ -55,7 +55,7 @@ export function marketInputDim(horizon: HorizonGenome): number {
 /**
  * Network inputs of a replayed genome: {@link marketInputDim}, plus the market
  * groups (ADR-0099) when the manifest `fields` carry them. More inputs than
- * that are signal inputs, which no replay feeds.
+ * that are signal inputs, which the caller loads.
  */
 export function expectedInputDim(
 	horizon: HorizonGenome,

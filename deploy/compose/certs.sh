@@ -16,7 +16,7 @@ fi
 # <volume suffix>:<SPIFFE service name>
 for pair in scraper:financial-scraper trainer:trader-trainer gateway:api-gateway audit:audit-logger \
 	evaluator:model-evaluator risk:risk-execution decision:decision-consumer edge:edge-proxy \
-	prometheus:prometheus blackbox:blackbox-exporter; do
+	prometheus:prometheus blackbox:blackbox-exporter admin:admin-interface; do
 	dir="/out/${pair%%:*}" name="${pair#*:}"
 	if [ -s "$dir/tls.crt" ] && [ "$(cat "$CA/ca.crt")" = "$(cat "$dir/ca.crt")" ] &&
 		openssl x509 -in "$dir/tls.crt" -noout -checkend 604800 >/dev/null; then

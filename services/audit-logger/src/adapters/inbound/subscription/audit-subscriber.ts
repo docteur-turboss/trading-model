@@ -6,7 +6,7 @@ import {
 } from "../../outbound/persistence/audit-document-builder";
 import type { AuditRepository } from "../../outbound/persistence/audit-repository";
 
-/** Records each message of the audited topics (the bus delivers at least once; a redelivery with the same messageId is skipped upstream). */
+/** Records each message of the audited topics (the bus delivers at least once; a redelivery with the same messageId is skipped by the repository insert). */
 export function createMessageHandler(
 	auditRepo: AuditRepository,
 	auditRetentionDays: number

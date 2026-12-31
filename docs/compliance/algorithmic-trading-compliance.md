@@ -29,7 +29,7 @@ The platform must demonstrate that algorithmic trading systems conform to specif
 |---|---|---|
 | **Market data integrity** — input validation and sanitisation | No schema validation of Binance responses: the normalizers check candles (invalid ones dropped) and aggregate trades, prices and volumes must be finite and non-negative (`services/financial-scraper/src/adapters/outbound/binance/normalizers/`) | Unit tests (`services/financial-scraper/tests/unit/adapters/outbound/binance/`) |
 | **Agent behaviour bounds** — max exposure only | `maxExposureFraction` (0.1, manifest `riskLimits`) reduces a buy to that fraction of the initial cash at the fill price (refused only when nothing is left) (`packages/model-runtime/src/env/multi-asset-wallet.ts`, validated in `wallet-config.ts`). No order frequency limit in this wallet | Unit tests |
-| **Order generation validation** — no erroneous orders | Training operates in simulation mode only; no real order execution | N/A (simulation only) |
+| **Order generation validation** — no erroneous orders | Training is simulation only; `risk-execution` pre-trade control on paper orders, see §4.1 | Paper only, no live adapter |
 | **Kill functionality** — ability to halt trading | Implemented in `risk-execution`, paper only, see [Loss Limits and Kill Switch Policy](risk-limits-policy.md) §8 (Status) | ⚠️ Paper only, no live adapter |
 
 ### 3.2 Stress Testing (Art. 5)
@@ -96,7 +96,7 @@ When transitioning from research/simulation to production algorithmic trading, t
 | 4 | Implement kill switch functionality | Implemented in `risk-execution` (paper): [Loss Limits and Kill Switch Policy](risk-limits-policy.md) §8. The volume of its event outbox must be backed up (#1933) |
 | 5 | Annual RTS 6 conformance testing | Schedule via CI/CD pipeline |
 | 6 | MiCA Title VI market abuse assessment of the agents (crypto-assets) and MAR suspicious transaction reporting (financial instruments) | Integrate audit-logger with regulatory reporting |
-| 7 | Maintain algorithmic trading register | See [data-processing-register.md](data-processing-register.md) |
+| 7 | Maintain algorithmic trading register | None for paper: MiFID II / MAR not applicable ([compliance-framework.md](compliance-framework.md)) |
 | 8 | Ensure latency monitoring | Implement Prometheus metrics for agent inference time |
 | 9 | Establish Binance terms of use for trading on `api.binance.com`, and Twelve Data terms (rank 2 `non-commercial`) for any commercial use | Not established, see [third-party-dpas.md](third-party-dpas.md) |
 | 10 | Annual review of this document | Last review 2026-11-19 |

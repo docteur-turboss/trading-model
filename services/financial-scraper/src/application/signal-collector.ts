@@ -592,7 +592,9 @@ export class SignalCollector {
 					source.id,
 					subject,
 					String(observation.payload.metric),
-					observation.key
+					source.revisions === "append"
+						? `${observation.key}|${observation.payload.value}`
+						: observation.key
 				),
 				schemaVersion: SIGNAL_SCHEMA_VERSION,
 				sourceId: source.id,

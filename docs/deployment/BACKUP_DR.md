@@ -312,7 +312,7 @@ and Prometheus scrapes them (job `backup-metrics`).
 
 | Alert                     | Fires when                                                                   |
 | ------------------------- | ---------------------------------------------------------------------------- |
-| `BackupFailed`            | a component's last success is older than 25 h                                |
+| `BackupFailed`            | a component's last success (off-site copies aside) is older than 25 h       |
 | `BackupComponentMissing`  | a component (mysql, checkpoints, risk on K8s) reports nothing |
 | `BackupJobStale`          | the job has not run for 26 h                                                 |
 | `BackupIncrementalStale`  | a binlog archive, a checkpoints or a risk copy last succeeded more than 2 h ago |
@@ -564,12 +564,6 @@ credentials of the cloud account (not the ones stored in the cluster);
    fetch from it by setting `BACKUP_S3_BUCKET` and the `AWS_*` / `RCLONE_S3_*`
    variables of `scripts/fetch-offsite.sh` to its values. The anchor bucket has
    no replica.
-
-   > **Accepted risk (2026-11-22, issue #1943):** no second provider is
-   > configured; losing the only off-site store together with the cluster loses
-   > every restorable backup. Postponed to the production launch (issue #1148):
-   > fill `BACKUP_S3_SECONDARY_*` before the first production deploy
-   > (enforced by `scripts/backup-config-check.sh`, issue #2599).
 
    If reachable:
    - keep the **same buckets**: Object Lock (compliance mode; 30 days

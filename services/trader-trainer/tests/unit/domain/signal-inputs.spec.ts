@@ -1,12 +1,12 @@
 import type { Signal } from "@trading-model/contracts/wire/signals";
 import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
-import { candleSteps } from "@trading-model/model-runtime/features/feature-builder";
 import {
-	manifestSignals,
-	withSignalInputs,
-} from "@trading-model/model-runtime/features/signal-features";
-import { cleanCandles } from "@trading-model/model-runtime/replay";
+	MARKET_GROUP_FIELDS,
+	summarizeTradeBar,
+} from "@trading-model/model-runtime/features/market-groups";
+import { manifestSignals } from "@trading-model/model-runtime/features/signal-features";
+import { cleanCandles, replaySteps } from "@trading-model/model-runtime/replay";
 import {
 	eventInputLayout,
 	NETWORK_INPUT_LAYOUT,
@@ -35,8 +35,12 @@ function signal(observedAtMs: number, value: number, confidence = 0.8): Signal {
 	} as unknown as Signal;
 }
 
-function bufferWith(signalKeys: string[], signals: Signal[]): MarketDataBuffer {
-	const buffer = new MarketDataBuffer({ signalKeys });
+function bufferWith(
+	signalKeys: string[],
+	signals: Signal[],
+	marketGroups = false
+): MarketDataBuffer {
+	const buffer = new MarketDataBuffer({ signalKeys, marketGroups });
 	for (let idx = 0; idx < CANDLES; idx++) {
 		buffer.addCandle(SYMBOL, waveCandle(idx));
 	}
@@ -94,41 +98,69 @@ describe("signal inputs (ADR-0081)", () => {
 		expect(norms[KEY]).toEqual({ mean: 10, std: 1 });
 	});
 
-	it("gives the replay the input vectors of the trainer's test steps, from the manifest fields and statistics (ADR-0081 §5)", () => {
-		const signals = Array.from({ length: CANDLES }, (_u, idx) =>
-			signal(closeOf(idx) + 7, idx % 5, 0.5)
-		);
-		const buffer = bufferWith([KEY, "ETH:social:pageviews"], signals);
-		const test = buffer.getAllWindows(SYMBOL)?.[0].test ?? [];
-		const manifest = manifestSignals({
-			features: {
-				fields: networkInputLayout(buffer.signalKeys).fields,
-				signals: { assetId: "BTC", from: 0 },
-			},
-			normalization: buffer.snapshotNormalization(SYMBOL),
-		});
-		if (typeof manifest !== "object") {
-			throw new Error(`manifest refused: ${manifest}`);
-		}
-		const candles = cleanCandles([
-			...(buffer.getSymbolState(SYMBOL)?.candles ?? []),
-		]);
-		const replayed = withSignalInputs(
-			candleSteps(candles, test[0].timestamp),
-			candles,
-			{ ...manifest, signals }
-		);
+	it.each([false, true])(
+		"gives the replay the input vectors of the trainer's test steps, from the manifest fields and statistics, market groups %s (ADR-0081 §5, ADR-0099)",
+		(marketGroups) => {
+			const signals = Array.from({ length: CANDLES }, (_u, idx) =>
+				signal(closeOf(idx) + 7, idx % 5, 0.5)
+			);
+			const buffer = bufferWith(
+				[KEY, "ETH:social:pageviews"],
+				signals,
+				marketGroups
+			);
+			const records = {
+				books: [],
+				trades: Array.from({ length: CANDLES }, (_u, idx) =>
+					summarizeTradeBar({
+						timestamp: closeOf(idx) - 59_999,
+						tradeCount: 10 + (idx % 3),
+						volume: 100 + idx,
+						buyVolume: 40 + (idx % 7),
+						maxTradeQuantity: 5 + (idx % 4),
+					})
+				),
+			};
+			buffer.setMarketRecords(SYMBOL, records);
+			const test = buffer.getAllWindows(SYMBOL)?.[0].test ?? [];
+			const manifest = manifestSignals({
+				features: {
+					fields: networkInputLayout(buffer.signalKeys, marketGroups).fields,
+					signals: { assetId: "BTC", from: 0 },
+				},
+				normalization: buffer.snapshotNormalization(SYMBOL),
+			});
+			if (typeof manifest !== "object") {
+				throw new Error(`manifest refused: ${manifest}`);
+			}
+			const candles = cleanCandles([
+				...(buffer.getSymbolState(SYMBOL)?.candles ?? []),
+			]);
+			const replayed = replaySteps(candles, Number(test[0].timestamp), {
+				signals: { ...manifest, signals },
+				records: marketGroups ? records : undefined,
+			});
 
-		expect(new Set(test.map((step) => step.features.signals[0])).size).toBe(5);
-		expect(replayed.map((step) => step.features.toFloat32Array())).toEqual(
-			test.map((step) => step.features.toFloat32Array())
-		);
-		expect(
-			manifestSignals({
-				features: { fields: [`SignalValue:${KEY}`, `SignalAge:${KEY}`] },
-			})
-		).toBe("signals-incomplete: signal fields out of the ADR-0081 layout");
-	});
+			expect(new Set(test.map((step) => step.features.signals[0])).size).toBe(
+				5
+			);
+			const groups = test.map((step) =>
+				Array.from(step.features.signals.slice(6))
+			);
+			expect(groups[0]).toHaveLength(
+				marketGroups ? MARKET_GROUP_FIELDS.length : 0
+			);
+			expect(groups.flat().some((value) => value !== 0)).toBe(marketGroups);
+			expect(replayed.map((step) => step.features.toFloat32Array())).toEqual(
+				test.map((step) => step.features.toFloat32Array())
+			);
+			expect(
+				manifestSignals({
+					features: { fields: [`SignalValue:${KEY}`, `SignalAge:${KEY}`] },
+				})
+			).toBe("signals-incomplete: signal fields out of the ADR-0081 layout");
+		}
+	);
 
 	it("keeps the 18 market inputs and the published genome with the flag off", () => {
 		const withSignals = bufferWith([], [signal(closeOf(5), 7)]);

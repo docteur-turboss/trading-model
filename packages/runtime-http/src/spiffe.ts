@@ -14,6 +14,7 @@ const SPIFFE_URI_SCHEME = "spiffe://";
 
 /** Canonical, SPIFFE-issued service identities (last SPIFFE path segment). */
 export const PLATFORM_SERVICES = [
+	"admin-interface",
 	"api-gateway",
 	"audit-logger",
 	"decision-consumer",

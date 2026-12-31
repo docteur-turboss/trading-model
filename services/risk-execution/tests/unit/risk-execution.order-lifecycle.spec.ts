@@ -13,7 +13,6 @@ import {
 	paper,
 	started,
 	storedOrder,
-	symbolTarget,
 	T0,
 	verdict,
 	world,
@@ -100,29 +99,16 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		expect(ctx.svc.isReady()).toBe(true);
 	});
 
-	it("crash between accepted and submitted: restart reconciles the broker, then sends one order with the same id", async () => {
-		const a = await started();
-		const calls: string[] = [];
-		const broker = brokerOver(
-			{
-				submit: (o) => {
-					calls.push("submit");
-					return a.broker.submit(o);
-				},
-				account: () => {
-					calls.push("account");
-					return a.broker.account();
-				},
-			},
-			a.broker
-		);
-		// The process dies after the durable write of `accepted`.
-		a.state().orders = { "rx-crash": storedOrder("rx-crash") };
-		await started({ store: a.store, broker });
-		expect(calls.slice(0, 2)).toEqual(["account", "submit"]);
+	it("crash after the broker filled, before the state recorded it: restart resumes from the broker, never resends", async () => {
+		const a = build();
+		const order = storedOrder("rx-sent", { status: "submitted" });
+		await a.broker.submit(order); // reaches the ledger, the process dies before its next write
+		a.state().orders = { "rx-sent": order };
+		const submit = jest.spyOn(a.broker, "submit");
+		await started({ store: a.store, broker: a.broker });
+		expect(submit).not.toHaveBeenCalled();
+		expect(a.state().orders["rx-sent"].status).toBe("filled");
 		expect((await a.broker.account()).positions.BTCUSDT).toBeCloseTo(0.05);
-		expect(Object.keys(a.state().orders)).toEqual(["rx-crash"]);
-		expect(a.state().orders["rx-crash"].status).toBe("filled");
 	});
 
 	it.each([
@@ -152,23 +138,6 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		await started({ store: a.store, broker: a.broker, mode: "live" });
 		expect(a.state().orders.lost.status).toBe("cancel_requested");
 		expect(account).toHaveBeenCalledTimes(2); // resolve, then the start's own
-	});
-
-	it("restart: an accepted order too old or under a switch expires unsent", async () => {
-		const a = await started();
-		await a.svc.engage(symbolTarget("ETHUSDT"), "operator", "ops");
-		a.state().orders = {
-			old: storedOrder("old"),
-			off: storedOrder("off", {
-				symbol: "ETHUSDT",
-				createdAt: world.clock + 7_200_000,
-			}),
-		};
-		world.clock += 7_200_000; // 2 h later
-		await build({ store: a.store, broker: a.broker }).svc.start();
-		const orders = a.state().orders;
-		expect([orders.old, orders.off?.status]).toEqual([undefined, "expired"]); // old: expired, then purged
-		expect(await a.broker.query("old")).toBeNull();
 	});
 
 	it("broker unreachable: the intent ends unknown, none passes until a reconciliation does", async () => {
@@ -301,8 +270,14 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 	it("the paper broker writes overlapping saves in call order", async () => {
 		const written: string[] = [];
 		let calls = 0;
+		let loads = 0;
 		const store = {
-			load: async () => null,
+			load: async () => {
+				if (loads++ === 0) {
+					throw new Error("read failed");
+				}
+				return null;
+			},
 			save: async (ledger: unknown) => {
 				const text = JSON.stringify(ledger);
 				// the first save is slow: it would land last without the queue
@@ -319,9 +294,23 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 				quantity: 1,
 				referencePrice: 100,
 			});
+		// a failed first load is not cached
+		await expect(broker.account()).rejects.toThrow("read failed");
 		await Promise.all([buy("a"), buy("b")]);
+		expect(loads).toBe(2);
 		expect(written).toHaveLength(2);
 		expect(JSON.parse(written[1]).orders).toHaveProperty("b");
+		const before = await broker.account();
+		// both first calls fill the same ledger
+		expect(before.cash).toBeCloseTo(CAPITAL - 200);
+		store.save = async () => {
+			throw new Error("disk full");
+		};
+		await expect(buy("c")).rejects.toThrow("disk full");
+		const after = await broker.account();
+		expect(after.cash).toBeCloseTo(before.cash);
+		expect(after.positions.ETHUSDT).toBeCloseTo(before.positions.ETHUSDT);
+		expect(await broker.query("c")).toBeNull();
 	});
 
 	it("the balance check reserves the simulated slippage", () => {

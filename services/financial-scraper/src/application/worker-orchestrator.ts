@@ -140,8 +140,8 @@ export class WorkerOrchestrator {
 		if (state.cursorLoaded) {
 			return;
 		}
-		// Its open time, not close + 1: the newest candle may have been stored
-		// still open; fetching it again is an idempotent upsert.
+		// Its open time, not close + 1: fetching the newest candle again is an
+		// idempotent upsert.
 		const stored = await this._deps.lastCandle({
 			source: this._deps.source.id,
 			symbol,

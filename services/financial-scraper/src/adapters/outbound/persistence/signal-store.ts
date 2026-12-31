@@ -17,6 +17,9 @@ interface SignalRow extends RowDataPacket {
 	payload: Signal["payload"];
 }
 
+/** Rows per statement: keeps one upsert under `max_allowed_packet`, and one read page small. */
+export const SIGNAL_BATCH_SIZE = 1000;
+
 const COLUMNS =
 	"id, schema_version, source_id, dimension, asset_id, sector, area, observed_at, ingested_at, confidence_score, payload";
 
@@ -100,7 +103,13 @@ export const createMySqlSignalStore = (db: Pool): SignalStorePort => ({
 			signal.confidenceScore,
 			JSON.stringify(signal.payload),
 		]);
-		await db.promise().query(restate ? RESTATE_SQL : INSERT_SQL, [rows]);
+		for (let i = 0; i < rows.length; i += SIGNAL_BATCH_SIZE) {
+			await db
+				.promise()
+				.query(restate ? RESTATE_SQL : INSERT_SQL, [
+					rows.slice(i, i + SIGNAL_BATCH_SIZE),
+				]);
+		}
 	},
 
 	async newestBySource() {

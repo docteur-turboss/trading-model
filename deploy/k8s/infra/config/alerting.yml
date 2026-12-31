@@ -112,7 +112,8 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-service-down.md#1-oomkilled-out-of-memory'
 
       - alert: BackupFailed
-        expr: 'time() - backup_last_success_timestamp > 90000 or backup_last_status{run="",component=~"mysql|mysql-core"} == 0'
+        # Off-site copies: BackupOffsiteCopyFailed.
+        expr: 'time() - backup_last_success_timestamp{component!~"offsite|offsite-secondary"} > 90000 or backup_last_status{run="",component=~"mysql|mysql-core"} == 0'
         for: 5m
         labels:
           severity: critical
@@ -132,8 +133,9 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
       # Point-in-time archives (ADR-0031): every 30 min, so 2 h = several missed runs.
+      # Off-site copies: BackupOffsiteCopyFailed. The manifest stays: without it no copy is restorable.
       - alert: BackupIncrementalStale
-        expr: 'time() - backup_last_success_timestamp{run="incremental"} > 7200'
+        expr: 'time() - backup_last_success_timestamp{run="incremental",component!~"offsite|offsite-secondary"} > 7200'
         for: 5m
         labels:
           severity: critical
@@ -396,6 +398,27 @@ groups:
           summary: 'decision-consumer lost the drawdown peak of the promoted allocator'
           description: 'Redis no longer holds the high-water mark of a started allocator version (decision_skipped_total{reason="high-water-lost"}): the hierarchy decides nothing, with no fallback on a lower peak. Also raised when the replayed window starts after the stored bar (stop longer than DECISION_WINDOW_BARS): promote a new allocator version.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionhighwaterlost'
+
+      - alert: DecisionModelRefused
+        # A refusal is counted once per process (series born at 1, invisible to increase()) and lasts until PROMOTED_MODELS changes (restart).
+        expr: 'sum by (job, reason) (decision_skipped_total{reason!~"error|high-water-lost|covered-by-hierarchy|missing-bar|gap|inconsistent-bar|signals-unavailable"}) > 0'
+        labels:
+          severity: warning
+        annotations:
+          summary: 'decision-consumer refused a promoted model ({{ $labels.reason }})'
+          description: 'A promoted model was refused at load (not admissible, weights or features not matching, signals incomplete...): it decides nothing until a new version is promoted.'
+          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionmodelskipping'
+
+      - alert: DecisionModelSkipping
+        # 2h: a daily bar lands ~1 h 30 after its close, missing-bar until then is normal.
+        expr: 'sum by (job, reason) (rate(decision_skipped_total{reason=~"missing-bar|gap|inconsistent-bar|signals-unavailable"}[15m])) > 0'
+        for: 2h
+        labels:
+          severity: warning
+        annotations:
+          summary: 'decision-consumer has skipped a promoted model for 2 hours ({{ $labels.reason }})'
+          description: 'A promoted model skips every pass (bar missing, gap, inconsistent bar or signals unreadable): it decides nothing while its data stays unavailable.'
+          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionmodelskipping'
 
       # -- Authentication failures and ACL denials -------------------
 
@@ -842,8 +865,19 @@ groups:
   - name: trading-model-slo-budget
     interval: 5m
     rules:
+      # Budget weighted by traffic (5xx / requests summed on 30d). Probe fallback = own series (source="probe"), only while up is 0 and no request came in the last hour.
+      - record: slo:sli_requests:increase1h
+        expr: sum by (job) (increase(http_requests_total{path!~"/ping|/health/ready|/metrics"}[1h]))
+      - record: slo:sli_errors:increase1h
+        expr: sum by (job) (increase(http_requests_total{status=~"5..",path!~"/ping|/health/ready|/metrics"}[1h])) or slo:sli_requests:increase1h * 0
       - record: slo:sli_error:ratio_rate30d
-        expr: avg_over_time(slo:sli_error:ratio_rate1h[30d])
+        expr: sum_over_time(slo:sli_errors:increase1h[30d]) / sum_over_time(slo:sli_requests:increase1h[30d])
+        labels:
+          source: http
+      - record: slo:sli_error:ratio_rate30d
+        expr: 1 - avg by (job) (label_replace(avg_over_time(probe_success[30d]), "job", "$1", "service", "(.*)")) and on (job) min_over_time(up[1h]) == 0 unless on (job) slo:sli_requests:increase1h > 0
+        labels:
+          source: probe
       - alert: SLOErrorBudgetLow
         expr: (1 - slo:sli_error:ratio_rate30d / 0.01) * 100 < 20
         for: 1h
@@ -852,7 +886,7 @@ groups:
           slo: availability
         annotations:
           summary: 'Error budget of {{ $labels.job }} below 20%'
-          description: 'Less than 20% of the 30d availability error budget (99%) remains: full change freeze except critical fixes and rollbacks (slo.md, Error Budget Policy).'
+          description: 'Less than 20% of the 30d availability error budget (99%) remains: review the cause; in production, full change freeze except critical fixes and rollbacks (slo.md, Error Budget Policy).'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#slo-error-budget-low'
 
   # ── Infrastructure (issue #601, ADR-0056): exporters, kubelet ──────────

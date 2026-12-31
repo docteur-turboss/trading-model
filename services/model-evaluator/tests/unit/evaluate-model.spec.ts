@@ -31,7 +31,7 @@ const GENOME = {
 		termination: { rewardThreshold: null },
 	},
 	network: {
-		inputDim: 4,
+		inputDim: FEATURE_DIM + AGENT_STATE_DIM,
 		outputDim: 3,
 		hiddenLayers: [{ neurons: 8, activation: "relu" }],
 		normalization: "min-max",
@@ -93,13 +93,16 @@ const EVENT = { symbol: "BTCUSDT", version: MANIFEST.version, sha256: SHA };
 /** The manifest, with the replay window and `over`. */
 const windowed = (over: object = {}) =>
 	({ ...MANIFEST, replay: WINDOW, ...over }) as ModelManifest;
-const SIGNAL_GENOME = {
+const withInputs = (inputDim: number) => ({
 	...GENOME,
-	network: {
-		...GENOME.network,
-		inputDim: FEATURE_DIM + AGENT_STATE_DIM + 3,
-	},
-};
+	network: { ...GENOME.network, inputDim },
+});
+const SIGNAL_GENOME = withInputs(FEATURE_DIM + AGENT_STATE_DIM + 3);
+/** A sector analyst observes no position: its inputs are the features (ADR-0076). */
+const ANALYST = {
+	...MANIFEST,
+	genome: withInputs(FEATURE_DIM),
+} as ModelManifest;
 const KEY = "BTC:social:pageviews";
 const NORMS = { [KEY]: { mean: 1, std: 2 } };
 const SOURCE = { assetId: "BTC", from: -5 };
@@ -117,7 +120,7 @@ const SIGNAL_MODEL = {
 };
 const SIGNALS = [{ id: "s-1" }];
 const SERIES = { keys: [KEY], norms: NORMS, signals: SIGNALS };
-const INCOMPLETE = expect.stringMatching(/^signals-incomplete: /);
+const INCOMPLETE = expect.stringMatching(/^inputs-incomplete: /);
 /** One-minute candle, or `ms` long. */
 const candle = (index: number, ms = 60_000) =>
 	({
@@ -159,7 +162,7 @@ describe("evaluate a published model", () => {
 	const composition =
 		(
 			levels: Record<string, object>,
-			analyst = MANIFEST
+			analyst = ANALYST
 		): Deps["trainer"]["manifest"] =>
 		async (symbol, version) =>
 			levels[symbol]
@@ -202,7 +205,7 @@ describe("evaluate a published model", () => {
 				components: [{ symbol: "analyst.BTCUSDT", version: MANIFEST.version }],
 			},
 		};
-		const analyst = { ...MANIFEST, symbol: "analyst.BTCUSDT" } as ModelManifest;
+		const analyst = { ...ANALYST, symbol: "analyst.BTCUSDT" } as ModelManifest;
 		expect(
 			await run(composition(sector, analyst), read, "sector-tech")
 		).toMatchObject({ replay: "done" });
@@ -225,7 +228,7 @@ describe("evaluate a published model", () => {
 		expect(read).not.toHaveBeenCalled();
 	});
 
-	it("replays a sector over an analyst with its own signals, and fails one whose inputs nothing describes (ADR-0081 §5)", async () => {
+	it("replays a sector over an analyst with its own signals and market groups, and fails one whose inputs nothing describes (ADR-0081 §5, ADR-0099)", async () => {
 		const sector = (analyst: object) =>
 			run(
 				composition({ "sector-tech": SECTOR }, {
@@ -235,13 +238,35 @@ describe("evaluate a published model", () => {
 				twoBars,
 				"sector-tech"
 			);
-		expect(await sector(SIGNAL_MODEL)).toMatchObject({ replay: "done" });
+		expect(
+			await sector({ ...SIGNAL_MODEL, genome: withInputs(FEATURE_DIM + 3) })
+		).toMatchObject({ replay: "done" });
 		expect(loadWindow).toHaveBeenLastCalledWith("BTC", -5, 119_999);
 		expect(
 			jest.mocked(replaySectorsSliced).mock.lastCall?.[0].sectors[0].assets[0]
-		).toMatchObject({ signals: SERIES });
+		).toMatchObject({ signals: SERIES, records: undefined });
+		const grouped = {
+			...SIGNAL_MODEL,
+			features: {
+				...SIGNAL_MODEL.features,
+				fields: [...SIGNAL_MODEL.features.fields, ...MARKET_GROUP_FIELDS],
+			},
+		};
+		const inputDim = FEATURE_DIM + 3 + MARKET_GROUP_FIELDS.length;
+		expect(
+			await sector({ ...grouped, genome: withInputs(inputDim) })
+		).toMatchObject({ replay: "done" });
+		expect(
+			jest.mocked(replaySectorsSliced).mock.lastCall?.[0].sectors[0].assets[0]
+		).toMatchObject({ signals: SERIES, records: RECORDS });
 		expect(await sector({ genome: SIGNAL_GENOME })).toMatchObject({
 			reason: INCOMPLETE,
+		});
+		// The staging refusal (issue #5187): groups in the network, not in the fields.
+		expect(
+			await sector({ ...SIGNAL_MODEL, genome: withInputs(inputDim) })
+		).toMatchObject({
+			reason: `inputs-incomplete: ${inputDim} inputs, 21 described`,
 		});
 	});
 
@@ -431,9 +456,11 @@ describe("evaluate a published model", () => {
 			expect(await record(twoBars)).toMatchObject(
 				failed("replay-error: Expected input size 19, got 22")
 			);
-			expect(await record(twoBars, WINDOW, SIGNAL_GENOME)).toMatchObject(
-				failed(INCOMPLETE)
-			);
+			for (const genome of [SIGNAL_GENOME, withInputs(FEATURE_DIM)]) {
+				expect(await record(twoBars, WINDOW, genome)).toMatchObject(
+					failed(INCOMPLETE)
+				);
+			}
 		});
 
 		it("replays a model with market groups on their records, and still refuses signal inputs", async () => {

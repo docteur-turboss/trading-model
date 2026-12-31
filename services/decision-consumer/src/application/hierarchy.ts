@@ -1,10 +1,15 @@
 import type { CandleData } from "@trading-model/contracts/market-data.types";
-import { marketInputDim } from "@trading-model/model-runtime/agent/decision-events";
+import { expectedInputDim } from "@trading-model/model-runtime/agent/decision-events";
 import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
+import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
+import {
+	MARKET_GROUP_FIELDS,
+	type MarketRecords,
+} from "@trading-model/model-runtime/features/market-groups";
 import {
 	manifestSignals,
 	type SignalSeries,
-	signalFieldNames,
+	unfedInputs,
 } from "@trading-model/model-runtime/features/signal-features";
 import type { ModelArtifactReader } from "@trading-model/model-runtime/model-artifact-reader";
 import {
@@ -40,6 +45,10 @@ export interface Hierarchy {
 			analyst: SectorNetwork;
 			/** Signal inputs of the analyst and where to read them (ADR-0081 §5). */
 			signals?: SignalSpec;
+			/** The analyst reads the market groups (ADR-0099): the decision reads its records. */
+			marketGroups: boolean;
+			/** Analyst manifest `normalization`: the decision continues its candle statistics (issue #5135). */
+			normalization?: Record<string, unknown>;
 		}[];
 	}[];
 }
@@ -127,17 +136,22 @@ export async function loadHierarchy(
 			if (typeof signals === "string") {
 				return signals;
 			}
-			if (
-				analyst.network.genome.network.inputDim >
-				marketInputDim(analyst.network.genome.rl.horizon) +
-					signalFieldNames(signals?.keys ?? []).length
-			) {
+			const { genome } = analyst.network;
+			const { marketGroups } = expectedInputDim(
+				genome.rl.horizon,
+				analyst.manifest.features?.fields
+			);
+			const market =
+				FEATURE_DIM + (marketGroups ? MARKET_GROUP_FIELDS.length : 0);
+			if (unfedInputs(genome.network.inputDim, market, signals?.keys)) {
 				return "incompatible-features";
 			}
 			assets.push({
 				symbol: analystRef.symbol,
 				analyst: analyst.network,
 				signals,
+				marketGroups,
+				normalization: analyst.manifest.normalization,
 			});
 		}
 		sectors.push({
@@ -176,6 +190,8 @@ export function targetShares(input: {
 	capital: number;
 	/** Signals read for the assets with signal inputs, by market symbol. */
 	signals?: ReadonlyMap<string, SignalSeries>;
+	/** Market records read for the assets with market groups, by market symbol. */
+	records?: ReadonlyMap<string, MarketRecords>;
 	/** Followed equity and its high-water mark, multiples of `capital`. */
 	equity: number;
 	peak: number;
@@ -195,6 +211,7 @@ export function targetShares(input: {
 			...asset,
 			candles: input.candles.get(marketSymbol(asset.symbol)) ?? [],
 			signals: input.signals?.get(marketSymbol(asset.symbol)),
+			records: input.records?.get(marketSymbol(asset.symbol)),
 		})),
 	}));
 	let last = {

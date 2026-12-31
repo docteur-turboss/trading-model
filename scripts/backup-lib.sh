@@ -642,7 +642,10 @@ _upload_offsite_to() {
 		[ "$tier" = flat ] || dest="${dest}/${tier}"
 		log "Copying $(wc -l <"$list" | tr -d ' ') encrypted file(s) to ${dest}"
 		# Paths keep their timestamped names (fetch-offsite.sh relies on it).
-		RCLONE_S3_ENV_AUTH=true rclone copy --s3-no-check-bucket \
+		# A name never changes content, so --ignore-existing skips it from the
+		# listing: no HeadObject per file to compare modification times, which
+		# runs out the 2,500 daily calls of a free Backblaze B2 account.
+		RCLONE_S3_ENV_AUTH=true rclone copy --s3-no-check-bucket --ignore-existing \
 			--files-from "$list" "$BACKUP_DIR" "$(offsite_remote "$dest")" || copied=false
 	done
 	rm -rf "$work"
