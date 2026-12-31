@@ -64,7 +64,7 @@ export interface TrainerDeps {
 	runner: TrainingRunner;
 	/** Costs of a daily asset (ADR-0083); undefined: a crypto symbol on one-minute candles. */
 	dailyCosts: (symbol: TradingSymbol) => SimulatorCosts | undefined;
-	/** FEATURE_SECTOR_MANAGER: `<assetType>.<sector>` of the symbol in the scraper registry (ADR-0076 Q2); undefined: none. */
+	/** `<assetType>.<sector>` of the symbol in the scraper registry (ADR-0076 Q2); undefined: none. */
 	sectorOf?: (symbol: TradingSymbol) => Promise<string | undefined>;
 }
 
@@ -168,7 +168,7 @@ export class Trainer {
 			const session = await this._runSession(symbol, windowSets, signal);
 			const success = await this._complete(symbol, session, windowSets);
 			// shortcut: the analyst session adds to this session (TRAINER_TIME_BUDGET_MS each), give it its own budget if the cycle runs late.
-			if (this._deps.settings.sectorManager && !signal.aborted) {
+			if (!signal.aborted) {
 				// The asset model is already stored and published: an analyst failure must not fail it (ADR-0017).
 				await this._hierarchy.train(symbol, windowSets, signal).catch((err) =>
 					getLogger().error("Analyst or sector manager training failed", {
@@ -202,7 +202,7 @@ export class Trainer {
 		for (const symbol of symbols) {
 			this._reportFeatureDrift(symbol);
 		}
-		// shortcut: no analyst is trained for grouped symbols (FEATURE_SECTOR_MANAGER ignored here), train one per symbol when sectors need them.
+		// shortcut: no analyst is trained for grouped symbols (the hierarchy is skipped here), train one per symbol when sectors need them.
 		return await this._start(symbols[0], async (signal) => {
 			const session = await this._runSession(symbols[0], windowSets, signal);
 			const weights = session.bestGenome.trainedWeights;
