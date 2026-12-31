@@ -37,7 +37,7 @@ import type { DeepReadonly } from "./shared-types";
 /** Risk limits the trainer's allocator learns under: stop one point below the ADR-0097 test drawdown (the crossing bar overshoots), the daily loss of the risk policy as VaR. */
 export const ALLOCATOR_RISK_LIMITS = { maxDrawdown: 0.04, maxVar: 0.01 };
 
-/** Added under FEATURE_ALLOCATOR_LEVERAGE (ADR-0076 §8), at or below the `risk-execution` ceilings. */
+/** Leverage limits (ADR-0076 §8), at or below the `risk-execution` ceilings. */
 export const ALLOCATOR_LEVERAGE_LIMITS = {
 	maxLeverage: 1.5,
 	maxHedgeFraction: 0.25,
@@ -57,7 +57,7 @@ interface AllocatorBar {
 	returns: number[];
 	weights: number[][];
 	assetReturns: number[][];
-	/** Per asset, sectors in order: symbol, `barMove` and volume ratio (FEATURE_ALLOCATOR_EVENTS). */
+	/** Per asset, sectors in order: symbol, `barMove` and volume ratio. */
 	symbols: string[];
 	moves: number[];
 	ratios: number[];
@@ -267,12 +267,12 @@ function allocatorMeta(
 }
 
 /** Child allocator: weights perturbed, and with the event genes their mutation. */
-function allocatorChild(rng: () => number, events: boolean) {
+function allocatorChild(rng: () => number) {
 	const child = mutatedChild("allocator", rng);
 	return (parent: LamarckGenome, id: string): LamarckGenome => {
 		const next = child(parent, id);
 		const { horizon } = next.rl;
-		return events && horizon.decision
+		return horizon.decision
 			? {
 					...next,
 					rl: {
@@ -296,8 +296,7 @@ export async function runAllocatorSession(
 	sectors: readonly AllocatorSector[],
 	limits: AllocatorLimits,
 	settings: SessionSettings,
-	signal?: AbortSignal,
-	events = false
+	signal?: AbortSignal
 ): Promise<SessionResult<LamarckGenome> & { allocation: AllocationTrace }> {
 	const rng = makePRNG(13 + (settings.seedOffset ?? 0));
 	const [validation, test] = (["validation", "test"] as const).map((segment) =>
@@ -321,15 +320,13 @@ export async function runAllocatorSession(
 			);
 			const genome = {
 				...base,
-				...(events && {
-					rl: {
-						...base.rl,
-						horizon: {
-							...base.rl.horizon,
-							decision: { ...createDecisionGenome(), topK: PositiveInt.of(2) },
-						},
+				rl: {
+					...base.rl,
+					horizon: {
+						...base.rl.horizon,
+						decision: { ...createDecisionGenome(), topK: PositiveInt.of(2) },
 					},
-				}),
+				},
 			};
 			return {
 				...genome,
@@ -345,7 +342,7 @@ export async function runAllocatorSession(
 		{
 			train: (genome) => genome,
 			fitness: (genome) => allocatorFitness(genome, validation, limits),
-			child: allocatorChild(rng, events),
+			child: allocatorChild(rng),
 		},
 		settings,
 		signal
