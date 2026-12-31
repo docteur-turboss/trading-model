@@ -10,6 +10,7 @@ import { createTasksRouter } from "../adapters/inbound/tasks-router";
 import { createAlertmanagerAlerts } from "../adapters/outbound/alertmanager-alerts";
 import { createGithubTasks } from "../adapters/outbound/github-tasks";
 import { createLokiLogs } from "../adapters/outbound/loki-logs";
+import { createPrometheusHistory } from "../adapters/outbound/prometheus-history";
 import { ENV } from "../config/env";
 
 /** `/metrics` answers without identity; everything mounted after the guard needs the owner's token. */
@@ -34,7 +35,8 @@ export function mountRoutes(app: Application) {
 	app.use(
 		createAlertsRouter(
 			createAlertmanagerAlerts({ url: ENV.ALERTMANAGER_URL }),
-			createLokiLogs({ url: ENV.LOKI_URL })
+			createLokiLogs({ url: ENV.LOKI_URL }),
+			createPrometheusHistory({ url: ENV.PROMETHEUS_URL })
 		)
 	);
 	app.use("/", createStaticRouter());

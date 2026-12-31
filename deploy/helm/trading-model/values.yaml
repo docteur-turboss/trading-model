@@ -425,6 +425,9 @@ networkPolicies:
       # Alertmanager, read only (GET /api/v2/alerts).
       - ports: [{port: 9093, protocol: TCP}]
         to: [podSelector: {matchLabels: {app.kubernetes.io/component: alertmanager}}]
+      # Prometheus, read only (GET query_range: alert history).
+      - ports: [{port: 9090, protocol: TCP}]
+        to: [podSelector: {matchLabels: {app.kubernetes.io/component: prometheus}}]
       # Loki, read only (GET query_range).
       - ports: [{port: 3100, protocol: TCP}]
         to: [podSelector: {matchLabels: {app.kubernetes.io/component: loki}}]
