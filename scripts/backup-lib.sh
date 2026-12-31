@@ -699,6 +699,41 @@ write_offsite_size() {
 	echo "backup_offsite_bytes ${bytes}" | _emit
 }
 
+# Anchors of the audit chain (ADR-0027) to bucket `$1`, under `audit-anchors/`
+# (outside the 7-day `daily/` expiry): one sealed tar per run, a handful of
+# calls instead of one per anchor. The anchor store is only read; tar keeps each
+# anchor's LastModified (the file mtime), which dates it. Metric `$2`.
+# The archive is named by day: a second run the same day sends nothing
+# (--ignore-existing). shortcut: it holds the last 72 h (covers missed runs), no marker.
+# Never counted in BACKUP_FAILURES: only its metric shows a failure.
+upload_audit_anchors() {
+	local bucket="$1" component="$2" work file keep="$BACKUP_FAILURES"
+	if [ -z "${AUDIT_ANCHOR_BUCKET:-}" ] || [ -z "$AGE_SUFFIX" ] || ! command -v rclone >/dev/null; then
+		fail "Audit anchor copy skipped: needs AUDIT_ANCHOR_BUCKET (secret audit-anchor-s3), an age recipient and rclone"
+		write_metric "$component" 0
+		BACKUP_FAILURES="$keep"
+		return 0
+	fi
+	work="$(mktemp -d)"
+	file="$work/anchors_${TIMESTAMP%%_*}.tar${AGE_SUFFIX}"
+	if (
+		export AWS_ACCESS_KEY_ID="${AUDIT_ANCHOR_ACCESS_KEY_ID:-}" AWS_SECRET_ACCESS_KEY="${AUDIT_ANCHOR_SECRET_ACCESS_KEY:-}"
+		export AWS_REGION="${AUDIT_ANCHOR_REGION:-}" RCLONE_S3_PROVIDER=Other
+		if [ -n "${AUDIT_ANCHOR_ENDPOINT:-}" ]; then export RCLONE_S3_ENDPOINT="$AUDIT_ANCHOR_ENDPOINT"; else unset RCLONE_S3_ENDPOINT; fi
+		RCLONE_S3_ENV_AUTH=true rclone copy --max-age 72h \
+			"$(offsite_remote "${AUDIT_ANCHOR_BUCKET}/${AUDIT_ANCHOR_PREFIX:-audit-chain-mysql/}")" "$work/a"
+	) && sealed_write "$file" tar cf - -C "$work/a" . &&
+		RCLONE_S3_ENV_AUTH=true rclone copy --s3-no-check-bucket --ignore-existing "$file" \
+			"$(offsite_remote "${bucket%/}/audit-anchors")"; then
+		write_metric "$component" 1
+	else
+		fail "Audit anchor copy failed"
+		write_metric "$component" 0
+	fi
+	BACKUP_FAILURES="$keep"
+	rm -rf "$work"
+}
+
 upload_offsite() {
 	if [ -z "${BACKUP_S3_BUCKET:-}" ]; then
 		if [ "${BACKUP_REQUIRE_OFFSITE:-false}" = true ]; then
@@ -723,6 +758,8 @@ upload_offsite() {
 		fi
 		BACKUP_FAILURES=0
 		_upload_offsite_to "$BACKUP_S3_SECONDARY_BUCKET" offsite-secondary
+		# Its own metric: a failure there never fails the MySQL copy above.
+		[ "${BACKUP_RUN:-}" = incremental ] || upload_audit_anchors "$BACKUP_S3_SECONDARY_BUCKET" offsite-secondary-anchors
 		exit "$BACKUP_FAILURES"
 	) || BACKUP_FAILURES=$((BACKUP_FAILURES + 1))
 }
