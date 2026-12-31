@@ -304,8 +304,6 @@ apply_release() {
 	fi
 	# "Apply node agents": the node agents of this checkout (node-exporter is new in it, ADR-0056).
 	$K kustomize "$1/deploy/k8s/overlays/staging/node-agents" | $K apply -f - || return 1
-	# Alloy reads its ConfigMap at startup only: N's masking rules need a restart over N-1's pods (#5340).
-	[ "$1" = "$PREVIOUS" ] || $KNODE rollout restart daemonset/alloy || return 1
 	echo "$rendered" >"$WORK/app.yaml"
 	# As deploy.yml, whose rollback takes this verb from the workflow's own revision ($ROOT).
 	release_script apply "$NS" <"$WORK/app.yaml"

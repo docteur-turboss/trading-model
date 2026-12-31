@@ -36,15 +36,13 @@ export function mountRoutes(app: Application) {
 			})
 		)
 	);
+	// Copied into the image by the Dockerfile; the process runs from /app.
+	const texts = loadAlertTexts(join(process.cwd(), "alert-texts.yml"));
 	app.use(
 		createAlertsRouter(
-			createAlertmanagerAlerts({
-				url: ENV.ALERTMANAGER_URL,
-				// Copied into the image by the Dockerfile; the process runs from /app.
-				texts: loadAlertTexts(join(process.cwd(), "alert-texts.yml")),
-			}),
+			createAlertmanagerAlerts({ url: ENV.ALERTMANAGER_URL, texts }),
 			createLokiLogs({ url: ENV.LOKI_URL }),
-			createPrometheusHistory({ url: ENV.PROMETHEUS_URL })
+			createPrometheusHistory({ url: ENV.PROMETHEUS_URL, texts })
 		)
 	);
 	app.use("/", createStaticRouter());

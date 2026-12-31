@@ -13,3 +13,14 @@ resources:
   - alloy.yaml
   - node-exporter.yaml
 
+
+# The hash suffix renames the ConfigMap with its content: a changed config
+# rolls the DaemonSet, as Alloy reads it at startup only (#5350).
+configMapGenerator:
+  - name: alloy-config
+    files:
+      - config.alloy
+    options:
+      labels:
+        app.kubernetes.io/component: alloy
+        app.kubernetes.io/part-of: trading-model

@@ -30,6 +30,13 @@ for (const result of ["admissible", "rejected"] as const) {
 	MODEL_ADMISSION_TOTAL.inc({ result }, 0);
 }
 
+/** One increment per failed ADR-0030 criterion of each rejected model (a model can fail several). */
+export const MODEL_ADMISSION_FAILED_TOTAL = new promClient.Counter({
+	name: "tt_model_admission_failed_total",
+	help: "Rejected stored models by failed ADR-0030 criterion: sharpe, sortino, calmar, drawdown, buyAndHold, trades",
+	labelNames: ["criterion"] as const,
+});
+
 export const TRAINING_SESSIONS_TOTAL = new promClient.Counter({
 	name: "tt_training_sessions_total",
 	help: "Total training sessions",
@@ -102,6 +109,30 @@ export const MODEL_MAX_DRAWDOWN = new promClient.Gauge({
 export const MODEL_BUY_AND_HOLD_SHARPE = new promClient.Gauge({
 	name: "tt_model_buy_and_hold_sharpe",
 	help: "Annualised Sharpe of buy and hold on the bars the newest stored model was measured on",
+	labelNames: MODEL_LABELS,
+});
+
+export const MODEL_SORTINO = new promClient.Gauge({
+	name: "tt_model_sortino",
+	help: "Annualised Sortino of the newest stored model on its test segment",
+	labelNames: MODEL_LABELS,
+});
+
+export const MODEL_CALMAR = new promClient.Gauge({
+	name: "tt_model_calmar",
+	help: "Annualised Calmar of the newest stored model on its test segment",
+	labelNames: MODEL_LABELS,
+});
+
+export const MODEL_TRADES = new promClient.Gauge({
+	name: "tt_model_trades",
+	help: "Trades of the newest stored model over its test segment",
+	labelNames: MODEL_LABELS,
+});
+
+export const MODEL_HOLD_GAP = new promClient.Gauge({
+	name: "tt_model_hold_gap",
+	help: "Test PnL of the newest stored model minus the ADR-0097 buy and hold reference PnL on the same bars",
 	labelNames: MODEL_LABELS,
 });
 
