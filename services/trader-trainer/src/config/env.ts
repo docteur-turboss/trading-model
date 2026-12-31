@@ -99,7 +99,6 @@ const TRAINER_ENV_SHAPE = {
 		.default(10),
 	/** Scalar fitness of the GA (ADR-0025). */
 	TRAINER_FITNESS_TYPE: z.enum(FitnessType).default(FitnessType.TotalPnl),
-	/** Feature flag (ADR-0039, fitness override): false forces `total_pnl` whatever TRAINER_FITNESS_TYPE says. */
 	/** Feature flag (ADR-0039): true lets the GA choose the action space (partial order sizes). */
 	FEATURE_ACTION_SPACE_GENE: featureFlag(false),
 	/** Feature flag (ADR-0039): true bounds the evolved depth and width (ADR-0076 §4). */
