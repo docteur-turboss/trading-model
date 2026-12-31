@@ -324,7 +324,9 @@ jobs:
           stale=""
           for key in MYSQL_PASSWORD MYSQL_MIGRATE_PASSWORD MYSQL_RETENTION_PASSWORD MYSQL_AUDIT_PASSWORD REDIS_AUDIT_LOGGER_PASSWORD REDIS_TRADER_TRAINER_PASSWORD REDIS_RISK_EXECUTION_PASSWORD REDIS_DECISION_CONSUMER_PASSWORD REDIS_MODEL_EVALUATOR_PASSWORD REDIS_EXPORTER_PASSWORD; do
             live=$(kubectl get secret trading-model-secrets -n "$NAMESPACE" -o "jsonpath={.data.$key}" 2>/dev/null | base64 -d || true)
-            [ -z "$live" ] || [ "$live" = "$(sops decrypt --extract "[\"stringData\"][\"$key\"]" "$file")" ] || stale="$stale $key"
+            [ -n "$live" ] || continue
+            want=$(sops decrypt --extract "[\"stringData\"][\"$key\"]" "$file") && [ -n "$want" ] || { echo "::error::$key cannot be read from $file"; exit 1; }
+            [ "$live" = "$want" ] || stale="$stale $key"
           done
           if [ -n "$stale" ]; then
             echo "::error::$file differs from the live Secret for:$stale. A rotation is not merged into this tag yet: deploy a release cut after the rotation PR (docs/deployment/secrets.md#rotation)"

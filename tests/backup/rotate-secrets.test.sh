@@ -22,7 +22,8 @@ case " $* " in
 *" get service "*) echo mysql-0 ;;
 *" exec -i "*) cat >/dev/null ;;
 *" exec "*) echo "${STUB_SECONDARY-0}" ;;
-*" rollout status "*) [ "${STUB_ROLLOUT_FAIL:-0}" = 0 ] ;;
+*" get deployment,statefulset "*) echo statefulset/mysql deployment/audit-logger ;;
+*" rollout status "*) [ -z "${STUB_ROLLOUT_FAIL:-}" ] || ! grep -qE "$STUB_ROLLOUT_FAIL" <<<"$*" ;; # STUB_ROLLOUT_FAIL: regex of the failing call
 esac
 STUB
 stub sops <<'STUB'
@@ -93,7 +94,7 @@ run
 steps() { calls | sed -n -e 's/.*\(RETAIN CURRENT\|DISCARD OLD\|resetpass\|ACL SETUSER\).*/\1/p' -e 's/^kubectl apply.*/apply/p' -e 's/^kubectl rollout restart.*/restart/p' | paste -sd ' ' -; }
 run --component mysql
 [ "$RC" = 0 ] && [ "$(steps)" = "RETAIN CURRENT apply restart DISCARD OLD" ] && pass "mysql: RETAIN -> apply -> restart -> DISCARD" || failed "mysql order: rc=$RC steps=$(steps)"
-STUB_ROLLOUT_FAIL=1 run --component mysql
+STUB_ROLLOUT_FAIL=. run --component mysql
 [ "$RC" != 0 ] && ! calls | grep -q "DISCARD OLD" && pass "mysql: failed rollout keeps the old password" || failed "mysql rollout failure: rc=$RC"
 STUB_SECONDARY=1 run --component mysql
 [ "$RC" != 0 ] && ! calls | grep -q "RETAIN CURRENT" && [ -z "$(restarts)" ] && pass "mysql: existing secondary password refused before RETAIN" || failed "mysql guard: rc=$RC"
@@ -124,9 +125,12 @@ run --component auto
 [ "$RC" = 0 ] && [ "$(calls | grep -c 'rollout restart statefulset/redis')" = 6 ] && ! calls | grep -q AUTH_TOKENS && pass "auto: mysql users then every redis user, no tokens" || failed "auto: rc=$RC"
 DRY_RUN=true run --component auto
 [ "$RC" = 0 ] && [ -z "$(calls)" ] && pass "auto: DRY_RUN lists, calls nothing" || failed "auto DRY_RUN: rc=$RC"
-# Failure in the middle: audit's rollout fails, no redis user is touched.
-STUB_ROLLOUT_FAIL=1 run --component auto
-[ "$RC" != 0 ] && ! calls | grep -q "statefulset/redis" && pass "auto: stops at the first failure, later components untouched" || failed "auto midway: rc=$RC"
+# Unhealthy staging: nothing is touched.
+STUB_ROLLOUT_FAIL='statefulset/mysql.*timeout=60s' run --component auto
+[ "$RC" != 0 ] && ! calls | grep -qE "rollout restart|kubectl apply" && pass "auto: unhealthy staging, nothing rotated" || failed "auto unhealthy: rc=$RC"
+# Failure in the middle: audit's restart rollout fails after mysql, migrator, retention are done.
+STUB_ROLLOUT_FAIL='audit-logger.*timeout=120s' run --component auto
+[ "$RC" != 0 ] && [ "$(calls | grep -c 'kubectl apply')" = 4 ] && ! calls | grep -q "statefulset/redis" && pass "auto: stops at the first failure, later components untouched" || failed "auto midway: rc=$RC"
 run --component tokens
 rm -f "$WORK/state/calls"
 printf 'stringData:\n  A: CHANGE_ME\n' >"$WORK/secrets.yaml"
