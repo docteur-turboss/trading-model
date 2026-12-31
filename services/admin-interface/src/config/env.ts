@@ -13,6 +13,8 @@ export const ENV = validateEnv(
 		CF_ACCESS_EMAIL: z.string().optional(),
 		/** Alertmanager read by `GET /api/alerts` (read only). */
 		ALERTMANAGER_URL: z.url().default("http://alertmanager:9093"),
+		/** Loki read by `GET /api/alerts/:fingerprint/logs` (read only). */
+		LOKI_URL: z.url().default("http://loki:3100"),
 		TASKS_CACHE_SECONDS: z.coerce.number().int().positive().default(180),
 	})
 );

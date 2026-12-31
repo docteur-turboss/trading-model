@@ -9,6 +9,8 @@ import {
 
 const TIMEOUT_MS = 30_000;
 const MAX_ATTEMPTS = 3;
+const UNAVAILABLE_RETRY_MS = 5000;
+const UNAVAILABLE = new Set([502, 503, 504]);
 const ACCEPT = {
 	json: "application/json",
 	csv: "text/csv",
@@ -119,7 +121,7 @@ function checkContent(
  * GET of the request URL, JSON body (or CSV / text, as
  * the source declares), 5 MB at most, JSON included. Rejects on a network
  * error, after 3 attempts of 30 s each (only a timeout is retried, at once: the
- * ECB API is slow when it publishes), or on a non-2xx status; no other retry
+ * ECB API is slow when it publishes, and a 502, 503 or 504 after 5 s), or on a non-2xx status; no other retry
  * here, the collector spaces the next ticks of a failing source. A body that cannot be decoded
  * rejects with an `InvalidPayloadError`. A 2xx other than 200, or an empty
  * body, rejects with an `HttpStatusError` (status, type and size, never the body).
@@ -173,6 +175,18 @@ export function createRestApiWorker(
 				}
 				throw new Error(`${name} from ${url.host}`);
 			});
+			// A daily source that answers 503 once must not raise SignalCollectionFailing for 24 h.
+			if (
+				response &&
+				UNAVAILABLE.has(response.status) &&
+				attempt < MAX_ATTEMPTS
+			) {
+				await response.body?.cancel();
+				response = undefined;
+				await new Promise((resolve) =>
+					setTimeout(resolve, UNAVAILABLE_RETRY_MS)
+				);
+			}
 		}
 		if (response.status === 304) {
 			await response.body?.cancel();

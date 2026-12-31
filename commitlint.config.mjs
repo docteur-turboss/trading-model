@@ -1,6 +1,7 @@
 import { SCOPES } from "./scripts/gitmoji-scopes.mjs";
 
 export default {
+	helpUrl: "https://github.com/docteur-turboss/trading-model/blob/development/docs/contributing/workflow.md#5-commit",
 	parserPreset: { parserOpts: { headerPattern: /^(:\w+:|\p{Emoji})(?:\(([\w$.\-*/ ]+)\))?!?: (.+)$/u, headerCorrespondence: ["emoji", "scope", "subject"] } },
 	rules: {
 		"header-match-emoji-pattern": [2, "always"],
