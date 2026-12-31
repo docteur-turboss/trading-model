@@ -15,6 +15,43 @@ describe("sanitizeForLog", () => {
 		expect(sanitizeForLog(pemStr)).toBe("some text\n[REDACTED PEM]\nmore text");
 	});
 
+	const FORMS: [string, string, string][] = [
+		["URL credentials", "redis://user:hunter2@host:6380/0", "hunter2"],
+		["Bearer", "Authorization: Bearer abc.DEF-123_xyz", "abc.DEF"],
+		["Basic", "got Basic dXNlcjpwYXNz here", "dXNlcjpwYXNz"],
+		["JWT", "jwt eyJhbGciOi.eyJzdWIiOiIx.c2ln end", "eyJzdWIi"],
+		["key=value", "login password=hunter2 failed", "hunter2"],
+		["key: value", "api_key: hunter2, retry", "hunter2"],
+		["URL parameter", "GET /x?a=1&access_token=hunter2&b=2", "hunter2"],
+		["GitHub", "token ghp_abcdefghijklmnopqrstuvwxyz0123", "ghp_abcdef"],
+		["age key", "AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQ", "QQQQQQQQQQ"],
+	];
+
+	it.each(FORMS)(
+		"masks %s in a message, a stack and a cause",
+		(_n, text, secret) => {
+			const err = Object.assign(new Error(text), { cause: new Error(text) });
+			const out = JSON.stringify(sanitizeForLog(err));
+			expect(out).not.toContain(secret);
+			expect(JSON.stringify(sanitizeForLog(text))).not.toContain(secret);
+		}
+	);
+
+	it.each([
+		"correlationId=3f2a9c1e-77aa cacheKey=md:abc idempotencyKey: x1",
+		"model sha256=9f86d081884c7d659a2feaa0c55ad015 redis://host:6380/0",
+	])("keeps useful log text: %s", (text) => {
+		expect(sanitizeForLog(text)).toBe(text);
+	});
+
+	it("masks secrets in linear time on a long string", () => {
+		const start = Date.now();
+		sanitizeForLog(
+			"a=".repeat(50000) + "x:".repeat(50000) + "a".repeat(200000)
+		);
+		expect(Date.now() - start).toBeLessThan(1000);
+	});
+
 	it("should keep the shape, cause chain and error code of wrapped errors", () => {
 		const root = Object.assign(new Error("connect ECONNREFUSED"), {
 			code: "ECONNREFUSED",
