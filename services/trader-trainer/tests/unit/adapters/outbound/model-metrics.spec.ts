@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@jest/globals";
+import { describe, expect, it, jest } from "@jest/globals";
 import { holdReferencePnl } from "@trading-model/model-runtime/env/multi-asset-wallet";
 import { EpisodeScores } from "@trading-model/model-runtime/episode-scores";
 import { FEATURE_LAYOUT } from "@trading-model/model-runtime/feature-vector-codec";
@@ -15,11 +15,12 @@ import type {
 import { CorrelationId, Price } from "@trading-model/primitives/primitives";
 import { runWithCorrelationId } from "@trading-model/runtime-http/correlation-id";
 import { ModelPublisher } from "../../../../src/adapters/outbound/model-publisher";
-import { reportAdmission } from "../../../../src/application/model-artifact-service";
+import { ModelArtifactService } from "../../../../src/application/model-artifact-service";
 import {
 	MODEL_ADMISSION_FAILED_TOTAL,
 	MODEL_CALMAR,
 	MODEL_HOLD_GAP,
+	MODEL_SORTINO,
 	MODEL_TRADES,
 } from "../../../../src/config/metrics";
 import { NETWORK_INPUT_LAYOUT } from "../../../../src/domain/agent/agent-state";
@@ -185,35 +186,81 @@ describe("admission of a model (ADR-0069)", () => {
 	const testMeta = (barsPerYear: number) =>
 		({ evaluatedOn: "test", pnlCurve: CURVE, barsPerYear, trades: 1 }) as never;
 
-	it("exports the test ratios, trades, hold gap and failed criteria of a rejected model", async () => {
-		const market = bars([1, 2, 3, 4]);
-		const meta = testMeta(100) as never;
-		const admission = assessAdmission(meta, market, 1);
-		MODEL_ADMISSION_FAILED_TOTAL.reset();
-		reportAdmission("BTCUSDT", meta, market, admission as never);
+	const storeVerdict = async (
+		meta: object,
+		prices: number[],
+		symbol: string
+	) => {
+		const market = bars(prices);
+		const save = jest.fn<(...args: any[]) => any>(async () => ({
+			version: "v1",
+			sha256: "x",
+			createdAt: new Date().toISOString(),
+		}));
+		const service = new ModelArtifactService(
+			{
+				snapshotNormalization: () => ({}),
+				signalKeys: [],
+				marketGroups: [],
+			} as never,
+			{
+				models: { latest: async () => undefined, count: async () => 0, save },
+				instanceId: "i",
+				dailyCosts: () => undefined,
+			} as never
+		);
+		await service.store(
+			{
+				symbol,
+				bestGenome: { rl: { horizon: {} }, trainedWeights: [1] },
+				bestFitnessMeta: meta,
+			} as never,
+			[{ test: market }] as never,
+			{} as never
+		);
+		return { market, admission: save.mock.calls[0][0].admission };
+	};
+	const value = async (gauge: typeof MODEL_CALMAR, symbol: string) =>
+		(await gauge.get()).values.find((v) => v.labels.symbol === symbol)?.value;
+	const failedOf = async () =>
+		(await MODEL_ADMISSION_FAILED_TOTAL.get()).values.map(
+			(v) => v.labels.criterion
+		);
 
-		const labels = { symbol: "BTCUSDT", segment: "test" };
-		const value = async (gauge: typeof MODEL_CALMAR) =>
-			(await gauge.get()).values.find(
-				(v) => v.labels.symbol === labels.symbol && v.labels.segment === "test"
-			)?.value;
-		expect(await value(MODEL_CALMAR)).toBeCloseTo(CURVE.calmar() * 100);
-		expect(await value(MODEL_TRADES)).toBe(1);
-		const gap = CURVE.total() - holdPnl(market);
-		expect(await value(MODEL_HOLD_GAP)).toBeCloseTo(gap);
-		const failed = (await MODEL_ADMISSION_FAILED_TOTAL.get()).values;
-		expect(failed.map((v) => v.labels.criterion)).toContain("buyAndHold");
-		expect(failed.map((v) => v.labels.criterion)).not.toContain("trades");
+	it("storing a rejected model exports its test ratios, trades, hold gap and failed criteria", async () => {
+		MODEL_ADMISSION_FAILED_TOTAL.reset();
+		const { market, admission } = await storeVerdict(
+			testMeta(100),
+			[1, 2, 3, 4],
+			"BTCUSDT"
+		);
+
+		expect(admission.admissible).toBe(false);
+		expect(await value(MODEL_SORTINO, "BTCUSDT")).toBe(
+			admission.criteria.sortino
+		);
+		expect(await value(MODEL_CALMAR, "BTCUSDT")).toBe(
+			admission.criteria.calmar
+		);
+		expect(await value(MODEL_TRADES, "BTCUSDT")).toBe(1);
+		expect(await value(MODEL_HOLD_GAP, "BTCUSDT")).toBeCloseTo(
+			CURVE.total() - holdPnl(market)
+		);
+		expect(await failedOf()).toEqual(admission.failed);
+		expect(admission.failed).toContain("buyAndHold");
+		expect(admission.failed).not.toContain("trades");
 	});
 
-	it("does not export trades the run did not count", async () => {
+	it("counts the trades criterion and exports no trades value when the run counted none", async () => {
 		MODEL_TRADES.reset();
-		const market = bars([5, 4, 3, 2]);
-		const meta = { ...(testMeta(100) as object), trades: undefined } as never;
-		reportAdmission("ETHUSDT", meta, market, {
-			...assessAdmission(testMeta(100), market, 1),
-		} as never);
-		expect((await MODEL_TRADES.get()).values).toEqual([]);
+		MODEL_ADMISSION_FAILED_TOTAL.reset();
+		await storeVerdict(
+			{ ...(testMeta(100) as object), trades: undefined },
+			[5, 4, 3, 2],
+			"ETHUSDT"
+		);
+		expect(await value(MODEL_TRADES, "ETHUSDT")).toBeUndefined();
+		expect(await failedOf()).toEqual(["trades"]);
 	});
 
 	it.each([

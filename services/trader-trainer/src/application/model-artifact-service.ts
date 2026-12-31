@@ -29,7 +29,6 @@ import type { MarketDataBuffer } from "../domain/market-data-buffer";
 import type { TradingSymbol } from "../domain/market-data-types";
 import {
 	assessAdmission,
-	failedCriteria,
 	type ModelAdmission,
 } from "../domain/model-admission";
 import type {
@@ -94,15 +93,8 @@ export function reportAdmission(
 		labels,
 		curve.total() - hold.reduce((sum, change) => sum + change, 0)
 	);
-	if (!admission.admissible) {
-		const failed = failedCriteria(
-			admission.criteria,
-			curve.maxDrawdown() / SIMULATOR_PARAMS.initialCash,
-			admission.thresholds.minSharpe
-		);
-		for (const criterion of meta.trades ? failed : [...failed, "trades"]) {
-			MODEL_ADMISSION_FAILED_TOTAL.inc({ criterion });
-		}
+	for (const criterion of admission.failed) {
+		MODEL_ADMISSION_FAILED_TOTAL.inc({ criterion });
 	}
 }
 
@@ -263,6 +255,14 @@ export class ModelArtifactService {
 			MODEL_ARTIFACTS_TOTAL.inc({ result: "stored" });
 			const admissible = admission?.admissible ?? false;
 			if (judged) {
+				if (admission) {
+					reportAdmission(
+						symbol,
+						result.bestFitnessMeta,
+						last?.test ?? [],
+						admission
+					);
+				}
 				MODEL_ADMISSION_TOTAL.inc({
 					result: admissible ? "admissible" : "rejected",
 				});

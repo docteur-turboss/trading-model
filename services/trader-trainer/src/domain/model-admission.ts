@@ -53,6 +53,8 @@ export interface ModelAdmission {
 	criteria: SegmentRatios;
 	/** `minSharpe` is the effective one: base + `attemptSharpePenalty`. */
 	thresholds: Record<keyof typeof ADMISSION_THRESHOLDS, number>;
+	/** Criteria missed (`failedCriteria`, plus `trades` without a trade and `attempt` for an unknown rank); empty when admissible. */
+	failed: string[];
 	/** Rank of this verdict among the symbol's published models (1 = first); absent in older manifests. */
 	attempt?: number;
 }
@@ -94,18 +96,20 @@ export function assessAdmission(
 	const minSharpe =
 		ADMISSION_THRESHOLDS.minSharpe +
 		attemptSharpePenalty(attempt ?? 1, test.length, barsPerYear);
+	const failed = [
+		...failedCriteria(
+			criteria,
+			curve.maxDrawdown() / SIMULATOR_PARAMS.initialCash,
+			minSharpe
+		),
+		...(meta.trades ? [] : ["trades"]),
+		...(attempt === undefined ? ["attempt"] : []),
+	];
 	return {
-		admissible:
-			attempt !== undefined &&
-			meta.trades !== undefined &&
-			meta.trades > 0 &&
-			meetsThresholds(
-				criteria,
-				curve.maxDrawdown() / SIMULATOR_PARAMS.initialCash,
-				minSharpe
-			),
+		admissible: failed.length === 0,
 		evaluatedOn: "test",
 		criteria,
+		failed,
 		thresholds: { ...ADMISSION_THRESHOLDS, minSharpe },
 		...(attempt !== undefined && { attempt }),
 	};
