@@ -11,7 +11,7 @@ const BOUNDS = {
 	topK: [1, 8],
 } as const;
 
-/** FEATURE_EXTRA_EVENT_DETECTORS genes: [min, max, mutation std]; the moving averages are whole bars. */
+/** Extra detector genes: [min, max, mutation std]; the moving averages are whole bars. */
 const EXTRA_GENES = {
 	bookImbalance: [0.3, 0.95, 0.05],
 	tradeMultiple: [2, 20, 0.5],

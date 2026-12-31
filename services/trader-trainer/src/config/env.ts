@@ -105,12 +105,6 @@ const TRAINER_ENV_SHAPE = {
 	FEATURE_TOPOLOGY_GENES: featureFlag(false),
 	/** Feature flag (ADR-0039): true evolves and trains one encoder per input group (vector size, depth, width; ADR-0076 step 2). */
 	FEATURE_SHARED_ENCODERS: featureFlag(false),
-	/** Feature flag (ADR-0039): true makes the agent decide on market events, not every bar (ADR-0076 §5). */
-	FEATURE_EVENT_DRIVEN_DECISIONS: featureFlag(false),
-	/** Feature flag (ADR-0039): with the previous one, event decisions read a bounded history (ADR-0076 §5). */
-	FEATURE_ANCHORED_EVENT_DECISIONS: featureFlag(false),
-	/** Feature flag (ADR-0039): with FEATURE_EVENT_DRIVEN_DECISIONS, adds the book imbalance, large trade and moving average cross detectors (genes read with FEATURE_MARKET_INPUT_GROUPS). */
-	FEATURE_EXTRA_EVENT_DETECTORS: featureFlag(false),
 	/** Show the agent its position; false to measure what it is worth (ADR-0025). */
 	TRAINER_OBSERVE_POSITION: z.stringbool().default(true),
 	/** Added to the default PRNG seeds: same value + same data = same run (A/B measures, ADR-0030). */
