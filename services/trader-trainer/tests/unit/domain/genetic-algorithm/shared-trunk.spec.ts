@@ -133,7 +133,7 @@ describe("FEATURE_SHARED_TRUNK", () => {
 	}, 120_000);
 });
 
-describe("pooled replay (FEATURE_SHARED_ENCODERS)", () => {
+describe("pooled replay", () => {
 	const genome = () => {
 		const base = createDefaultGenome("pooled");
 		const weights = makeSeededBackendFactory(1)(base).getWeights();
