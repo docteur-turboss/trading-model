@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import BusClient from "@trading-model/messaging-client";
 import { EpisodeScores } from "@trading-model/model-runtime/episode-scores";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
 import {
@@ -9,13 +10,24 @@ import {
 } from "@trading-model/model-runtime/neural-network/type";
 import {
 	allocatorInputDim,
+	analystView,
 	managerInputDim,
 	replaySectors,
 } from "@trading-model/model-runtime/sector-replay";
 import { mountRoute } from "@trading-model/runtime-http/api-route/mount-route";
 import { ResponseProtocol } from "@trading-model/runtime-http/response-protocol";
 import express, { Router } from "express";
+import {
+	DECISION_EVENT_VALIDATORS,
+	DecisionEvent,
+} from "../../packages/contracts/src/decision-events";
+import { RedisMessageJournal } from "../../packages/messaging-client/src/bus/redis-journal";
+import { StreamRedis } from "../../packages/messaging-client/tests/fixtures/stream-redis";
+import { createMessageHandler } from "../../services/audit-logger/src/adapters/inbound/subscription/audit-subscriber";
+import { DECISION_ROUTES } from "../../services/decision-consumer/src/adapters/inbound/http/routes";
+import { PromotionAudit } from "../../services/decision-consumer/src/adapters/outbound/promotion-audit";
 import { createDecisionTick } from "../../services/decision-consumer/src/application/decide";
+import { EngineState } from "../../services/decision-consumer/src/domain/engine-state";
 import { RISK_API } from "../../services/risk-execution/src/adapters/inbound/api-routes";
 import { createHandlers } from "../../services/risk-execution/src/adapters/inbound/handlers";
 import { PaperBroker } from "../../services/risk-execution/src/adapters/outbound/paper-broker";
@@ -32,8 +44,9 @@ import { createDefaultGenome } from "../../services/trader-trainer/src/domain/ge
 /**
  * Intent contract of the hierarchy (ADR-0076 §8): decision-consumer decides with
  * a real allocator, manager and analyst; risk-execution's real route and service
- * accept the orders of model `allocator.default` for BTCUSDT. Only the mTLS
- * transport, the stores, the feed and the artifact store are replaced.
+ * accept the orders of model `allocator.default` for BTCUSDT; its decision reaches
+ * audit-logger's handler over the bus library. Only the mTLS transport, Redis,
+ * MySQL, the feed and the artifact store are replaced.
  */
 class Memory<T> {
 	value: T | null = null;
@@ -258,7 +271,24 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 			return res.json();
 		};
 		const results: { status: string; reason?: string }[] = [];
-		const tick = createDecisionTick({
+		const redis = new StreamRedis();
+		const bus = (serviceName: string) =>
+			new BusClient({
+				journal: new RedisMessageJournal({ redis, keyPrefix: "p" }),
+				instanceId: `${serviceName}-1`,
+				serviceName,
+			} as never);
+		const chained: { metadata: { topic: string }; payload: any }[] = [];
+		const auditLogger = bus("audit-logger");
+		await auditLogger.subscribe(
+			Object.values(DecisionEvent),
+			createMessageHandler(
+				{ insert: async (event: never) => void chained.push(event) } as never,
+				1
+			)
+		);
+		const engine = new EngineState(true);
+		const deps = {
 			promoted: [{ symbol: "allocator.default", version: "v1" }],
 			trainer: {
 				manifest: async (symbol, version) =>
@@ -283,7 +313,8 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 					return result;
 				},
 			},
-			audit: { promotionLoaded: async () => undefined },
+			audit: new PromotionAudit(bus("decision-consumer")),
+			engine,
 			windowBars: BARS,
 			allocatedCapital: CAPITAL,
 			orderLimits: {
@@ -296,9 +327,21 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 				update: async () => 1,
 			},
 			now: () => NOW,
-		});
-		await tick();
+		} satisfies Parameters<typeof createDecisionTick>[0];
+		await createDecisionTick(deps)();
+		// A restart decides the same bar again: audit-logger chains it once.
+		await createDecisionTick(deps)();
+		const decided = () =>
+			chained.filter(
+				(e) => e.metadata.topic === DecisionEvent.AllocationDecided
+			);
+		for (let i = 0; i < 100 && decided().length === 0; i++) {
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		}
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		await auditLogger.stop();
 		let share = 0;
+		let signal: number[] = [];
 		replaySectors({
 			sectors: [
 				{
@@ -312,10 +355,65 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 			allocator: { network: allocator, limits: ALLOCATOR_LIMITS },
 			testFrom: 0,
 			simulator: { ...SIMULATOR, maxExposureFraction: 0.1 },
-			onBar: ({ targets }) => {
+			onBar: ({ targets, signals }) => {
 				share = targets[0].share;
+				signal = signals[0];
 			},
 		});
+		expect(decided()).toEqual([
+			expect.objectContaining({
+				payload: {
+					symbol: "allocator.default",
+					version: "v1",
+					bar: BAR,
+					sectors: [
+						{
+							symbol: "sector.s",
+							before: expect.any(Number),
+							after: expect.any(Number),
+						},
+					],
+					assets: [{ symbol: "BTCUSDT", share }],
+					cash: 1 - share,
+					analysts: [
+						{
+							sector: "sector.s",
+							symbol: "BTCUSDT",
+							output: "distribution",
+							...analystView(signal),
+							bar: BAR,
+						},
+					],
+				},
+			}),
+		]);
+		// `GET /engine` answers that same decision, with the time it was made (route scope `read`).
+		const app = express().use(DECISION_ROUTES(engine)).use(ResponseProtocol);
+		const engineServer = await new Promise<Server>((resolve) => {
+			const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
+		});
+		const port = (engineServer.address() as AddressInfo).port;
+		const read = async (query: string) =>
+			(await fetch(`http://127.0.0.1:${port}/v1/engine${query}`)).json();
+		const { data: full } = await read("");
+		const { payload } = decided()[0];
+		expect(full).toEqual({
+			decided: true,
+			model: { symbol: payload.symbol, version: payload.version },
+			bar: payload.bar,
+			decidedAt: NOW,
+			sectors: payload.sectors,
+			// The restart's decision is the last one: its order was already filled.
+			assets: [{ ...payload.assets[0], reason: "no-room" }],
+			cash: payload.cash,
+			analysts: payload.analysts.map((one: object) => ({ ...one, judged: 0 })),
+		});
+		const { data: sectorsOnly } = await read("?level=sectors");
+		expect(sectorsOnly.analysts).toBeUndefined();
+		expect(sectorsOnly.sectors).toEqual(payload.sectors);
+		expect((await read("?sector=sector.s")).data.analysts).toHaveLength(1);
+		expect(await read("?sector=nope")).toEqual({ error: "Unknown sector" });
+		await new Promise((resolve) => engineServer.close(resolve));
 		expect(share).toBeGreaterThan(0);
 		expect(results.length).toBeGreaterThan(0);
 		expect(results.map((r) => r.status)).not.toContain("rejected");
@@ -324,5 +422,34 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 		const target = (share * CAPITAL) / 60_000;
 		expect(quantity).toBeLessThanOrEqual(target);
 		expect(quantity).toBeGreaterThan(0.98 * target);
+	});
+
+	it("keeps a decision of 2 400 assets under 1 MiB (#5210)", () => {
+		const symbols = Array.from({ length: 2400 }, (_, idx) => `ASSET${idx}USDT`);
+		const decision = DECISION_EVENT_VALIDATORS[
+			DecisionEvent.AllocationDecided
+		].parse({
+			symbol: "allocator.default",
+			version: "v1",
+			bar: BAR,
+			sectors: [{ symbol: "sector.s", before: 1 / 3, after: 1 / 7 }],
+			assets: symbols.map((symbol) => ({
+				symbol,
+				share: 1 / 2401,
+				reason: "below-min-gap",
+			})),
+			cash: 1 / 2401,
+			analysts: symbols.map((symbol) => ({
+				sector: "sector.crypto.layer-1",
+				symbol,
+				output: "vector",
+				view: -0.5,
+				confidence: 1 / 3,
+				horizon: 24,
+				bar: BAR,
+			})),
+		});
+		// Measured 2026-12-30: 569 189 bytes, linear in the assets (about 240 per asset).
+		expect(Buffer.byteLength(JSON.stringify(decision))).toBeLessThan(2 ** 20);
 	});
 });

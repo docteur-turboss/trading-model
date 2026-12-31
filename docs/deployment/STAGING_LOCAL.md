@@ -45,11 +45,24 @@ The cluster settings apply to a new cluster only; the overlay ones reach `mysql`
 
 Disk space (#3123): this overlay shortens Prometheus retention and keeps Jaeger traces in `/tmp`. Deploys never prune: on an existing cluster, delete the old PVC once the new Jaeger pod runs (`kubectl -n trading-model-staging delete pvc jaeger-data`).
 
+## Memory budget (#5275)
+
+`%USERPROFILE%\.wslconfig` (outside the repository) caps WSL at `memory=20GB`. The permanent containers of the host stay within 16 GiB in total:
+
+| Container | Limit |
+|-----------|-------|
+| `trading-staging-control-plane` (kind) | 9 GiB (pods use 4.8 GiB at the 7-day peak, requests 5.8 GiB) |
+| `trading-staging-runner` | 2 GiB |
+| `trading-staging-minio` | 1 GiB |
+| `loguard-ci-runner-1` (lo-guard repository) | 4 GiB |
+
+Raising one limit means lowering another. A `docker run` started on this host gets a `--memory`.
+
 ## Setup, once
 
 ```bash
 kind create cluster --config deploy/staging-local/kind.yaml
-docker update --memory 12g --memory-swap 12g --cpus 12 trading-staging-control-plane   # kind has no limit setting (issue #2160)
+docker update --memory 9g --memory-swap 9g --cpus 12 trading-staging-control-plane   # kind has no limit setting (issue #2160)
 docker compose -p trading-staging -f deploy/staging-local/docker-compose.yml --env-file ~/.trading-staging/env up -d minio
 bash deploy/staging-local/bootstrap.sh prereqs      # ingress-nginx, cert-manager, VPA CRD, metrics-server, rwx-csi
 bash deploy/staging-local/bootstrap.sh kubeconfig   # KUBECONFIG_STAGING of the environment staging (kind admin)
@@ -66,7 +79,8 @@ Second off-site bucket (`BACKUP_S3_SECONDARY_*`): Backblaze B2, `eu-central-003`
 ([sheet](../compliance/third-party-dpas.md#backblaze-b2-second-off-site-backup-bucket)),
 with a key that cannot delete files. Its lifecycle rules keep `staging/daily/` 7 days,
 not 30, to stay within the 10 GB free tier (about 0.8 GB of backups a day on 2026-12-28),
-and it has no default Object Lock retention: `backup-bucket-check.sh` warns, which does
+and its default Object Lock retention is 7 days too (read in the Backblaze console on
+2026-12-30, #5196). `backup-bucket-check.sh` expects 30 days, so it warns, which does
 not block a staging deploy. `BACKUP_S3_ALLOWED_REGIONS` lists `eu-west-3 eu-central-003`.
 
 MinIO's region is `eu-west-3` (`MINIO_SITE_REGION` in the compose file), so

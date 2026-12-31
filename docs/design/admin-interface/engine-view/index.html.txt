@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>La salle des vannes</title>
+<meta name="claude:search" content="Un monde 3D enneigé : la salle des vannes au centre, neuf secteurs en cercle reliés par neuf conduits. De loin on voit les grands bâtiments et la neige fondue ; en s'approchant apparaissent les maisons d'analystes, les cabanes puis les habitants. Une cloche sonne, une vanne s'ouvre, la chaleur court dans un conduit. Données d'exemple.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=Barlow:wght@400;500;600&display=swap">
+<style>
+/* Neuf dixièmes de froid ; --hot n'apparaît que là où il y a de la chaleur */
+body{--ink:#dbe4e7;--soft:#94a7af;--card:#0f181dd9;--line:#ffffff1f;--hot:#ff9a3c;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html,body{height:100%;margin:0;overflow:hidden}
+body{background:#0c1419;color:var(--ink);font:16px/1.4 Barlow,system-ui,sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;min-height:44px}
+:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block;outline:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+header{position:absolute;left:24px;top:20px;pointer-events:none;text-shadow:0 0 12px #0c1419,0 0 4px #0c1419}
+h1{font:600 clamp(28px,3vw,38px)/1.05 "Barlow Condensed",sans-serif;margin:0 0 4px}header p{margin:0;font-weight:500}header small{color:var(--soft);font-size:14px}
+#wait{position:absolute;left:0;right:0;top:46%;margin:0;text-align:center;padding:0 24px}
+nav{position:absolute;right:20px;top:18px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px}nav button{padding:0 14px;background:var(--card);border-radius:4px;font-weight:500}nav button:hover{background:#22313a}
+footer{position:absolute;left:20px;right:20px;bottom:18px;display:flex;gap:8px;align-items:stretch}
+#go{flex:none;padding:0 20px;background:var(--ink);color:#0f181d;font-weight:600;border-radius:4px}#go:hover{background:#fff}
+#sect{flex:1;display:grid;grid-template-columns:repeat(9,minmax(0,1fr));background:var(--card);border-radius:4px}
+#sect button{padding:8px 10px 9px;text-align:left;display:flex;flex-direction:column;justify-content:space-between;gap:3px;border-left:1px solid var(--line)}#sect button:first-child{border:0}#sect button:hover{background:#ffffff12}
+#sect span{font:500 16px/1.05 "Barlow Condensed",sans-serif;color:var(--soft)}#sect b{font-weight:600;font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap}#sect [data-n="0"] b{color:var(--soft)}
+#sect i{display:flex;gap:3px}#sect u{flex:1;height:4px;background:var(--line)}#sect u.on{background:var(--hot)}
+#sect [aria-pressed=true]{background:#ffffff1f}
+#labs button{position:absolute;left:0;top:0;min-height:0;padding:2px 6px;font:600 14px/1.1 "Barlow Condensed",sans-serif;white-space:nowrap;text-shadow:0 0 5px #0c1419,0 0 3px #0c1419,0 1px 2px #0c1419}#labs .haut{font-size:18px;padding:8px 10px}
+[hidden]{display:none!important}#labs .an{padding:3px 7px;font:400 14px/1.2 Barlow,sans-serif;background:#0f181dc4;border-radius:3px;text-shadow:none}#labs .an b{font-weight:600}#labs .an span{color:#c3cfd4}
+#fiche{position:absolute;left:20px;bottom:104px;width:340px;padding:14px 16px 16px;background:var(--card);border-radius:4px}#fiche h2{font:600 24px/1.1 "Barlow Condensed",sans-serif;margin:0 0 4px}#fiche p{margin:0 0 10px;color:var(--soft);font-size:15px}#fiche div{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}#fiche button{background:#ffffff14;border-radius:3px;font-weight:500;font-size:15px}#fiche button:hover{background:#ffffff2b}#fiche [aria-pressed=true]{background:var(--ink);color:#0f181d}
+@media(max-width:900px){#fiche{left:12px;right:12px;width:auto;bottom:auto;top:92px;padding:10px 12px}header{left:16px;top:12px}nav{top:auto;bottom:288px;left:12px;right:12px;justify-content:flex-start}nav button{padding:0 8px;font-size:14px;white-space:nowrap}footer{left:12px;right:12px;bottom:12px;flex-direction:column}#sect{grid-template-columns:repeat(3,minmax(0,1fr))}#sect button{padding:5px 8px 7px;min-height:48px}#sect button:nth-child(3n+1){border-left:0}#sect button:nth-child(n+4){border-top:1px solid var(--line)}#go{min-height:44px}}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="Salle des vannes en 3D, neuf secteurs en cercle dans la neige"></canvas>
+<header><h1>La salle des vannes</h1><p id="etat" aria-live="polite">Les avis des analystes arrivent</p><small id="tot"></small></header>
+<div id="labs"></div>
+<nav aria-label="Vues"><button data-vue="tout">Tout le monde</button><button data-vue="alloc">L'allocateur</button><button data-vue="vannes">Les vannes</button><button data-vue="place" id="vplace" hidden>La place</button><button id="noms">Cacher les noms</button><button id="son">Activer le son</button></nav>
+<aside id="fiche" hidden></aside>
+<footer><button id="go">Prendre une décision</button><div id="sect" role="group" aria-label="Secteurs : toucher pour y aller"></div></footer>
+<p id="wait">Mise en chauffe…</p>
+<script>addEventListener('error',e=>{const w=document.getElementById('wait');if(w)w.textContent='La vue 3D n’a pas pu démarrer dans ce navigateur. '+(e.message||'')},true)</script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="formes.js"></script>
+<script src="exemple.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

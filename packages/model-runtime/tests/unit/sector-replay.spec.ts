@@ -8,6 +8,7 @@ import { FEATURE_DIM } from "../../src/feature-vector-codec";
 import type { PolicyGenome } from "../../src/replay";
 import {
 	allocatorInputDim,
+	analystView,
 	clipAllocation,
 	managerInputDim,
 	type PoolingMode,
@@ -71,6 +72,17 @@ describe("sector replay (ADR-0076 step 4)", () => {
 		// A genome without `output` is a distribution (#4185).
 		expect(toAssetSignal([0, 0], 2, { horizon: 4 })).toEqual([0.5, 0.5]);
 		expect(() => toAssetSignal([1, 2, 3], 2)).toThrow("2 to 2 classes");
+	});
+
+	it("reads the view and confidence of both analyst types from their signal", () => {
+		const classes = toAssetSignal([-1, 2, 0], 5);
+		expect(analystView(classes)).toEqual({ view: 1, confidence: classes[1] });
+		const vector = { output: "vector" as const, horizon: 6 };
+		const signal = toAssetSignal([0, 3, 0, 0, 0, 0.2, 0.1], 5, vector);
+		expect(analystView(signal, vector)).toEqual({
+			view: -0.5,
+			confidence: signal[1],
+		});
 	});
 
 	it("gives weights summing to 1 and an exposure in (0, 1)", () => {

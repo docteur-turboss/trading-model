@@ -49,11 +49,13 @@ async function runGA(
 ) {
 	const contexts: GenerationContext[] = [];
 	const failures: string[] = [];
+	const reported: number[] = [];
 	const telemetry: GaTelemetry = {
 		generationStarted: () => {},
 		stagnationUpdated: () => {},
 		evaluationFailed: (reason) => failures.push(reason),
 		genomeEvaluated: () => {},
+		bestFitnessUpdated: (fitness) => reported.push(fitness),
 		timeBudgetExceeded: () => {},
 	};
 	const defaults = createGAControlGenome();
@@ -84,6 +86,7 @@ async function runGA(
 		bestId: best.id,
 		bestWeights: Array.from((best.trainedWeights ?? []) as ArrayLike<number>),
 		failures,
+		reported,
 	};
 }
 
@@ -106,6 +109,7 @@ describe("GA end-to-end replay", () => {
 
 		expect(first.failures).toEqual([]);
 		expect(first.bestFitness).toHaveLength(GENERATIONS);
+		expect(first.reported).toEqual(first.bestFitness);
 		expect(first.bestFitness.every(Number.isFinite)).toBe(true);
 		expect(first.bestWeights.length).toBeGreaterThan(0);
 		expect(second).toEqual(first);

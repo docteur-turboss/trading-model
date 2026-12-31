@@ -115,11 +115,25 @@ export function allocatorBars(
 		});
 }
 
-/** Replays the allocator over `bars`: final equity, limit penalty, equity change of each bar and bars where the shares moved. */
+/** Most recent bars of the validation segment kept in a trace: bounds the stored size. */
+const MAX_TRACE_BARS = 2000;
+
+/** Shares the best allocator held on each bar of the validation segment (sectors in order, then the hedge when leveraged), 4 decimals. */
+export interface AllocationTrace {
+	segment: "validation";
+	/** First and last bar kept, epoch ms. */
+	from: number;
+	to: number;
+	timestamps: number[];
+	shares: number[][];
+}
+
+/** Replays the allocator over `bars`: final equity, limit penalty, equity change of each bar, bars where the shares moved and, with `trace`, the shares held per bar. */
 function simulate(
 	genome: LamarckGenome,
 	bars: readonly AllocatorBar[],
-	limits: AllocatorLimits
+	limits: AllocatorLimits,
+	trace = false
 ) {
 	const nn = network(genome);
 	const meter = riskMeter(1, limits);
@@ -133,6 +147,7 @@ function simulate(
 	let equity = 1;
 	let previous = bars[0].timestamp;
 	const curve: number[] = [];
+	const shares: number[][] = [];
 	let trades = 0;
 	for (const bar of bars) {
 		const before = held;
@@ -146,6 +161,9 @@ function simulate(
 			drawdown: meter.drawdown,
 		});
 		trades += Number(held.some((share, idx) => share !== before[idx]));
+		if (trace) {
+			shares.push(held.map((share) => Math.round(share * 1e4) / 1e4));
+		}
 		// Borrowed cash and the short pay the financing rate, as in the replay.
 		const short = hedged ? held[bar.returns.length] : 0;
 		let long = held.reduce((sum, share) => sum + share, 0) - short;
@@ -189,7 +207,24 @@ function simulate(
 		meter.record(equity);
 		history.push(bar.assetReturns);
 	}
-	return { equity, penalty: meter.penalty, curve, trades };
+	return { equity, penalty: meter.penalty, curve, trades, shares };
+}
+
+/** One extra replay of `genome` over `bars`, run once on the best allocator of a session. */
+function allocationTrace(
+	genome: LamarckGenome,
+	bars: readonly AllocatorBar[],
+	limits: AllocatorLimits
+): AllocationTrace {
+	const kept = bars.slice(-MAX_TRACE_BARS);
+	const { shares } = simulate(genome, bars, limits, true);
+	return {
+		segment: "validation",
+		from: kept[0].timestamp,
+		to: kept[kept.length - 1].timestamp,
+		timestamps: kept.map((bar) => bar.timestamp),
+		shares: shares.slice(-MAX_TRACE_BARS),
+	};
 }
 
 /** Compounded portfolio return, the clipped sector shares times each sector's return, minus the limit breaches. */
@@ -263,7 +298,7 @@ export async function runAllocatorSession(
 	settings: SessionSettings,
 	signal?: AbortSignal,
 	events = false
-): Promise<SessionResult<LamarckGenome>> {
+): Promise<SessionResult<LamarckGenome> & { allocation: AllocationTrace }> {
 	const rng = makePRNG(13 + (settings.seedOffset ?? 0));
 	const [validation, test] = (["validation", "test"] as const).map((segment) =>
 		allocatorBars(sectors, segment)
@@ -322,5 +357,6 @@ export async function runAllocatorSession(
 		bestFitnessMeta:
 			test.length > 0 ? allocatorMeta(best, test, limits) : undefined,
 		generation,
+		allocation: allocationTrace(best, validation, limits),
 	};
 }

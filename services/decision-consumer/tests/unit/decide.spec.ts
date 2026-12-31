@@ -69,7 +69,10 @@ function build(
 			clientOrderId: "o1",
 		})),
 	};
-	const audit = { promotionLoaded: jest.fn<(...args: any[]) => any>() };
+	const audit = {
+		promotionLoaded: jest.fn<(...args: any[]) => any>(),
+		allocationDecided: jest.fn<(...args: any[]) => any>(),
+	};
 	const trainer = {
 		manifest: jest.fn<(...args: any[]) => any>(async () => manifest()),
 		weights: jest.fn<(...args: any[]) => any>(async () => ({
@@ -94,6 +97,7 @@ function build(
 		signals,
 		risk,
 		audit,
+		engine: { record: jest.fn() },
 		windowBars: 50,
 		trainedBarsOnly: over.trainedBarsOnly,
 		allocatedCapital: 1_000_000,

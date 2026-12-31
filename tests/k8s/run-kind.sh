@@ -234,6 +234,8 @@ cluster() {
 		# A failed create (kindest/node pull) leaves a half-made cluster: drop it between attempts.
 		retry 3 bash -c '"$0" delete cluster --name "$1" >/dev/null 2>&1; "$0" create cluster --name "$1" --wait 180s' "$KIND" "$CLUSTER"
 	fi
+	# Same cap as the staging node (STAGING_LOCAL.md, memory budget) on a workstation; GitHub runners are disposable.
+	[ -n "${CI:-}" ] || docker update --memory 9g --memory-swap 9g "${CLUSTER}-control-plane" >/dev/null
 	# Prerequisite of mysql-tls.yaml (ADR-0060), as on a real cluster (deploy/staging-local/bootstrap.sh).
 	kubectl config use-context "kind-${CLUSTER}" >/dev/null
 	retry 3 kubectl apply -f "https://github.com/cert-manager/cert-manager/releases/download/${CERT_MANAGER}/cert-manager.yaml"
@@ -540,7 +542,7 @@ upgrade() {
 	local missing
 	missing="$(comm -23 <(echo "$before_migrations" | sort) <(applied_migrations | sort))"
 	[ -z "$missing" ] || fail "migrations of release N-1 no longer applied after the rollback: $missing" || return
-	release_check smoke-test
+	RELEASE_DIR="$PREVIOUS" release_check smoke-test
 	log "  rollback: every Deployment back on its N-1 pod template (images, config checksum), N-1 migrations applied"
 
 	log "migrate-down 1, then the migrations again"
@@ -777,6 +779,7 @@ verify_network() {
 
 	verify_egress
 	verify_db_ingress
+	verify_admin_page
 	verify_mysql_tls
 	verify_redis_tls
 	verify_bus
@@ -940,12 +943,20 @@ tcp_probe() {
 verify_db_ingress() {
 	local target host label
 	log "MySQL 3306, Redis 6380, api-gateway 3000 and edge-proxy 8080: refused to an unlisted pod, allowed to a listed component (issue #813)"
-	for target in mysql-primary:3306:financial-scraper redis-headless:6380:audit-logger api-gateway:3000:edge-proxy edge-proxy:8080:blackbox-exporter; do
+	for target in mysql-primary:3306:financial-scraper redis-headless:6380:audit-logger api-gateway:3000:edge-proxy admin-interface:3000:api-gateway edge-proxy:8080:blackbox-exporter; do
 		label="${target##*:}"
 		host="${target%:*}"
 		retry 3 tcp_probe db-probe-allowed "app.kubernetes.io/component=$label" "$host" >/dev/null || fail "  a $label pod could not reach $host: the check proves nothing" || return
 		! tcp_probe db-probe-denied "" "$host" >/dev/null 2>&1 || fail "  a pod without component label reached $host" || return
 	done
+}
+
+# The admin page answers over mTLS, with the pod's own SVID (no public route yet, ADR-0100).
+verify_admin_page() {
+	log "admin-interface: the page answers"
+	# shellcheck disable=SC2016 # runs in the pod
+	$KN exec deploy/admin-interface -c admin-interface -- node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/";require("https").get("https://localhost:3000/",{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),rejectUnauthorized:false},r=>{let b="";r.on("data",c=>b+=c).on("end",()=>process.exit(r.statusCode===200&&b.includes("<html")?0:1))}).on("error",()=>process.exit(1))' ||
+		fail "  the admin page did not answer 200 with HTML" || return
 }
 
 # Redis TLS (issue #930, ADR-0047): verified by name on 6380, clear port closed.
@@ -1179,7 +1190,7 @@ verify_backup() {
 	$KN apply -f "$ROOT/tests/k8s/backup-s3.yaml"
 	rollout deployment/backup-s3 120
 	local key recipient
-	key="$(docker run --rm --entrypoint age-keygen ghcr.io/trading-model/backup-tools:latest 2>/dev/null)"
+	key="$(docker run --rm --memory 64m --entrypoint age-keygen ghcr.io/trading-model/backup-tools:latest 2>/dev/null)"
 	recipient="$(echo "$key" | sed -n 's/^# public key: //p')"
 	$KN create configmap backup-encryption --from-literal=BACKUP_AGE_RECIPIENTS="$recipient" \
 		--dry-run=client -o yaml | $K apply -f -

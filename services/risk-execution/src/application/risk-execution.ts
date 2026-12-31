@@ -8,7 +8,12 @@ import {
 	RISK_INTENT_DURATION_SECONDS,
 	RISK_MODEL_TEST_DRAWDOWN_RATIO,
 } from "../config/metrics";
-import { type KillTarget, modelPerformance } from "../domain/accounting";
+import {
+	type DailyRow,
+	isStale,
+	type KillTarget,
+	modelPerformance,
+} from "../domain/accounting";
 import { HARD_CEILINGS, type RiskLimits } from "../domain/limits";
 import type {
 	AdmissionPort,
@@ -37,6 +42,8 @@ export interface RiskExecutionDeps {
 	limits: RiskLimits;
 	broker: BrokerPort;
 	store: StatePort<RiskState>;
+	/** Daily statement, date UTC -> row, kept from the first day on (`portfolio-daily.json`). */
+	daily?: StatePort<Record<string, DailyRow>>;
 	admission: AdmissionPort;
 	/** The only source of the marks, the price age and the price checks (ADR-0064 §7). */
 	prices: PricePort;
@@ -124,6 +131,7 @@ export class RiskExecution {
 				});
 				return;
 			}
+			await ctx.loadDaily();
 			const orders = Object.values(ctx.state.orders);
 			for (const order of orders) {
 				if (
@@ -149,6 +157,8 @@ export class RiskExecution {
 			ready: this.isReady(),
 			mismatch,
 			killSwitch: state.killSwitch,
+			/** The object `risk.limits.loaded` carries. */
+			limits: this._d.limits,
 			equity: equity(state),
 			/** Drawdown from the high-water mark over its limit (drawdownPct × allocatedCapital): 1 = limit. */
 			drawdownRatio:
@@ -187,6 +197,51 @@ export class RiskExecution {
 			openBuy: projected("buy") - quantity,
 			openSell: quantity - projected("sell"),
 		};
+	}
+
+	/** The whole paper book at the last marks, open positions paged by symbol. */
+	portfolio({ after, limit }: { after?: string; limit: number }) {
+		const { state } = this._ctx;
+		const now = this._ctx.now();
+		const open = Object.keys(state.positions)
+			.filter((sym) => Math.abs(state.positions[sym]) > POSITION_EPSILON)
+			.sort();
+		const markStale = (sym: string) =>
+			!state.marks[sym] ||
+			isStale(state.marks[sym], now, this._d.limits.haltAgeMs);
+		const page = open
+			.filter((sym) => !after || sym > after)
+			.slice(0, limit + 1);
+		const rows = page.slice(0, limit).map((symbol) => {
+			const quantity = state.positions[symbol];
+			const mark = state.marks[symbol];
+			return {
+				symbol,
+				quantity,
+				price: mark?.price ?? null,
+				value: mark ? quantity * mark.price : null,
+				priceAt: mark ? new Date(mark.at).toISOString() : null,
+				stale: markStale(symbol),
+			};
+		});
+		return {
+			asOf: new Date(now).toISOString(),
+			cash: state.cash,
+			equity: equity(state),
+			dailyPnl: equity(state) - state.day.startEquity,
+			stale: open.some(markStale),
+			positions: rows,
+			nextCursor: page.length > limit ? rows[rows.length - 1].symbol : null,
+		};
+	}
+
+	/** The daily statement between two UTC dates (inclusive, either optional), oldest first; a day the service did not record is absent. */
+	history({ from, to }: { from?: string; to?: string }) {
+		const days = Object.entries(this._ctx.daily)
+			.filter(([date]) => (!from || date >= from) && (!to || date <= to))
+			.sort(([first], [second]) => first.localeCompare(second))
+			.map(([date, row]) => ({ date, ...row }));
+		return { unreadable: this._ctx.dailyUnreadable, days };
 	}
 
 	async submitIntent(intent: Intent): Promise<IntentResult> {

@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { unknownAdminCalls } from "./lib/admin-calls.mjs";
 import { exitOnErrors, ROOT, rel, walk as walkFiles, workspaceDirs } from "./lib/fs.mjs";
 
 const require = createRequire(import.meta.url);
@@ -15,7 +16,7 @@ const IDENTITY_PATH = join(ROOT, "packages/runtime-http/src/spiffe.ts");
 const PUBLIC_ROUTES_PATH = join(ROOT, "services/api-gateway/src/shared/public-routes.ts");
 
 /** Services the gateway proxies to, by canonical (SPIFFE) name. */
-const PROXIED_SERVICES = ["audit-logger", "financial-scraper", "model-evaluator", "risk-execution", "trader-trainer"];
+const PROXIED_SERVICES = ["audit-logger", "decision-consumer", "financial-scraper", "model-evaluator", "risk-execution", "trader-trainer"];
 
 /** Routes of proxied services that the gateway does not expose (PUBLIC_ROUTES). */
 const INFRASTRUCTURE_PATHS = new Set(["/metrics", "/health", "/health/ready", "/ping"]);
@@ -669,6 +670,13 @@ function documentedServiceRoutes(routesByService) {
 const routesByService = Object.fromEntries(["api-gateway", ...PROXIED_SERVICES].map((service) => [service, extractServiceRoutes(service)]));
 checkCallers(routesByService);
 const publicByService = readPublicRoutes();
+{
+	const publicRoutes = new Set(
+		Object.entries(publicByService).flatMap(([service, routes]) => routes.map((route) => `${route.method} /${route.path.split("/")[1]}/${service}${route.path.slice(route.path.indexOf("/", 1))}`))
+	);
+	const sources = Object.fromEntries(walk(join(ROOT, "services/admin-interface/src")).map((file) => [rel(file), readFileSync(file, "utf8")]));
+	errors.push(...unknownAdminCalls(sources, publicRoutes));
+}
 checkRouteClassification(routesByService, publicByService);
 
 // Built on every run, so a public route without a registry entry or an unexportable schema fails the check.

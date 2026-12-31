@@ -2,12 +2,17 @@ import type { Order } from "@trading-model/contracts/order-intent";
 import type { RiskLimits } from "./limits";
 import type { BrokerAccount, BrokerOrderView, MarketPrice } from "./ports";
 import { dailyLoss, symbolLoss } from "./pre-trade";
-import { equity, isOpen, type RiskState, utcDate } from "./state";
+import {
+	equity,
+	grossExposure,
+	isOpen,
+	type RiskState,
+	utcDate,
+} from "./state";
 
 /** Kill switch target: the whole book, or one symbol (never a symbol scope without a symbol). */
 export type KillTarget =
-	| { scope: "global" }
-	| { scope: "symbol"; symbol: string };
+	{ scope: "global" } | { scope: "symbol"; symbol: string };
 
 /** `modelVersion` of the orders no promoted model placed: they move the position, never the model's tracking. */
 const NON_MODEL_VERSIONS: readonly string[] = ["kill-switch", "operator"];
@@ -97,6 +102,36 @@ export function limitBreaches(
 		}
 	}
 	return out;
+}
+
+/** One UTC day of the portfolio, totals only (the daily statement, never the positions). */
+export interface DailyRow {
+	equity: number;
+	cash: number;
+	/** Gross value of the open positions. */
+	invested: number;
+	/** The day's P&L split by sign: one of the two is 0. */
+	gain: number;
+	loss: number;
+	/** Deepest fall from the high-water mark seen that day, as a fraction of it. */
+	worstDrawdown: number;
+}
+
+/** The row of the current day from the state, keeping the worst drawdown of the earlier rows of that day. */
+export function dailyRow(state: RiskState, previous?: DailyRow): DailyRow {
+	const eq = equity(state);
+	const pnl = eq - state.day.startEquity;
+	return {
+		equity: eq,
+		cash: state.cash,
+		invested: grossExposure(state),
+		gain: Math.max(0, pnl),
+		loss: Math.max(0, -pnl),
+		worstDrawdown: Math.max(
+			previous?.worstDrawdown ?? 0,
+			state.hwm > 0 ? (state.hwm - eq) / state.hwm : 0
+		),
+	};
 }
 
 const YEAR_MS = 365 * 86_400_000;

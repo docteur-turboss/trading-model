@@ -14,10 +14,14 @@ import { normalizeServiceName } from "@trading-model/runtime-http/spiffe";
 export const PUBLIC_ROUTES = [
 	"GET /v1/audit-logger/events",
 	"GET /v1/audit-logger/events/:messageId",
+	"GET /v1/risk-execution/portfolio",
+	"GET /v1/risk-execution/portfolio/history",
+	"GET /v1/risk-execution/risk-state",
 	// Scope risk:admin (engage) / risk:rearm (rearm); the API key name is the actor (ADR-0059, ADR-0064 §5).
 	"POST /v1/risk-execution/admin/kill-switch",
 	"POST /v1/risk-execution/admin/kill-switch/rearm",
 	"POST /v1/risk-execution/admin/reduce",
+	"GET /v1/decision-consumer/engine",
 	"GET /v2/financial-scraper/candles/symbols/:symbol",
 	"GET /v2/financial-scraper/signals/assets",
 	"GET /v2/financial-scraper/signals/assets/:assetId",
@@ -27,6 +31,7 @@ export const PUBLIC_ROUTES = [
 	"GET /v1/trader-trainer/best-agent",
 	"GET /v1/trader-trainer/models/:symbol",
 	"GET /v1/trader-trainer/models/:symbol/:version",
+	"GET /v1/trader-trainer/models/:symbol/:version/allocation",
 	"GET /v1/trader-trainer/training-agents",
 	"GET /v1/trader-trainer/training-agents/:symbol",
 	"GET /v1/trader-trainer/training-status",

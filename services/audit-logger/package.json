@@ -1,6 +1,6 @@
 {
   "name": "audit-logger",
-  "version": "3.15.0",
+  "version": "3.16.0",
   "description": "Complete and immutable tracing of all decisions, transactions, and errors",
   "homepage": "https://github.com/docteur-turboss/trading-model#readme",
   "bugs": {
@@ -33,7 +33,7 @@
     "build": "tsc"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/client-s3": "^3.1197.0",
     "@trading-model/messaging-client": "*",
     "@trading-model/contracts": "*",
     "@trading-model/runtime-http": "*",

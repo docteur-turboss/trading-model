@@ -8,7 +8,10 @@ describe("DEFAULT_ACL", () => {
 		[ServiceInstanceName.TraderTrainerService, ["api-gateway"]],
 		[ServiceInstanceName.AuditLoggerService, ["api-gateway"]],
 		[ServiceInstanceName.ApiGatewayService, ["edge-proxy"]],
-		[ServiceInstanceName.AdminInterfaceService, ["edge-proxy"]],
+		[
+			ServiceInstanceName.AdminInterfaceService,
+			["edge-proxy", "admin-interface"],
+		],
 		// Only the decision consumer (and the operator) sends intents.
 		[
 			ServiceInstanceName.RiskExecutionService,
@@ -29,10 +32,7 @@ describe("DEFAULT_ACL", () => {
 	);
 
 	it("should have at least one ServiceId per service but those nobody calls", () => {
-		const uncalled: string[] = [
-			ServiceInstanceName.ModelEvaluatorService,
-			ServiceInstanceName.DecisionConsumerService,
-		];
+		const uncalled: string[] = [ServiceInstanceName.ModelEvaluatorService];
 		for (const [service, entry] of Object.entries(DEFAULT_ACL)) {
 			if (uncalled.includes(service)) {
 				expect(entry).toEqual([]);

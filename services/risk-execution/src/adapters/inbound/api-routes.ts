@@ -24,6 +24,17 @@ const Scope = z.object({
 	reason: z.string().min(1),
 });
 
+const PortfolioPosition = z.object({
+	symbol: z.string(),
+	quantity: z.number(),
+	/** Last mark; null when the symbol was never priced. */
+	price: z.number().nullable(),
+	value: z.number().nullable(),
+	priceAt: z.iso.datetime().nullable(),
+	/** The mark is older than its tolerance, or missing. */
+	stale: z.boolean(),
+});
+
 /**
  * Service-to-service API of risk-execution. `intents` and `cancel` never go in
  * PUBLIC_ROUTES (ADR-0064 §1); `adminEngage`, `adminRearm` and `adminReduce` do, scope `risk:admin` (`adminRearm`: `risk:rearm`), and the
@@ -57,6 +68,78 @@ export const RISK_API = {
 		responses: {
 			200: PositionRead,
 			400: ErrorResponse,
+			403: ErrorResponse,
+		},
+	}),
+	portfolio: defineRoute({
+		method: "GET",
+		path: "/v1/portfolio",
+		summary:
+			"Paper portfolio: cash, valued positions (paged by symbol), equity, day P&L and the age of the data",
+		query: z.object({
+			after: InstrumentSymbol.optional(),
+			limit: z.coerce.number().int().min(1).max(500).default(100),
+		}),
+		responses: {
+			200: z.object({
+				asOf: z.iso.datetime(),
+				cash: z.number(),
+				equity: z.number(),
+				dailyPnl: z.number(),
+				/** An open position (any page) has a stale or missing mark. */
+				stale: z.boolean(),
+				positions: z.array(PortfolioPosition),
+				/** Pass as `after` for the next page; null on the last. */
+				nextCursor: z.string().nullable(),
+			}),
+			400: ErrorResponse,
+			403: ErrorResponse,
+		},
+	}),
+	portfolioHistory: defineRoute({
+		method: "GET",
+		path: "/v1/portfolio/history",
+		summary:
+			"Daily portfolio statement (equity, cash, invested, gain, loss, worst drawdown) between two UTC dates, oldest first; a day not recorded is absent",
+		query: z.object({
+			from: z.iso.date().optional(),
+			to: z.iso.date().optional(),
+		}),
+		responses: {
+			200: z.object({
+				/** The file cannot be read: it is left as it is and nothing is recorded. */
+				unreadable: z.boolean(),
+				days: z.array(
+					z.object({
+						date: z.iso.date(),
+						equity: z.number(),
+						cash: z.number(),
+						invested: z.number(),
+						gain: z.number(),
+						loss: z.number(),
+						worstDrawdown: z.number(),
+					})
+				),
+			}),
+			400: ErrorResponse,
+			403: ErrorResponse,
+		},
+	}),
+	riskState: defineRoute({
+		method: "GET",
+		path: "/v1/risk-state",
+		summary:
+			"Read-only risk state: mode, limits and the value reached, kill switch (global and per symbol, with reason), open orders",
+		responses: {
+			200: z.looseObject({
+				mode: z.enum(["paper", "live"]),
+				limits: z.record(z.string(), z.unknown()),
+				killSwitch: z.object({
+					global: z.string().nullable(),
+					symbols: z.record(z.string(), z.string()),
+				}),
+				openOrders: z.number(),
+			}),
 			403: ErrorResponse,
 		},
 	}),
