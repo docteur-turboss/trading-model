@@ -42,6 +42,9 @@ Optional: `SIGNAL_KEY_FRED`, `SIGNAL_KEY_EIA`, `SIGNAL_KEY_TWELVEDATA`
 Optional: `CF_ACCESS_ISSUER`, `CF_ACCESS_AUDIENCE`, `CF_ACCESS_EMAIL` (admin-interface guard, ADR-0100;
 absent: it answers 403 to everyone but probes).
 
+Optional: `GITHUB_WRITE_TOKEN` (admin-interface: fine-grained GitHub token, this repository only,
+Issues: read and write; absent: no answer can be sent). Created by the owner; replace it before it expires.
+
 Draw passwords with `openssl rand -hex 16`: `db-migrate-user` refuses
 characters outside `[A-Za-z0-9_.@%+=-]`. Never change `MYSQL_ROOT_PASSWORD`
 of an initialised database in the file alone: change it in the database first.

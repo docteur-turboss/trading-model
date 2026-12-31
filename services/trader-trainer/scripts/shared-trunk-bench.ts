@@ -7,7 +7,7 @@
  *
  *   bun scripts/shared-trunk-bench.ts --data a.json,b.json,... --out seed0.json [--seed 0] [--k <symbols per generation, default all>]
  *     [--window 500] [--test 1500: ADR-0069 needs 1440 bars] [--population 20] [--generations 30]
- *     [--encoders: also train the group with FEATURE_SHARED_ENCODERS]
+ *     [--encoders: also train the group with encoder genes]
  *     [--passes 1: timed passes per seed, the verdict reads the median time, the table shows the spread]
  *   bun scripts/shared-trunk-bench.ts --merge seed0.json,seed1.json,seed2.json
  */
@@ -42,7 +42,7 @@ interface SeedResult {
 	/** Seconds of each timed pass (same seed, same data, same models). */
 	singleSeconds: number[];
 	groupSeconds: number[];
-	/** `--encoders`: the group variant with one encoder per input group (FEATURE_SHARED_ENCODERS, ADR-0076 step 2). */
+	/** `--encoders`: the group variant with one encoder per input group (ADR-0076 step 2). */
 	encoders?: number[];
 	encodersAdmissible?: (boolean | null)[];
 	encodersSeconds?: number[];

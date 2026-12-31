@@ -149,7 +149,7 @@ export function evaluateGenomeAllWindows(
 
 	let currentGenome = genome;
 
-	// Set on every genome of a FEATURE_SHARED_ENCODERS run; `encoders` is not.
+	// Set on every genome of an encoder-genes run; `encoders` is not.
 	const pooled: PooledReplay | undefined =
 		genome.gaControl.encoderGene && windowSets.every((ws) => ws.symbol)
 			? { symbol: "", genome }
