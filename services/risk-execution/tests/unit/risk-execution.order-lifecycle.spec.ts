@@ -267,6 +267,20 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		expect(store.value.positions).toEqual({ BTCUSDT: 1, ETHUSDT: 3 });
 	});
 
+	it("the paper broker keeps the start of an old ledger across a restart with no order", async () => {
+		const store = new MemoryStore<any>();
+		store.value = { cash: 500, positions: {}, orders: {} };
+		const start = world.clock;
+		await new PaperBroker(store, CAPITAL, 0, 0, () => world.clock).account();
+		world.clock += 86_400_000;
+		const restarted = new PaperBroker(store, CAPITAL, 0, 0, () => world.clock);
+		expect(await restarted.account()).toMatchObject({
+			startedAt: start,
+			fees: 0,
+			cash: 500,
+		});
+	});
+
 	it("the paper broker writes overlapping saves in call order", async () => {
 		const written: string[] = [];
 		let calls = 0;
@@ -298,8 +312,9 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		await expect(broker.account()).rejects.toThrow("read failed");
 		await Promise.all([buy("a"), buy("b")]);
 		expect(loads).toBe(2);
-		expect(written).toHaveLength(2);
-		expect(JSON.parse(written[1]).orders).toHaveProperty("b");
+		// the load writes `startedAt`, then each fill
+		expect(written).toHaveLength(3);
+		expect(JSON.parse(written[2]).orders).toHaveProperty("b");
 		const before = await broker.account();
 		// both first calls fill the same ledger
 		expect(before.cash).toBeCloseTo(CAPITAL - 200);
@@ -309,6 +324,8 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		await expect(buy("c")).rejects.toThrow("disk full");
 		const after = await broker.account();
 		expect(after.cash).toBeCloseTo(before.cash);
+		expect(after.fees).toBeCloseTo(before.fees);
+		expect(after.startedAt).toBe(before.startedAt);
 		expect(after.positions.ETHUSDT).toBeCloseTo(before.positions.ETHUSDT);
 		expect(await broker.query("c")).toBeNull();
 	});

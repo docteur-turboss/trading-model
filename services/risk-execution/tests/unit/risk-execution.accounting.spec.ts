@@ -226,7 +226,14 @@ describe("accounting effects (ADR-0064 §4-§5)", () => {
 		],
 	])("reconciliationDiffs: %s", (_n, account, ours, diffs) => {
 		const s = { ...newState(CAPITAL, T0), ...ours };
-		const broker = { cash: CAPITAL, positions: {}, openOrders: [], ...account };
+		const broker = {
+			cash: CAPITAL,
+			positions: {},
+			openOrders: [],
+			startedAt: T0,
+			fees: 0,
+			...account,
+		};
 		expect(reconciliationDiffs(s, broker, LIMITS)).toEqual(diffs);
 	});
 

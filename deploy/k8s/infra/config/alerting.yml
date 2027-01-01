@@ -220,7 +220,7 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
       - alert: BackupOffsiteCopyFailed
-        expr: backup_last_status{component=~"offsite|offsite-secondary"} == 0
+        expr: backup_last_status{component=~"offsite|offsite-secondary|offsite-secondary-anchors"} == 0
         for: 5m
         labels:
           severity: critical

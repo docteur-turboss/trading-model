@@ -19,6 +19,8 @@ export class ExecutionContext {
 	private _stalled?: unknown;
 	/** True when the last reconciliation found differences (not when the broker was unreachable). */
 	mismatch = false;
+	/** Ledger start and fees of the last broker account read; null before the first one. */
+	ledger: { startedAt: number; fees: number } | null = null;
 	lastReconcile = 0;
 	private _tail: Promise<unknown> = Promise.resolve();
 	/** Transitions not yet persisted: the audit trail only records saved facts. */

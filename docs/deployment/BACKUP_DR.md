@@ -322,7 +322,7 @@ and Prometheus scrapes them (job `backup-metrics`).
 | `BackupMetricsAbsent`     | no metric of the daily job (`run=""`: the incremental job's series do not count; job never ran, exporter down) |
 | `BackupUnencrypted`       | no age recipient                                                             |
 | `BackupOffsiteCopyFailed` | the off-site copy failed (`component="offsite"`, or `offsite-secondary` for the second bucket) or is not configured (the next daily run sends the missed weekly / monthly copies again: [catch-up](#off-site-tiers); fix within 30 days) |
-| `BackupOffsiteBucketLarge` | the off-site bucket holds more than 100 GB for 1 h (`backup_offsite_bytes`, `rclone size` by the daily and incremental jobs). Locked objects cannot be deleted: find the growth (bigger dumps, monthly tier), then adjust retention for new objects |
+| `BackupOffsiteBucketLarge` | the off-site bucket holds more than 100 GB for 1 h (`backup_offsite_bytes`, `rclone size` by the daily job). Locked objects cannot be deleted: find the growth (bigger dumps, monthly tier), then adjust retention for new objects |
 | `RetentionFailed`         | the last `db-retention` run failed on a table ([Retention job](#retention-job); warning) |
 | `RetentionStale`          | no successful `db-retention` run for 36 h (daily job) |
 | `BackupVolumeFilling`     | the `backup-data` volume is more than 80 % full for 30 min (`backup_volume_used_ratio`, measured with `df` by both jobs; independent of kubelet volume metrics) |
@@ -562,8 +562,8 @@ credentials of the cloud account (not the ones stored in the cluster);
    copy at another provider (`BACKUP_S3_SECONDARY_*`, ADR-0033; required in
    production, optional elsewhere):
    fetch from it by setting `BACKUP_S3_BUCKET` and the `AWS_*` / `RCLONE_S3_*`
-   variables of `scripts/fetch-offsite.sh` to its values. The anchor bucket has
-   no replica.
+   variables of `scripts/fetch-offsite.sh` to its values. The anchor bucket has a
+   copy at the second backup bucket: one sealed tar a day under `audit-anchors/` (ADR-0027). To check a restored chain, fetch the tars with `scripts/fetch-offsite.sh` settings (or `rclone copy`), decrypt each with the age key (`for f in anchors_*.tar.age; do age -d -i key "$f" | tar xf - -C restored; done`), and put the objects (`anchors/<seq>-<hash>.json`, acknowledgements) back under `AUDIT_ANCHOR_PREFIX` of the anchor bucket; then `chain-cli.js report` checks the chain against them, dates from the file times. It reads `AUDIT_ANCHOR_PREFIX` of a scratch review bucket, never the production Object Lock bucket. Owner action: the Backblaze lifecycle rule must not expire `audit-anchors/` (only `daily/` expires in 7 days).
 
    If reachable:
    - keep the **same buckets**: Object Lock (compliance mode; 30 days

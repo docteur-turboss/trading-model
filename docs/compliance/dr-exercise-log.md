@@ -99,7 +99,7 @@ What the drills measure, their steps and budget: [BACKUP_DR.md](../deployment/BA
      the checks before closing (runbook steps 9-10).
   4. The kill switch runs in the cluster: with the host dead, open positions at
      a live broker cannot be closed by the platform.
-  5. The audit anchor bucket has no replica: if its provider is down, the
+  5. (Closed 2026-12-31, issue #5358: anchors copied daily to the second bucket.) The audit anchor bucket had no replica: if its provider was down, the
      restored chain cannot be checked against its anchors.
   6. Who to warn is not defined.
   7. The maintainer's password-reset procedure after a suspected leak takes 1 to
@@ -116,7 +116,7 @@ What the drills measure, their steps and budget: [BACKUP_DR.md](../deployment/BA
   - the admin credentials of the production bucket account in the password
     manager (#1148);
   - checkpoints: accept 24 h of models lost, or save them after each training;
-  - anchor bucket replica: decide with #1148, or accept;
+  - anchor bucket replica: done (#5358);
   - after a restore with the escrow key: new escrow and operator keys
     (decided by the maintainer).
 

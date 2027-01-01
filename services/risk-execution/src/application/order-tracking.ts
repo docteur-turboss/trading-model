@@ -208,6 +208,7 @@ export class OrderTracking {
 			return;
 		}
 		ctx.lastReconcile = ctx.now();
+		ctx.ledger = { startedAt: acct.startedAt, fees: acct.fees };
 		const diffs = reconciliationDiffs(ctx.state, acct, ctx.deps.limits);
 		ctx.mismatch = diffs.length > 0;
 		ctx.ready = !ctx.mismatch;

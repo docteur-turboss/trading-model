@@ -38,6 +38,10 @@ export interface BrokerAccount {
 	cash: number;
 	positions: Record<string, number>;
 	openOrders: string[];
+	/** Epoch ms of the first load of the ledger (written at once, kept across restarts). */
+	startedAt: number;
+	/** Fees paid since `startedAt`, in quote currency. */
+	fees: number;
 }
 
 /** The only door to an exchange: the simulated broker in this release (ADR-0064 §6). */
