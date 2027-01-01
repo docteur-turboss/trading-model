@@ -449,6 +449,22 @@ describe("Tâches: answer form", () => {
 		);
 		tasks.groups.paused = [];
 	});
+	it("a decision without structured options offers the free answer only", async () => {
+		tasks.groups.decide[0] = {
+			...tasks.groups.decide[0],
+			options: [],
+		} as never;
+		const post = jest.fn<() => unknown>(() => answer({}));
+		const f = await open(post);
+		expect(f.page.html()).toContain(
+			"Pas d'options structurées : réponse libre."
+		);
+		expect(f.page.html()).not.toContain("data-opt=");
+		f.textarea.value = "Ma réponse";
+		expect(f.send().preventDefault).toHaveBeenCalled();
+		await f.page.settle();
+		expect(post).toHaveBeenCalledTimes(1);
+	});
 	it("says why the send failed and keeps the text", async () => {
 		const f = await open(() => ({
 			ok: false,

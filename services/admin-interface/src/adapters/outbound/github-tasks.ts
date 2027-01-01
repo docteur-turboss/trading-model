@@ -44,7 +44,12 @@ interface GithubItem {
 const OWNER_MENTION = "@docteur-turboss";
 const BODY_LIMIT = 3000;
 
-/** Numbered options, the advantage / cost lines under each, and the recommendation sentence of an ADR comment; free text gives none. */
+/**
+ * Numbered options, the advantage / cost lines under each, and the recommendation sentence of an ADR comment.
+ * The producer is the ADR step of the orchestrator's work prompt (`prompts/work.md`): a French comment starting with
+ * `@docteur-turboss`, options "numérotées" with advantages, drawbacks and cost, then the recommendation.
+ * Written by an agent, so best effort: free text gives no option and the owner answers freely.
+ */
 export function parseDecision(
 	comment: string
 ): Pick<Task, "options" | "recommendation"> {
@@ -164,7 +169,16 @@ export function createGithubTasks(opts: {
 				groups.decide.push({
 					...toTask(issue),
 					body: (issue.body ?? "").slice(0, BODY_LIMIT),
-					...parseDecision(await lastOwnerComment(issue.number)),
+					...parseDecision(
+						await lastOwnerComment(issue.number).catch((err: Error) => {
+							// A card detail never hides the four groups: the decision stays, free answer.
+							logger.warn("GitHub decision comments read failed", {
+								issue: issue.number,
+								reason: err.message,
+							});
+							return "";
+						})
+					),
 				});
 			} else if (group) {
 				groups[group].push(toTask(issue));

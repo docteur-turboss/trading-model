@@ -62,6 +62,22 @@ describe("github tasks", () => {
 		expect(fetchFn).not.toHaveBeenCalled();
 	});
 
+	it("a decision whose comments cannot be read is still listed, without options", async () => {
+		const fetchFn = jest
+			.fn<typeof fetch>()
+			.mockImplementation(async (url) =>
+				String(url).includes("/comments")
+					? json({}, 503)
+					: json(String(url).includes("labels=") ? [] : [issue(1, ["manuel"])])
+			);
+		const r = await make(fetchFn, "t").tasks.get();
+		expect(r).toMatchObject({ total: 1, stale: false });
+		expect(
+			(r as { groups: { decide: { options: unknown[] }[] } }).groups.decide[0]
+				.options
+		).toEqual([]);
+	});
+
 	it("groups issues and pull requests, caches, then serves the last list when GitHub is down", async () => {
 		const fetchFn = jest
 			.fn<typeof fetch>()
