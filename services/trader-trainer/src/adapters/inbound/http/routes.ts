@@ -4,6 +4,7 @@ import { toJsonWire } from "@trading-model/runtime-http/json-wire";
 import { sendResponse } from "@trading-model/runtime-http/response-exception";
 import { Router } from "express";
 import type { Trainer } from "../../../application/trainer";
+import { portfolioOf } from "../../../domain/genetic-algorithm/allocator";
 import { summarizeModel } from "../../../domain/model-artifact";
 import type { ModelArtifactStorePort } from "../../../domain/ports/model-artifact-store.port";
 import { TRAINER_API } from "./api-routes";
@@ -104,6 +105,14 @@ export const TRAINER_ROUTES = (
 		return allocation
 			? ok(allocation)
 			: notFound("No allocation for this version.");
+	});
+
+	mountRoute(router, TRAINER_API.getPortfolio, async ({ params }) => {
+		const trace = await models.allocation(params.symbol, params.version);
+		const portfolio = trace && portfolioOf(trace);
+		return portfolio
+			? ok(portfolio)
+			: notFound("No simulated portfolio for this version.");
 	});
 
 	return router;

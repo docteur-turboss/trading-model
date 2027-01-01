@@ -192,4 +192,32 @@ export const TRAINER_API = {
 			404: ErrorResponse,
 		},
 	}),
+	getPortfolio: defineRoute({
+		method: "GET",
+		path: "/v1/models/:symbol/:version/portfolio",
+		summary:
+			"Simulated portfolio of an allocator version on its validation segment (ADR-0066): value, gains, losses, worst fall, last shares per sector, value per bar",
+		params: MODEL,
+		responses: {
+			200: z.object({
+				data: z.object({
+					segment: z.literal("validation"),
+					from: z.number().int(),
+					to: z.number().int(),
+					/** Value at the end of the segment, 1 = its start. */
+					value: z.number(),
+					gains: z.number().nonnegative(),
+					losses: z.number().max(0),
+					/** Worst peak-to-trough fall, 0 to 1. */
+					maxDrawdown: z.number().min(0).max(1),
+					/** Shares of the last bar: sectors in order, then the hedge when leveraged. */
+					shares: z.array(z.number()),
+					timestamps: z.array(z.number().int()),
+					equity: z.array(z.number()),
+				}),
+			}),
+			400: ErrorResponse,
+			404: ErrorResponse,
+		},
+	}),
 } as const;

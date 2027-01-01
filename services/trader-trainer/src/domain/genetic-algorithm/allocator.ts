@@ -126,6 +126,41 @@ export interface AllocationTrace {
 	to: number;
 	timestamps: number[];
 	shares: number[][];
+	/** Portfolio value at the end of each kept bar, 1 = start of the segment; absent on traces stored before it existed. */
+	equity?: number[];
+}
+
+/** Simulated portfolio of a trace: end value (start = 1), summed gains and losses of the bars, worst peak-to-trough fall, shares of the last bar per sector. `undefined` for a trace without `equity`. */
+export function portfolioOf(trace: AllocationTrace) {
+	const { equity } = trace;
+	if (!equity?.length) {
+		return;
+	}
+	let gains = 0;
+	let losses = 0;
+	let peak = 1;
+	let maxDrawdown = 0;
+	let previous = 1;
+	for (const value of equity) {
+		const change = value - previous;
+		gains += Math.max(0, change);
+		losses += Math.min(0, change);
+		peak = Math.max(peak, value);
+		maxDrawdown = Math.max(maxDrawdown, (peak - value) / peak);
+		previous = value;
+	}
+	return {
+		segment: trace.segment,
+		from: trace.from,
+		to: trace.to,
+		value: previous,
+		gains,
+		losses,
+		maxDrawdown,
+		shares: trace.shares[trace.shares.length - 1],
+		timestamps: trace.timestamps,
+		equity,
+	};
 }
 
 /** Replays the allocator over `bars`: final equity, limit penalty, equity change of each bar, bars where the shares moved and, with `trace`, the shares held per bar. */
@@ -217,13 +252,19 @@ function allocationTrace(
 	limits: AllocatorLimits
 ): AllocationTrace {
 	const kept = bars.slice(-MAX_TRACE_BARS);
-	const { shares } = simulate(genome, bars, limits, true);
+	const { shares, curve } = simulate(genome, bars, limits, true);
+	let level = 1;
+	const equity = curve.map((change) => {
+		level += change;
+		return level;
+	});
 	return {
 		segment: "validation",
 		from: kept[0].timestamp,
 		to: kept[kept.length - 1].timestamp,
 		timestamps: kept.map((bar) => bar.timestamp),
 		shares: shares.slice(-MAX_TRACE_BARS),
+		equity: equity.slice(-MAX_TRACE_BARS),
 	};
 }
 

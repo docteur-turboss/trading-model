@@ -11,6 +11,7 @@ import { PositiveInt } from "@trading-model/primitives/primitives";
 import {
 	allocatorBars,
 	allocatorFitness,
+	portfolioOf,
 	runAllocatorSession,
 } from "../../../../src/domain/genetic-algorithm/allocator";
 import {
@@ -164,6 +165,13 @@ describe("sector manager (ADR-0076 §4)", () => {
 		expect(allocation.shares).toHaveLength(allocation.timestamps.length);
 		expect(allocation.shares[0]).toHaveLength(sectors.length);
 		expect(allocation.from).toBe(allocation.timestamps[0]);
+		const portfolio = portfolioOf(allocation);
+		expect(allocation.equity).toHaveLength(allocation.timestamps.length);
+		expect(portfolio?.value).toBe(allocation.equity?.at(-1));
+		expect(portfolio?.shares).toEqual(allocation.shares.at(-1));
+		expect(portfolio?.losses).toBeLessThanOrEqual(0);
+		expect(portfolio?.maxDrawdown).toBeGreaterThanOrEqual(0);
+		expect(portfolioOf({ ...allocation, equity: undefined })).toBeUndefined();
 		expect(bestFitnessMeta).toMatchObject({ evaluatedOn: "test" });
 		expect(bestFitnessMeta?.pnlCurve?.length).toBe(
 			bestFitnessMeta?.benchmark?.length
