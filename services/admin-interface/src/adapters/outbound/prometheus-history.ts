@@ -1,4 +1,4 @@
-import type { AlertText } from "./alertmanager-alerts";
+import { type AlertText, touchedLabels } from "./alertmanager-alerts";
 
 const TIMEOUT_MS = 5000;
 const STEP_S = 60;
@@ -6,6 +6,7 @@ const WINDOW_S = 7 * 86_400;
 
 interface EndedAlert {
 	service: string;
+	labels: Record<string, string>;
 	name: string;
 	severity: string;
 	summary: string;
@@ -82,6 +83,7 @@ export function createPrometheusHistory(opts: {
 					if (next !== undefined || at < end - 2 * STEP_S) {
 						alerts.push({
 							service: metric.job ?? "",
+							labels: touchedLabels(metric),
 							name: metric.alertname ?? "",
 							severity: metric.severity ?? "",
 							summary: "",
