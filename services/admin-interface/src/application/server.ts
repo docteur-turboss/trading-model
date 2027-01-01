@@ -15,6 +15,7 @@ import {
 	createAlertmanagerAlerts,
 	loadAlertTexts,
 } from "../adapters/outbound/alertmanager-alerts";
+import { createGithubAnswer } from "../adapters/outbound/github-answer";
 import { createGithubTasks } from "../adapters/outbound/github-tasks";
 import { createLokiLogs } from "../adapters/outbound/loki-logs";
 import { createPrometheusHistory } from "../adapters/outbound/prometheus-history";
@@ -39,15 +40,23 @@ export function mountRoutes(app: Application) {
 			return bus.publish(AdminEvent.ActionRecorded, event);
 		}, ENV.CF_ACCESS_EMAIL)
 	);
-	app.use(
-		createTasksRouter(
-			createGithubTasks({
-				token: ENV.GITHUB_READ_TOKEN,
-				repository: ENV.GITHUB_REPOSITORY,
-				ttlMs: ENV.TASKS_CACHE_SECONDS * 1000,
-			})
-		)
-	);
+	const tasks = createGithubTasks({
+		token: ENV.GITHUB_READ_TOKEN,
+		repository: ENV.GITHUB_REPOSITORY,
+		ttlMs: ENV.TASKS_CACHE_SECONDS * 1000,
+	});
+	const answer = createGithubAnswer({
+		token: ENV.GITHUB_WRITE_TOKEN,
+		repository: ENV.GITHUB_REPOSITORY,
+		isListed: async (number) => {
+			const list = await tasks.get();
+			return (
+				list.configured &&
+				list.groups.decide.some((task) => task.number === number)
+			);
+		},
+	});
+	app.use(createTasksRouter(tasks, answer));
 	// Copied into the image by the Dockerfile; the process runs from /app.
 	const texts = loadAlertTexts(join(process.cwd(), "alert-texts.yml"));
 	app.use(
