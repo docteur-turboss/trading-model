@@ -58,7 +58,7 @@ const link = (section: (typeof SECTIONS)[number], tab = false) =>
 	`<li><a href="${section.path}">${drawIcon(section.icon)}<span>${tab ? (section.short ?? section.label) : section.label}</span></a></li>`;
 
 /** The shell of every page: side menu on a computer, four tabs on a phone, title, mode badge, update time. */
-export const PAGE_HTML = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${PRODUCT_NAME}</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script><script src="/home.js" defer></script><script src="/probleme.js" defer></script></head><body><nav class="menu" aria-label="Navigation principale"><strong>${STATE_DOT}${PRODUCT_NAME}</strong><ul>${SECTIONS.map((section) => link(section)).join("")}</ul></nav><header><h1 id="title"></h1><span class="brand">${STATE_DOT}${PRODUCT_NAME}</span><div class="status"><span class="badge">${drawIcon(FLASK)}Simulation</span><span id="updated" hidden><i class="dot"></i><span class="lbl">Mis à jour à </span><time></time></span></div></header><main id="main"></main><nav class="tabs" aria-label="Onglets"><ul>${SECTIONS.filter(
+export const PAGE_HTML = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${PRODUCT_NAME}</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script><script src="/home.js" defer></script><script src="/probleme.js" defer></script><script src="/taches.js" defer></script></head><body><nav class="menu" aria-label="Navigation principale"><strong>${STATE_DOT}${PRODUCT_NAME}</strong><ul>${SECTIONS.map((section) => link(section)).join("")}</ul></nav><header><h1 id="title"></h1><span class="brand">${STATE_DOT}${PRODUCT_NAME}</span><div class="status"><span class="badge">${drawIcon(FLASK)}Simulation</span><span id="updated" hidden><i class="dot"></i><span class="lbl">Mis à jour à </span><time></time></span></div></header><main id="main"></main><nav class="tabs" aria-label="Onglets"><ul>${SECTIONS.filter(
 	(section) => section.tab
 )
 	.map((section) => link(section, true))
@@ -97,6 +97,11 @@ h1{display:none}
 main h2{margin:var(--gap-xl) 0 var(--gap-sm);font:600 16px/22px var(--font-display);color:var(--text-2)}
 main li a{display:flex;flex-wrap:wrap;align-items:center;gap:var(--gap-xs) var(--gap-md);padding:var(--gap-sm) 0;border-bottom:1px solid var(--line)}
 .tag{padding:var(--gap-xs) var(--gap-sm);border:1px solid;border-radius:var(--radius-sm);font-weight:500}
+.big{margin:var(--gap-lg) 0 var(--gap-sm);font:600 28px/36px var(--font-display);color:var(--text);overflow-wrap:anywhere}
+.cols{display:grid;gap:0 var(--gap-xl)}
+.cols>*,main p{min-width:0;overflow-wrap:anywhere}
+.tl{margin:0;padding-left:var(--gap-lg);border-left:2px solid var(--line);list-style:none}
+@media (min-width:900px){.cols{grid-template-columns:3fr 2fr}}
 .crit{color:var(--error)}
 .warn{color:var(--warn)}
 .sum{margin-top:var(--gap-xl);padding-top:var(--gap-lg);border-top:1px solid var(--line);color:var(--text-2)}
@@ -143,27 +148,48 @@ const tasks=t&&t.data.configured?t.data:null;
 const old=(x,n)=>x&&x.stale?'<p role="alert">'+n+" de "+hm(x.at)+" : source injoignable.</p>":"";
 const lines=tasks?GROUPS.filter(([k])=>tasks.groups[k].length).map(([k,one,many])=>{const l=tasks.groups[k];return'<li><a href="/taches"><strong>'+l.length+" "+(l.length>1?many:one)+"</strong><span>#"+l[0].number+" "+esc(l[0].title)+"</span></a></li>"}):[];
 const left=tasks?GROUPS.reduce((n,[k])=>n+tasks.groups[k].length,0):0;
-const problems=!alerts?'<p role="alert">Alertmanager injoignable : impossible de dire s\\'il y a des problèmes.</p>':alerts.length?"<ul>"+alerts.map((x)=>{const c=x.severity==="critical";return'<li><a href="/probleme?alerte='+encodeURIComponent(x.name)+'&debut='+encodeURIComponent(x.startsAt)+'&service='+encodeURIComponent(x.service||"")+'"><span class="tag '+(c?"crit":"warn")+'">'+(c?"Critique":"Avertissement")+"</span><span>"+esc(x.summary||x.name)+"</span><code>"+esc(x.name)+"</code><time>"+hm(new Date(x.startsAt))+"</time></a></li>"}).join("")+"</ul>":"<p>Aucun problème. Dernière vérification à <time>"+hm(a.at)+"</time>.</p>";
+const problems=!alerts?'<p role="alert">Alertmanager injoignable : impossible de dire s\\'il y a des problèmes.</p>':alerts.length?"<ul>"+alerts.map((x)=>{const c=x.severity==="critical";return'<li><a href="/probleme?alerte='+encodeURIComponent(x.name)+'&debut='+encodeURIComponent(x.startsAt)+'&service='+encodeURIComponent(x.service||"")+'&etiquettes='+encodeURIComponent(JSON.stringify(x.labels||{}))+'"><span class="tag '+(c?"crit":"warn")+'">'+(c?"Critique":"Avertissement")+"</span><span>"+esc(x.summary||x.name)+"</span><code>"+esc(x.name)+"</code><time>"+hm(new Date(x.startsAt))+"</time></a></li>"}).join("")+"</ul>":"<p>Aucun problème. Dernière vérification à <time>"+hm(a.at)+"</time>.</p>";
 const todo=!t?'<p role="alert">GitHub injoignable : les tâches ne peuvent pas être lues.</p>':!tasks?'<p role="alert">Tâches non configurées : pas de jeton GitHub.</p>':(left?"<ul>"+lines.join("")+"</ul>":"<p>Rien à faire.</p>")+(tasks.stale?'<p role="alert">Liste de '+hm(new Date(tasks.fetchedAt))+" : GitHub injoignable.</p>":"");
 const sum=[alerts?alerts.length+(alerts.length>1?" problèmes":" problème"):"problèmes inconnus",tasks?left+" à faire":"tâches inconnues"].join(" · ");
 document.getElementById("main").innerHTML="<h2>Problèmes</h2>"+problems+old(a,"Alertes")+"<h2>À faire</h2>"+todo+old(t,"Tâches")+'<p class="sum">'+sum+"</p>"})}`;
 
-/** `/probleme?alerte=<name>&debut=<start>&service=<job>`: title, plain explanation with a short timeline and the advised solution, raw logs folded. Firing or ended (history, 7 days); no button, no action exists yet. */
+/** `/probleme?alerte=<name>&debut=<start>&service=<job>&etiquettes=<json>`: back link, big title, what is touched, "Ce qui se passe" with its timeline, advised solution beside it (below on a phone) with a link to the procedure on GitHub, raw logs folded. Firing or ended (history, 7 days); no button, no action exists yet. */
 export const PROBLEM_JS = `if(location.pathname==="/probleme"){
 document.getElementById("title").textContent="Problème";
 const esc=(s)=>String(s).replace(/[&<>"']/g,(c)=>"&#"+c.charCodeAt(0)+";");
 const q=new URLSearchParams(location.search),at=Date.parse(q.get("debut")),main=document.getElementById("main");
-const near=(x)=>x.name===q.get("alerte")&&(x.service||"")===(q.get("service")||"")&&Math.abs(Date.parse(x.startsAt)-at)<=120000;
+const near=(x)=>x.name===q.get("alerte")&&(x.service||"")===(q.get("service")||"")&&JSON.stringify(x.labels||{})===(q.get("etiquettes")||"{}")&&Math.abs(Date.parse(x.startsAt)-at)<=120000;
 const dt=(s)=>new Date(s).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"});
 const J=(u)=>fetch(u).then((r)=>{if(!r.ok)throw new Error(u);return r.json()});
 const fail=(m)=>{main.innerHTML='<p role="alert">'+m+"</p>"};
+const GH="https://github.com/docteur-turboss/trading-model/blob/main/";
 (async()=>{
 let x,ended=false;
 try{x=(await J("/api/alerts")).alerts.find(near)}catch{return fail("Alertmanager injoignable : impossible de lire ce problème.")}
 if(!x){ended=true;try{x=(await J("/api/alerts/history")).alerts.find(near)}catch{return fail("Prometheus injoignable : impossible de lire l'historique.")}}
 if(!x)return fail("Problème introuvable : il date de plus de 7 jours ou n'a jamais existé.");
 const t=x.text,c=x.severity==="critical";
-main.innerHTML="<h2>"+esc(t?t.titre:x.name)+'</h2><p><span class="tag '+(c?"crit":"warn")+'">'+(c?"Critique":"Avertissement")+"</span> <code>"+esc(x.name)+"</code> "+esc(x.service)+"</p>"+(ended?'<p class="old"><strong>Terminé</strong> : ce problème est résolu, il reste consultable pendant 7 jours.</p>':"")+"<p>"+esc(t?t.explication:x.summary||"Aucune explication connue pour cette alerte.")+"</p><ul><li>Début : <time>"+dt(x.startsAt)+"</time></li><li>"+(ended?"Fin : <time>"+dt(x.endsAt)+"</time>":"Toujours en cours")+"</li></ul>"+(t?"<h2>Solution conseillée</h2><p>"+esc(t.solution)+"</p>":"")+'<details><summary>Logs bruts</summary><pre id="logs">Chargement…</pre></details>';
+const touched=[x.service&&"service="+x.service,...Object.entries(x.labels||{}).map(([k,v])=>k+"="+v)].filter(Boolean).map((v)=>"<code>"+esc(v)+"</code>").join(" ");
+const solution=t?esc(t.solution).replace(/\\((docs\\/[\\w/.-]+\\.md(?:#[\\w-]+)?)\\)/,'(<a href="'+GH+'$1" rel="noopener noreferrer">$1</a>)'):"";
+main.innerHTML='<p><a href="/">← Accueil</a></p><h2 class="big">'+esc(t?t.titre:x.name)+'</h2><p><span class="tag '+(c?"crit":"warn")+'">'+(c?"Critique":"Avertissement")+"</span> <code>"+esc(x.name)+"</code> "+touched+"</p>"+(ended?'<p class="old"><strong>Terminé</strong> : ce problème est résolu, il reste consultable pendant 7 jours.</p>':"")+'<div class="cols"><section><h2>Ce qui se passe</h2><p>'+esc(t?t.explication:x.summary||"Aucune explication connue pour cette alerte.")+'</p><ol class="tl"><li>Début : <time>'+dt(x.startsAt)+"</time></li><li>"+(ended?"Fin : <time>"+dt(x.endsAt)+"</time>":"Toujours en cours")+"</li></ol></section>"+(t?"<section><h2>Solution conseillée</h2><p>"+solution+"</p></section>":"")+'</div><details><summary>Logs bruts</summary><pre id="logs">Chargement…</pre></details>';
 const logs=document.getElementById("logs");
-try{const l=await J(ended?"/api/alerts/ended/logs?"+new URLSearchParams({name:x.name,startsAt:x.startsAt,service:x.service||""}):"/api/alerts/"+x.fingerprint+"/logs");logs.textContent=l.lines.length?l.lines.join("\\n"):"Aucune ligne de log."}catch{logs.textContent="Loki injoignable : logs non lus."}
+try{const l=await J(ended?"/api/alerts/ended/logs?"+new URLSearchParams({name:x.name,startsAt:x.startsAt,service:x.service||"",etiquettes:JSON.stringify(x.labels||{})}):"/api/alerts/"+x.fingerprint+"/logs");logs.textContent=!l.service?"Cette alerte n'est liée à aucun service : pas de logs.":l.lines.length?l.lines.join("\\n"):"Aucune ligne de log."}catch{logs.textContent="Loki injoignable : logs non lus."}
 })()}`;
+
+/** Tâches: the four groups; each decision has buttons (they fill the text), a free text, the exact preview of the comment, and one `id` per form so a double send publishes once. The lists are redrawn only when they change, so a draft is kept. */
+export const TASKS_JS = `if(location.pathname==="/taches"){
+const esc=(s)=>String(s).replace(/[&<>"']/g,(c)=>"&#"+c.charCodeAt(0)+";");
+const G=[["decide","À trancher"],["withClaude","Avec Claude"],["authorize","PR à autoriser"],["paused","En pause"]];
+const drafts={},ids={};let shown="";
+const form=(n)=>{ids[n]??=crypto.randomUUID();const d="\\n"+esc(drafts[n]||"");return'<form data-n="'+n+'"><p>'+[1,2,3,4].map((i)=>'<button type="button" data-opt="Option '+i+'">Option '+i+"</button>").join(" ")+'</p><textarea required aria-label="Réponse à #'+n+'">'+d+'</textarea><p>Commentaire publié, exactement :</p><pre class="preview">'+d+'</pre><button type="submit">Envoyer</button> <span class="status" role="status"></span></form>'};
+const item=(t,k)=>'<li><a href="'+esc(t.url)+'">#'+t.number+" "+esc(t.title)+"</a>"+(k==="decide"?form(t.number):"")+"</li>";
+document.addEventListener("data",({detail:[,t]})=>{
+if(!t||!t.data.configured){if(!t)document.getElementById("main").innerHTML='<p role="alert">GitHub injoignable : les tâches ne peuvent pas être lues.</p>';return}
+const g=t.data.groups,key=JSON.stringify(g);if(key===shown)return;shown=key;
+document.getElementById("main").innerHTML=G.map(([k,h])=>"<h2>"+h+"</h2>"+(g[k].length?"<ul>"+g[k].map((x)=>item(x,k)).join("")+"</ul>":"<p>Rien.</p>")).join("")});
+const set=(f,text)=>{drafts[f.dataset.n]=text;f.querySelector("textarea").value=text;f.querySelector(".preview").textContent=text};
+document.addEventListener("click",(e)=>{const b=e.target.closest("[data-opt]");if(b)set(b.closest("form"),b.dataset.opt)});
+document.addEventListener("input",(e)=>{const f=e.target.closest("form[data-n]");if(f)set(f,e.target.value)});
+document.addEventListener("submit",(e)=>{const f=e.target.closest("form[data-n]");if(!f)return;e.preventDefault();
+const n=f.dataset.n,st=f.querySelector(".status");st.textContent="Envoi…";
+fetch("/api/tasks/"+n+"/answer",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:ids[n],text:f.querySelector("textarea").value})}).then(async(r)=>{const b=await r.json().catch(()=>({}));if(!r.ok)throw new Error(b.error||"refusé");set(f,"");ids[n]=crypto.randomUUID();st.textContent="Publié."}).catch((err)=>{st.textContent="Échec : "+err.message})})}`;

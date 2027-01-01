@@ -8,7 +8,7 @@ import type { createPrometheusHistory } from "../outbound/prometheus-history";
  * `GET /api/alerts`: firing alerts. 502 when Alertmanager is unreachable: never an empty list.
  * `GET /api/alerts/history`: alerts that are over and how far back the history goes, read from
  * Prometheus; 502 when it is unreachable: never an empty list.
- * `GET /api/alerts/ended/logs?name&startsAt&service`: same for an ended alert, picked from that history.
+ * `GET /api/alerts/ended/logs?name&startsAt&service&etiquettes`: same for an ended alert, picked from that history.
  * `GET /api/alerts/:fingerprint/logs`: log lines of the alert's service around its start; the
  * fingerprint only selects a firing alert, the Loki query is never taken from the request.
  */
@@ -44,7 +44,8 @@ export function createAlertsRouter(
 				(item) =>
 					item.name === req.query.name &&
 					item.startsAt === req.query.startsAt &&
-					(item.service || "") === (req.query.service ?? "")
+					(item.service || "") === (req.query.service ?? "") &&
+					JSON.stringify(item.labels) === (req.query.etiquettes ?? "{}")
 			);
 			if (!ended) {
 				res.status(404).json({ error: "Alert not in history" });
