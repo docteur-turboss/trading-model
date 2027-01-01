@@ -58,7 +58,7 @@ const link = (section: (typeof SECTIONS)[number], tab = false) =>
 	`<li><a href="${section.path}">${drawIcon(section.icon)}<span>${tab ? (section.short ?? section.label) : section.label}</span></a></li>`;
 
 /** The shell of every page: side menu on a computer, four tabs on a phone, title, mode badge, update time. */
-export const PAGE_HTML = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${PRODUCT_NAME}</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script><script src="/home.js" defer></script><script src="/probleme.js" defer></script></head><body><nav class="menu" aria-label="Navigation principale"><strong>${STATE_DOT}${PRODUCT_NAME}</strong><ul>${SECTIONS.map((section) => link(section)).join("")}</ul></nav><header><h1 id="title"></h1><span class="brand">${STATE_DOT}${PRODUCT_NAME}</span><div class="status"><span class="badge">${drawIcon(FLASK)}Simulation</span><span id="updated" hidden><i class="dot"></i><span class="lbl">Mis à jour à </span><time></time></span></div></header><main id="main"></main><nav class="tabs" aria-label="Onglets"><ul>${SECTIONS.filter(
+export const PAGE_HTML = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${PRODUCT_NAME}</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script><script src="/home.js" defer></script><script src="/probleme.js" defer></script><script src="/taches.js" defer></script></head><body><nav class="menu" aria-label="Navigation principale"><strong>${STATE_DOT}${PRODUCT_NAME}</strong><ul>${SECTIONS.map((section) => link(section)).join("")}</ul></nav><header><h1 id="title"></h1><span class="brand">${STATE_DOT}${PRODUCT_NAME}</span><div class="status"><span class="badge">${drawIcon(FLASK)}Simulation</span><span id="updated" hidden><i class="dot"></i><span class="lbl">Mis à jour à </span><time></time></span></div></header><main id="main"></main><nav class="tabs" aria-label="Onglets"><ul>${SECTIONS.filter(
 	(section) => section.tab
 )
 	.map((section) => link(section, true))
@@ -167,3 +167,21 @@ main.innerHTML="<h2>"+esc(t?t.titre:x.name)+'</h2><p><span class="tag '+(c?"crit
 const logs=document.getElementById("logs");
 try{const l=await J(ended?"/api/alerts/ended/logs?"+new URLSearchParams({name:x.name,startsAt:x.startsAt,service:x.service||""}):"/api/alerts/"+x.fingerprint+"/logs");logs.textContent=l.lines.length?l.lines.join("\\n"):"Aucune ligne de log."}catch{logs.textContent="Loki injoignable : logs non lus."}
 })()}`;
+
+/** Tâches: the four groups; each decision has buttons (they fill the text), a free text, the exact preview of the comment, and one `id` per form so a double send publishes once. The lists are redrawn only when they change, so a draft is kept. */
+export const TASKS_JS = `if(location.pathname==="/taches"){
+const esc=(s)=>String(s).replace(/[&<>"']/g,(c)=>"&#"+c.charCodeAt(0)+";");
+const G=[["decide","À trancher"],["withClaude","Avec Claude"],["authorize","PR à autoriser"],["paused","En pause"]];
+const drafts={},ids={};let shown="";
+const form=(n)=>{ids[n]??=crypto.randomUUID();const d="\\n"+esc(drafts[n]||"");return'<form data-n="'+n+'"><p>'+[1,2,3,4].map((i)=>'<button type="button" data-opt="Option '+i+'">Option '+i+"</button>").join(" ")+'</p><textarea required aria-label="Réponse à #'+n+'">'+d+'</textarea><p>Commentaire publié, exactement :</p><pre class="preview">'+d+'</pre><button type="submit">Envoyer</button> <span class="status" role="status"></span></form>'};
+const item=(t,k)=>'<li><a href="'+esc(t.url)+'">#'+t.number+" "+esc(t.title)+"</a>"+(k==="decide"?form(t.number):"")+"</li>";
+document.addEventListener("data",({detail:[,t]})=>{
+if(!t||!t.data.configured){if(!t)document.getElementById("main").innerHTML='<p role="alert">GitHub injoignable : les tâches ne peuvent pas être lues.</p>';return}
+const g=t.data.groups,key=JSON.stringify(g);if(key===shown)return;shown=key;
+document.getElementById("main").innerHTML=G.map(([k,h])=>"<h2>"+h+"</h2>"+(g[k].length?"<ul>"+g[k].map((x)=>item(x,k)).join("")+"</ul>":"<p>Rien.</p>")).join("")});
+const set=(f,text)=>{drafts[f.dataset.n]=text;f.querySelector("textarea").value=text;f.querySelector(".preview").textContent=text};
+document.addEventListener("click",(e)=>{const b=e.target.closest("[data-opt]");if(b)set(b.closest("form"),b.dataset.opt)});
+document.addEventListener("input",(e)=>{const f=e.target.closest("form[data-n]");if(f)set(f,e.target.value)});
+document.addEventListener("submit",(e)=>{const f=e.target.closest("form[data-n]");if(!f)return;e.preventDefault();
+const n=f.dataset.n,st=f.querySelector(".status");st.textContent="Envoi…";
+fetch("/api/tasks/"+n+"/answer",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:ids[n],text:f.querySelector("textarea").value})}).then(async(r)=>{const b=await r.json().catch(()=>({}));if(!r.ok)throw new Error(b.error||"refusé");set(f,"");ids[n]=crypto.randomUUID();st.textContent="Publié."}).catch((err)=>{st.textContent="Échec : "+err.message})})}`;

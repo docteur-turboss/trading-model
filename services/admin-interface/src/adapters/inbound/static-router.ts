@@ -8,6 +8,7 @@ import {
 	PROBLEM_JS,
 	PROBLEM_PATH,
 	SECTIONS,
+	TASKS_JS,
 } from "./page";
 
 /** Static files of the page, served from the same origin as the service API (ADR-0100). */
@@ -38,6 +39,7 @@ export const STATIC_FILES: Record<
 	},
 	"/app.css": { type: "text/css; charset=utf-8", body: PAGE_CSS },
 	"/app.js": { type: "text/javascript; charset=utf-8", body: PAGE_JS },
+	"/taches.js": { type: "text/javascript; charset=utf-8", body: TASKS_JS },
 	"/home.js": { type: "text/javascript; charset=utf-8", body: HOME_JS },
 };
 

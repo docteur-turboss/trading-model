@@ -97,7 +97,7 @@ const boot = async (
 		addEventListener: (type: string, f: (e: unknown) => void) => {
 			listeners[type] = [...(listeners[type] ?? []), f];
 		},
-		dispatchEvent: (e: { type: string }) => {
+		dispatchEvent: (e: { type: string } & Record<string, unknown>) => {
 			for (const f of listeners[e.type] ?? []) {
 				f(e);
 			}
@@ -120,6 +120,8 @@ const boot = async (
 		URLSearchParams,
 		encodeURIComponent,
 		fetch: fetchSpy,
+		crypto,
+		JSON,
 		setInterval: () => 0,
 		Error,
 		Date,
@@ -290,6 +292,102 @@ describe("Problème", () => {
 	});
 	it("says so when the problem is unknown", async () => {
 		expect((await open([], [])).html()).toContain("introuvable");
+	});
+});
+
+describe("Tâches: answer form", () => {
+	const tasks = {
+		configured: true,
+		stale: false,
+		groups: {
+			decide: [{ number: 7, title: "Choisir <x>", url: "u" }],
+			withClaude: [],
+			authorize: [],
+			paused: [],
+		},
+	};
+	/** A form of the page: its textarea, preview and status, and the events the script listens to. */
+	const open = async (post: () => unknown) => {
+		const page = await boot(
+			["/app.js", "/taches.js"],
+			(url) =>
+				url === "/api/tasks"
+					? answer(tasks)
+					: url === "/api/alerts"
+						? answer({ alerts: [] })
+						: post(),
+			[],
+			{ pathname: "/taches", search: "" }
+		);
+		const el = (extra = {}) => ({ textContent: "", value: "", ...extra });
+		const textarea = el();
+		const preview = el();
+		const status = el();
+		const form: Record<string, unknown> = {
+			dataset: { n: "7" },
+			querySelector: (sel: string) =>
+				sel === "textarea" ? textarea : sel === ".preview" ? preview : status,
+		};
+		const target = (extra = {}) => ({
+			closest: (sel: string) => (sel.includes("form[") ? form : null),
+			...extra,
+		});
+		const send = () => {
+			const e = { type: "submit", target: target(), preventDefault: jest.fn() };
+			page.document.dispatchEvent(e);
+			return e;
+		};
+		return { page, textarea, preview, status, target, send };
+	};
+	it("a button fills the text, the preview is exactly that text, the send posts it with one id", async () => {
+		const posts: { id: string; text: string }[] = [];
+		const f = await open(() => answer({ url: "c" }));
+		f.page.fetchSpy.mockImplementation(async (url: string, init?: any) => {
+			if (init) {
+				posts.push(JSON.parse(init.body));
+			}
+			return url === "/api/tasks"
+				? answer(tasks)
+				: url === "/api/alerts"
+					? answer({ alerts: [] })
+					: answer({ url: "c" });
+		});
+		expect(f.page.html()).toContain("Choisir &#60;x&#62;");
+		const button = {
+			dataset: { opt: "Option 2" },
+			closest: (sel: string) =>
+				sel === "[data-opt]"
+					? button
+					: {
+							dataset: { n: "7" },
+							querySelector: (s: string) =>
+								s === "textarea"
+									? f.textarea
+									: s === ".preview"
+										? f.preview
+										: f.status,
+						},
+		};
+		f.page.document.dispatchEvent({ type: "click", target: button });
+		expect(f.preview.textContent).toBe("Option 2");
+		expect(f.textarea.value).toBe("Option 2");
+		expect(f.send().preventDefault).toHaveBeenCalled();
+		await f.page.settle();
+		expect(posts).toHaveLength(1);
+		expect(posts[0].text).toBe("Option 2");
+		expect(f.status.textContent).toBe("Publié.");
+		expect(f.preview.textContent).toBe("");
+	});
+	it("says why the send failed and keeps the text", async () => {
+		const f = await open(() => ({
+			ok: false,
+			json: async () => ({ error: "issue closed" }),
+		}));
+		f.textarea.value = "oui";
+		f.send();
+		await f.page.settle();
+		expect(f.status.textContent).toBe("Échec : issue closed");
+		expect(f.textarea.value).toBe("oui");
 	});
 });
 
