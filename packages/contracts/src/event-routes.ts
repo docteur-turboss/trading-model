@@ -1,4 +1,5 @@
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
+import { AdminEvent } from "./admin-events";
 import { DecisionEvent } from "./decision-events";
 import { DlqEvent } from "./dlq-events";
 import type { EventEnumMap } from "./event-map";
@@ -7,6 +8,7 @@ import { TrainingEvent } from "./training-events";
 
 const TRAINER = ServiceInstanceName.TraderTrainerService;
 const AUDIT = ServiceInstanceName.AuditLoggerService;
+const ADMIN = ServiceInstanceName.AdminInterfaceService;
 const RISK = ServiceInstanceName.RiskExecutionService;
 
 /** Services allowed to publish each topic (ADR-0073 §5). `dlq.entry.added` comes from any subscriber that dead-letters. */
@@ -14,6 +16,7 @@ export const EVENT_PUBLISHERS: Partial<
 	Record<EventEnumMap, readonly ServiceInstanceName[]>
 > = {
 	[TrainingEvent.ModelPublished]: [TRAINER],
+	[AdminEvent.ActionRecorded]: [ADMIN],
 	[DlqEvent.EntryAdded]: [AUDIT, ServiceInstanceName.ModelEvaluatorService],
 	[DlqEvent.ReplayCompleted]: [AUDIT],
 	[DlqEvent.EntriesDeleted]: [AUDIT],
@@ -39,6 +42,7 @@ export const EVENT_SUBSCRIBERS: Partial<
 		...Object.values(DlqEvent),
 		...Object.values(RiskEvent),
 		...Object.values(DecisionEvent),
+		...Object.values(AdminEvent),
 	],
 	[ServiceInstanceName.ModelEvaluatorService]: [TrainingEvent.ModelPublished],
 };
