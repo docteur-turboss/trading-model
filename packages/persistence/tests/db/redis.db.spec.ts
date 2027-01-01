@@ -21,6 +21,7 @@ const openssl = (...args: string[]) =>
 // ACL passwords, as Secret trading-model-secrets gives them to the pod.
 const PASSWORDS = {
 	internal: "internal-pw",
+	"admin-interface": "admin-pw",
 	"audit-logger": "audit-pw",
 	"trader-trainer": "trainer-pw",
 	"model-evaluator": "evaluator-pw",
@@ -227,6 +228,8 @@ describe("K8s Redis start script (redis.sh)", () => {
 				`XACK ${bus}training.model.published model-evaluator 0-1`,
 				/^0$/,
 			],
+			["admin-interface", `XADD ${bus}admin.action.recorded * m 1`, added],
+			["admin-interface", `XADD ${bus}risk.order.transitioned * m 1`, denied],
 			// Risk publishers (#2676): order events for risk-execution, promotion for decision-consumer, nothing else.
 			["risk-execution", `XADD ${bus}risk.order.transitioned * m 1`, added],
 			["risk-execution", `XADD ${bus}decision.promotion.loaded * m 1`, denied],
