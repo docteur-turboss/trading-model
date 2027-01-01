@@ -16,10 +16,31 @@ export function loadAlertTexts(path: string): Record<string, AlertText> {
 	return parse(readFileSync(path, "utf8")) as Record<string, AlertText>;
 }
 
+const NOT_TOUCHED = new Set([
+	"alertname",
+	"severity",
+	"job",
+	"alertstate",
+	"__name__",
+]);
+
+/** Labels that say what an alert touches (`source`, `instance`...), sorted: two alerts of one name on two targets differ by them. */
+export function touchedLabels(
+	labels: Record<string, string>
+): Record<string, string> {
+	return Object.fromEntries(
+		Object.entries(labels)
+			.filter(([key]) => !NOT_TOUCHED.has(key))
+			.sort(([first], [second]) => first.localeCompare(second))
+	);
+}
+
 export interface Alert {
 	fingerprint: string;
 	/** `job` label of the alert (the Loki `job` of the service); empty when the alert has none. */
 	service: string;
+	/** What the alert touches besides its service, see `touchedLabels`. */
+	labels: Record<string, string>;
 	name: string;
 	severity: string;
 	summary: string;
@@ -59,6 +80,7 @@ export function createAlertmanagerAlerts(opts: {
 				.map((alert) => ({
 					fingerprint: alert.fingerprint,
 					service: alert.labels.job ?? "",
+					labels: touchedLabels(alert.labels),
 					name: alert.labels.alertname ?? "",
 					severity: alert.labels.severity ?? "",
 					summary: alert.annotations.summary ?? "",
