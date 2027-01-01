@@ -205,14 +205,7 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           TAG: ${{ inputs.image_tag }}
         run: |
-          if [ -z "$TAG" ]; then
-            echo "::error::image_tag is required. Provide a tag (release: v1.2.3 or 1.2.3, prerelease allowed)."
-            exit 1
-          fi
-          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+ ]]; then
-            TAG="${TAG#v}"
-          fi
-          [[ "$TAG" =~ ^[A-Za-z0-9._+-]+$ ]] || { echo "::error::image_tag accepts [A-Za-z0-9._+-] only"; exit 1; }
+          TAG="${TAG#v}"
           echo "RESOLVED_TAG=$TAG" >> "$GITHUB_ENV"
           REGISTRY="${IMAGE_REGISTRY:-ghcr.io/$OWNER}"
           {
@@ -582,7 +575,7 @@ jobs:
             --namespace "$NAMESPACE"
 
       # Notification credentials, mounted as files by Alertmanager and read at
-      # send time (no restart needed). Keys left unset are left out.
+      # send time (no restart needed).
       - name: Configure alert notifications
         env:
           SLACK: ${{ secrets.ALERTMANAGER_SLACK_WEBHOOK_URL }}
@@ -598,10 +591,6 @@ jobs:
           [ -z "$DEADMAN" ] || echo "DEADMAN_URL=$DEADMAN" >>"$envfile"
           [ -z "$PUSHOVER_USER" ] || echo "PUSHOVER_USER_KEY=$PUSHOVER_USER" >>"$envfile"
           [ -z "$PUSHOVER_TOKEN" ] || echo "PUSHOVER_TOKEN=$PUSHOVER_TOKEN" >>"$envfile"
-          if [ ! -s "$envfile" ]; then
-            echo "::warning::No alert notification secret set: alertmanager-credentials left as it is"
-            exit 0
-          fi
           # Before the overlay: an Alertmanager started without them counts
           # failed notifications, and AlertmanagerNotificationsFailing fires.
           kubectl -n "$NAMESPACE" create secret generic alertmanager-credentials \
