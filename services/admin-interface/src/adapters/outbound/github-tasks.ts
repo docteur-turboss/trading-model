@@ -57,7 +57,7 @@ export function parseDecision(
 			options.push({ number: Number(head[1]), label: head[2] });
 			continue;
 		}
-		const last = options.at(-1);
+		const last = options[options.length - 1];
 		const text = line.replace(/^[-*]\s*/, "");
 		if (last && /^(avantages?|atouts?)\b/i.test(text)) {
 			last.atout = text;
@@ -137,8 +137,9 @@ export function createGithubTasks(opts: {
 			body: string;
 		}[];
 		return (
-			comments.findLast((comment) => comment.body.startsWith(OWNER_MENTION))
-				?.body ?? ""
+			comments
+				.reverse()
+				.find((comment) => comment.body.startsWith(OWNER_MENTION))?.body ?? ""
 		);
 	}
 
