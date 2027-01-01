@@ -264,7 +264,10 @@ function allocationTrace(
 		to: kept[kept.length - 1].timestamp,
 		timestamps: kept.map((bar) => bar.timestamp),
 		shares: shares.slice(-MAX_TRACE_BARS),
-		equity: equity.slice(-MAX_TRACE_BARS),
+		// Rebased on the bar before the kept window: 1 = start of the kept bars.
+		equity: equity
+			.slice(-MAX_TRACE_BARS)
+			.map((value) => value / (equity[equity.length - kept.length - 1] ?? 1)),
 	};
 }
 

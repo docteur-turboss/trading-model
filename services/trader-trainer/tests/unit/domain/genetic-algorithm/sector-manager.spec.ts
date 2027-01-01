@@ -172,6 +172,20 @@ describe("sector manager (ADR-0076 §4)", () => {
 		expect(portfolio?.losses).toBeLessThanOrEqual(0);
 		expect(portfolio?.maxDrawdown).toBeGreaterThanOrEqual(0);
 		expect(portfolioOf({ ...allocation, equity: undefined })).toBeUndefined();
+		const long = steps(2110, 0.01);
+		const longWindow = {
+			id: "w",
+			train: long.slice(0, 40),
+			validation: long.slice(40, 2100),
+			test: long.slice(2100),
+		};
+		const trimmed = await runAllocatorSession(
+			[{ ...sectors[0], windowSets: [longWindow, longWindow] }],
+			limits,
+			settings
+		);
+		expect(trimmed.allocation.timestamps).toHaveLength(2000);
+		expect(trimmed.allocation.equity?.[0]).toBeCloseTo(1, 1);
 		expect(bestFitnessMeta).toMatchObject({ evaluatedOn: "test" });
 		expect(bestFitnessMeta?.pnlCurve?.length).toBe(
 			bestFitnessMeta?.benchmark?.length
