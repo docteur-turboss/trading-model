@@ -240,13 +240,36 @@ export class RiskExecution {
 		};
 	}
 
-	/** The daily statement between two UTC dates (inclusive, either optional), oldest first; a day the service did not record is absent. */
+	/**
+	 * The daily statement between two UTC dates (inclusive, either optional), oldest first; a day the service did not record is absent.
+	 * `exposure` is invested over equity at the day's last record; `totals` sum the days, `averageExposure` is the mean of their exposures.
+	 */
 	history({ from, to }: { from?: string; to?: string }) {
 		const days = Object.entries(this._ctx.daily)
 			.filter(([date]) => (!from || date >= from) && (!to || date <= to))
 			.sort(([first], [second]) => first.localeCompare(second))
-			.map(([date, row]) => ({ date, ...row }));
-		return { unreadable: this._ctx.dailyUnreadable, days };
+			.map(([date, row]) => ({
+				date,
+				fees: 0,
+				ordersFilled: 0,
+				ordersRejected: 0,
+				...row,
+				exposure: row.equity > 0 ? row.invested / row.equity : 0,
+			}));
+		const sum = (pick: (day: (typeof days)[number]) => number) =>
+			days.reduce((total, day) => total + pick(day), 0);
+		return {
+			unreadable: this._ctx.dailyUnreadable,
+			days,
+			totals: {
+				fees: sum((day) => day.fees),
+				averageExposure: days.length
+					? sum((day) => day.exposure) / days.length
+					: 0,
+				ordersFilled: sum((day) => day.ordersFilled),
+				ordersRejected: sum((day) => day.ordersRejected),
+			},
+		};
 	}
 
 	async submitIntent(intent: Intent): Promise<IntentResult> {

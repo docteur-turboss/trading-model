@@ -29,6 +29,10 @@ export interface RiskState {
 		startEquity: number;
 		/** Per symbol since 00:00 UTC: position value at the start, net cash flow incl. fees. */
 		symbols: Record<string, { startValue: number; flow: number }>;
+		/** Since 00:00 UTC: fees paid, orders that reached `filled`, orders refused (pre-trade or broker). */
+		fees?: number;
+		filled?: number;
+		rejected?: number;
 	};
 }
 

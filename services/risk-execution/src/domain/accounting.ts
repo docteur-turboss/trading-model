@@ -38,6 +38,7 @@ export function applyFill(
 	};
 	state.day.symbols[order.symbol].flow += -sign * dQuote - dFee;
 	state.cash += -sign * dQuote - dFee;
+	state.day.fees = (state.day.fees ?? 0) + dFee;
 	if (order.modelVersion) {
 		state.models ??= {};
 		let model = state.models[order.symbol];
@@ -115,6 +116,10 @@ export interface DailyRow {
 	loss: number;
 	/** Deepest fall from the high-water mark seen that day, as a fraction of it. */
 	worstDrawdown: number;
+	/** The day's fees and order counts (`state.day`); absent from rows written before #5396. */
+	fees?: number;
+	ordersFilled?: number;
+	ordersRejected?: number;
 }
 
 /** The row of the current day from the state, keeping the worst drawdown of the earlier rows of that day. */
@@ -131,6 +136,9 @@ export function dailyRow(state: RiskState, previous?: DailyRow): DailyRow {
 			previous?.worstDrawdown ?? 0,
 			state.hwm > 0 ? (state.hwm - eq) / state.hwm : 0
 		),
+		fees: state.day.fees ?? 0,
+		ordersFilled: state.day.filled ?? 0,
+		ordersRejected: state.day.rejected ?? 0,
 	};
 }
 

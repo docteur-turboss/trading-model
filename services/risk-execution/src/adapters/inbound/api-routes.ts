@@ -100,7 +100,7 @@ export const RISK_API = {
 		method: "GET",
 		path: "/v1/portfolio/history",
 		summary:
-			"Daily portfolio statement (equity, cash, invested, gain, loss, worst drawdown) between two UTC dates, oldest first; a day not recorded is absent",
+			"Daily portfolio statement (equity, cash, invested, gain, loss, worst drawdown, fees, exposure, orders filled and refused) between two UTC dates, oldest first, with the totals of the period; a day not recorded is absent",
 		query: z.object({
 			from: z.iso.date().optional(),
 			to: z.iso.date().optional(),
@@ -118,8 +118,21 @@ export const RISK_API = {
 						gain: z.number(),
 						loss: z.number(),
 						worstDrawdown: z.number(),
+						fees: z.number(),
+						/** Invested over equity at the day's last record (0 when equity is not positive). */
+						exposure: z.number(),
+						/** Orders that reached `filled`, and orders refused (pre-trade or broker), that day. */
+						ordersFilled: z.number().int(),
+						ordersRejected: z.number().int(),
 					})
 				),
+				/** Over the days returned: summed fees and orders, mean of their `exposure`. */
+				totals: z.object({
+					fees: z.number(),
+					averageExposure: z.number(),
+					ordersFilled: z.number().int(),
+					ordersRejected: z.number().int(),
+				}),
 			}),
 			400: ErrorResponse,
 			403: ErrorResponse,

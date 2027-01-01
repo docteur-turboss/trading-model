@@ -60,6 +60,12 @@ export class ExecutionContext {
 	 */
 	move(order: Order, to: Order["status"]): void {
 		transition(order, to);
+		const { day } = this.state;
+		if (to === "filled") {
+			day.filled = (day.filled ?? 0) + 1;
+		} else if (to === "rejected" || to === "broker_rejected") {
+			day.rejected = (day.rejected ?? 0) + 1;
+		}
 		this._unsaved.push({
 			clientOrderId: order.clientOrderId,
 			symbol: order.symbol,

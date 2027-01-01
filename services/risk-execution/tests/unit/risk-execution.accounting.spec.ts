@@ -13,6 +13,7 @@ import type { BrokerAccount, BrokerOrderView } from "../../src/domain/ports";
 import { newState, type RiskState } from "../../src/domain/state";
 import {
 	CAPITAL,
+	eth,
 	LIMITS,
 	MemoryStore,
 	started,
@@ -300,8 +301,38 @@ describe("accounting effects (ADR-0064 §4-§5)", () => {
 		broken.unreadable = true;
 		const ctx = await started({ daily: broken });
 		await ctx.svc.tick();
-		expect(ctx.svc.history({})).toEqual({ unreadable: true, days: [] });
+		expect(ctx.svc.history({})).toMatchObject({ unreadable: true, days: [] });
 		expect(Object.keys(broken.value ?? {})).toEqual(["2026-01-01"]);
 		expect(ctx.svc.status().ready).toBe(true);
+	});
+	it("daily statement: fees, exposure and orders per day and over the period; a row written before them reads as 0", async () => {
+		const daily = new MemoryStore<Record<string, DailyRow>>();
+		const legacy = { equity: CAPITAL, cash: CAPITAL, invested: 0, gain: 0 };
+		daily.value = {
+			"2026-01-01": { ...legacy, loss: 0, worstDrawdown: 0 } as DailyRow,
+		};
+		const { svc } = await started({ daily });
+		expect((await svc.submitIntent(eth())).status).toBe("filled");
+		expect((await svc.submitIntent(eth({ quantity: 5 }))).status).toBe(
+			"rejected"
+		);
+		await svc.tick();
+		const { days, totals } = svc.history({});
+		expect(days[0]).toMatchObject({
+			fees: 0,
+			exposure: 0,
+			ordersFilled: 0,
+			ordersRejected: 0,
+		});
+		const today = days[1];
+		expect(today.fees).toBeGreaterThan(0);
+		expect(today.exposure).toBeCloseTo(today.invested / today.equity, 12);
+		expect(today).toMatchObject({ ordersFilled: 1, ordersRejected: 1 });
+		expect(totals).toEqual({
+			fees: today.fees,
+			averageExposure: today.exposure / 2,
+			ordersFilled: 1,
+			ordersRejected: 1,
+		});
 	});
 });
