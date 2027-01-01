@@ -2,7 +2,7 @@
 
 ## Framework
 
-**Jest with ts-jest** — configuration per package/service. Every workspace uses it (the Vitest frontend was removed, ADR-0018).
+**Jest with ts-jest** — configuration per package/service. Every workspace uses it (the Vitest frontend was removed).
 
 Every `jest.config.js` calls `jestConfig(__dirname, overrides)` from [`scripts/jest-base.cjs`](../../scripts/jest-base.cjs) (preset, `testMatch`, thresholds, ignored paths); conventions: [AGENTS.md](../../AGENTS.md#testing-conventions).
 

@@ -71,7 +71,7 @@ Parsing every response costs CPU on every request for a failure that only a code
 | Zod schemas in `contracts`, types inferred from them | Breaks ADR-0016: `contracts` would carry a runtime dependency into every package, including the foundations |
 | Generate Zod from a hand-written OpenAPI (spec first) | Makes the YAML the source and the code a copy; the repository already went code-first (`api:write`), and code-first keeps one declaration per route |
 | `@asteasolutions/zod-to-openapi` or similar | Zod 4 exports JSON Schema natively with an OpenAPI 3.0 target; a library adds a dependency for registry helpers that are a few lines here |
-| Consumer-driven contract tests (Pact) for the HTTP API | No external consumer since ADR-0018, and producers and consumers share the monorepo: `tests/contract` already runs real producer code against real consumer code |
+| Consumer-driven contract tests (Pact) for the HTTP API | No external consumer (the only UI, `admin-interface`, is in the monorepo, ADR-0100), and producers and consumers share the monorepo: `tests/contract` already runs real producer code against real consumer code |
 | Validate responses in production | Cost on every request for a failure only a code change can cause; tests and E2E catch it before release |
 
 ## Consequences
