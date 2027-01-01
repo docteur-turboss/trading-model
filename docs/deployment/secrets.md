@@ -42,6 +42,9 @@ Optional: `SIGNAL_KEY_FRED`, `SIGNAL_KEY_EIA`, `SIGNAL_KEY_TWELVEDATA`
 Optional: `CF_ACCESS_ISSUER`, `CF_ACCESS_AUDIENCE`, `CF_ACCESS_EMAIL` (admin-interface guard, ADR-0100;
 absent: it answers 403 to everyone but probes).
 
+Optional: `CLOUDFLARED_TUNNEL_TOKEN` (Cloudflare tunnel to admin-interface, [CLOUDFLARE_TUNNEL.md](CLOUDFLARE_TUNNEL.md);
+absent: no tunnel pod).
+
 Optional: `GITHUB_WRITE_TOKEN` (admin-interface: fine-grained GitHub token, this repository only,
 Issues: read and write; absent: no answer can be sent). Created by the owner; replace it before it expires.
 

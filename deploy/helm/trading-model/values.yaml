@@ -25,6 +25,11 @@ progressDeadlineSeconds: null
 signalRegistry: ""
 edgeProxy:
   podCidr: null
+# Cloudflare tunnel to admin-interface (ADR-0100, templates/tunnel.yaml). Rendered only when `image`
+# is set and the key CLOUDFLARED_TUNNEL_TOKEN is in trading-model-secrets (`render: true` forces it, for tests).
+tunnel:
+  image: ""
+  render: false
 
 # Environment of every Node service.
 config:
@@ -427,12 +432,12 @@ x-in-3000: &in3000
     ports: [{port: 3000, protocol: TCP}]
 networkPolicies:
   admin-interface-network-policy:
-    # api-gateway (deploy smoke test) and the blackbox /ping probe; edge-proxy ingress is unchanged, the public access issue opens it.
+    # api-gateway (deploy smoke test), the blackbox /ping probe and edge-proxy (the Cloudflare tunnel path, port 8081).
     ingress:
       - from:
           - podSelector:
               matchExpressions:
-                - {key: app.kubernetes.io/component, operator: In, values: [api-gateway, blackbox-exporter]}
+                - {key: app.kubernetes.io/component, operator: In, values: [api-gateway, blackbox-exporter, edge-proxy]}
         ports: [{port: 3000, protocol: TCP}]
     egress:
       - ports: [{port: 3000, protocol: TCP}]
@@ -475,6 +480,16 @@ networkPolicies:
           - {port: 6380, protocol: TCP}
         to: [podSelector: {}]
       - *internetHttps
+  cloudflared-network-policy:
+    # Outbound only: no ingress; the edge-proxy admin listener and the Cloudflare edge (7844, http2).
+    egress:
+      - ports: [{port: 8081, protocol: TCP}]
+        to: [podSelector: {matchLabels: {app.kubernetes.io/component: edge-proxy}}]
+      - ports: [{port: 7844, protocol: TCP}]
+        to:
+          - ipBlock:
+              cidr: 0.0.0.0/0
+              except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
   decision-consumer-network-policy:
     ingress: *in3000
     egress: [*busEgress]
@@ -490,9 +505,15 @@ networkPolicies:
                   operator: In
                   values: [api-gateway, blackbox-exporter]
         ports: [{port: 8080, protocol: TCP}]
+      # The cloudflared tunnel: the admin-interface listener only.
+      - from: [podSelector: {matchLabels: {app.kubernetes.io/component: cloudflared}}]
+        ports: [{port: 8081, protocol: TCP}]
     egress:
       - ports: [{port: 3000, protocol: TCP}]
-        to: [podSelector: {matchLabels: {app.kubernetes.io/component: api-gateway}}]
+        to:
+          - podSelector:
+              matchExpressions:
+                - {key: app.kubernetes.io/component, operator: In, values: [api-gateway, admin-interface]}
   financial-scraper-network-policy:
     ingress: *in3000
     egress:
