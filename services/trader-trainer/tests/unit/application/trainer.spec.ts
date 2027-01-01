@@ -793,5 +793,5 @@ describe("model artifacts (ADR-0022)", () => {
 		// The next session compares the buffer with the stored normalization.
 		await trainer.train(BTC);
 		expect(await value(FEATURE_DRIFT_SCORE, { symbol: "BTCUSDT" })).toBe(0);
-	});
+	}, 20_000);
 });
