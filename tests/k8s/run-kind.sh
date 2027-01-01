@@ -306,8 +306,6 @@ apply_release() {
 	$K kustomize "$1/deploy/k8s/overlays/staging/node-agents" | $K apply -f - || return 1
 	# Alloy reads its ConfigMap at startup only: N's masking rules need a restart over N-1's pods (#5340).
 	[ "$1" = "$PREVIOUS" ] || $KNODE rollout restart daemonset/alloy || return 1
-	[ "$1" = "$PREVIOUS" ] || release_script prune-promtail || return 1
-	[ "$1" = "$PREVIOUS" ] || release_script prune-prometheus-operator "$NS" || return 1
 	echo "$rendered" >"$WORK/app.yaml"
 	# As deploy.yml, whose rollback takes this verb from the workflow's own revision ($ROOT).
 	release_script apply "$NS" <"$WORK/app.yaml"
@@ -322,7 +320,7 @@ wait_node_agents() {
 
 # First deploy of release N-1, as deploy.yml on an empty cluster.
 deploy() {
-	# The overlay of N-1 holds Prometheus Operator objects and its pods mount csi.cert-manager.io:
+	# The overlay of N-1 pods mount csi.cert-manager.io:
 	# CRDs and CSI driver first, as the cluster admin does (same pins in N-1 and N).
 	log "release N-1: cluster prerequisites, node agents"
 	release_script cluster-prereqs
@@ -633,7 +631,9 @@ full_rollback() {
 	local unknown migrations_before out drift
 	log "full rollback N → N-1 (deploy.yml rollback=true)"
 	mysql_root "INSERT INTO financial_scraper._migrations (id, name, checksum) VALUES ('999_unknown_to_n1', 'x', 'x')" || return 1
-	mkdir -p "$WORK/n-migrations" && echo '-- additive' >"$WORK/n-migrations/999_unknown_to_n1.up.sql" || return 1
+	# N's own migrations too: those N-1 does not know are applied by now, schema-check needs their files.
+	mkdir -p "$WORK/n-migrations" && cp "$ROOT"/scripts/migrations/*.up.sql "$WORK/n-migrations/" &&
+		echo '-- additive' >"$WORK/n-migrations/999_unknown_to_n1.up.sql" || return 1
 	release_script schema-check "$NS" "$PREVIOUS/scripts/migrations" "$WORK/n-migrations" || fail "schema-check refused an additive migration unknown to N-1" || return
 	echo '-- contract: v9.9.9' >"$WORK/n-migrations/999_unknown_to_n1.up.sql"
 	! release_script schema-check "$NS" "$PREVIOUS/scripts/migrations" "$WORK/n-migrations" 2>/dev/null || fail "schema-check accepted a contract migration unknown to N-1" || return
@@ -747,8 +747,6 @@ prometheus_targets_down() {
 verify() {
 	verify_network
 	verify_observability
-	[ -z "$($K -n trading-model-node get ds promtail --ignore-not-found -o name)$($K get clusterrole promtail --ignore-not-found -o name)" ] ||
-		fail "promtail left after the upgrade" || return 1
 	verify_backup_group
 	log "OK: the staging overlay works on Kubernetes"
 }

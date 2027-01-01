@@ -27,15 +27,15 @@ export interface TrainingSettings {
 	observePosition?: boolean;
 	/** Costs of the symbol's asset class (ADR-0083); absent: `SIMULATOR_PARAMS`. */
 	costs?: SimulatorCosts;
-	/** FEATURE_ACTION_SPACE_GENE (ADR-0039): the GA may choose the action set. */
+	/** Action space gene (ADR-0039): the GA may choose the action set. */
 	actionSpaceGene?: boolean;
-	/** FEATURE_TOPOLOGY_GENES (ADR-0039): the GA evolves depth and width within fixed bounds. */
+	/** Topology genes (ADR-0039): the GA evolves depth and width within fixed bounds. */
 	topologyGenes?: boolean;
-	/** FEATURE_SHARED_ENCODERS (ADR-0076 step 2): the GA evolves one encoder per input group. */
+	/** Shared encoders (ADR-0076 step 2): the GA evolves one encoder per input group. */
 	encoderGenes?: boolean;
-	/** FEATURE_EVENT_DRIVEN_DECISIONS (ADR-0039): the population decides on market events. */
+	/** the population decides on market events. */
 	eventDriven?: EventDrivenMode;
-	/** FEATURE_INPUT_MASK_GENE (ADR-0082): names of the input groups the genome masks. */
+	/** the input mask gene (ADR-0082): names of the input groups the genome masks. */
 	inputGroups?: string[];
 	/** FEATURE_SHARED_TRUNK (ADR-0076 step 1): symbols per generation, in [1, N] of the group; absent: all. */
 	symbolsPerGeneration?: number;

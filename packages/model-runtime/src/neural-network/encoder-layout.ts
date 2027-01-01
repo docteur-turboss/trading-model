@@ -19,7 +19,7 @@ import {
 	NormalisationType,
 } from "./type";
 
-/** Configs of the parts of an encoder network (FEATURE_SHARED_ENCODERS, ADR-0076 step 2). */
+/** Configs of the parts of an encoder network (ADR-0076 step 2). */
 export interface EncoderLayout {
 	/** Market inputs: the inputs from there on (agent state) go to the head. */
 	marketSize: number;

@@ -10,6 +10,7 @@ const PARAMS = [
 	"topic",
 	"publisher",
 	"correlationId",
+	"actor",
 	"startDate",
 	"endDate",
 	"before",
@@ -43,7 +44,7 @@ describe("audit-logger public routes: operator injection", () => {
 			const res = await request(`/events?${qs}`);
 			expect(res.status).not.toBe(500);
 			for (const [filter] of auditRepo.query.mock.calls) {
-				for (const key of ["topic", "publisher", "correlationId"]) {
+				for (const key of ["topic", "publisher", "correlationId", "actor"]) {
 					expect(["string", "undefined"]).toContain(
 						typeof (filter as any)[key]
 					);

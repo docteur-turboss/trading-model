@@ -1,5 +1,9 @@
+import { join } from "node:path";
 import { describe, expect, it, jest } from "@jest/globals";
-import { createAlertmanagerAlerts } from "../../src/adapters/outbound/alertmanager-alerts";
+import {
+	createAlertmanagerAlerts,
+	loadAlertTexts,
+} from "../../src/adapters/outbound/alertmanager-alerts";
 import { createLokiLogs } from "../../src/adapters/outbound/loki-logs";
 
 const am = (alertname: string, severity: string, startsAt: string) => ({
@@ -23,6 +27,7 @@ describe("alertmanager alerts", () => {
 		);
 		const alerts = await createAlertmanagerAlerts({
 			url: "http://am:9093",
+			texts: {},
 			fetchFn,
 		}).get();
 		expect(alerts.map((a) => a.name)).toEqual(["Crit", "Old", "Late"]);
@@ -31,9 +36,30 @@ describe("alertmanager alerts", () => {
 		expect(init?.method).toBeUndefined();
 	});
 
+	it("attaches the texts of the real alert-texts.yml, null when unknown", async () => {
+		const texts = loadAlertTexts(
+			join(__dirname, "../../../../deploy/k8s/infra/config/alert-texts.yml")
+		);
+		const [known, unknown] = await createAlertmanagerAlerts({
+			url: "http://am",
+			texts,
+			fetchFn: async () =>
+				new Response(
+					JSON.stringify([
+						am("ServiceDown", "critical", "2026-01-01T00:00:00Z"),
+						am("Nope", "warning", "2026-01-01T00:00:00Z"),
+					])
+				),
+		}).get();
+		expect(known.text?.titre).toBe("Un service ne répond plus");
+		expect(known.text?.solution).toContain("runbook-service-down.md");
+		expect(unknown.text).toBeNull();
+	});
+
 	it("throws when Alertmanager fails: never an empty list", async () => {
 		const down = createAlertmanagerAlerts({
 			url: "http://am",
+			texts: {},
 			fetchFn: async () => new Response("", { status: 503 }),
 		});
 		await expect(down.get()).rejects.toThrow("503");
