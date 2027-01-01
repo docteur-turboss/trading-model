@@ -41,7 +41,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: cloudflared
-          image: {{ required "tunnel.image: cloudflared image pinned by digest (name:tag@sha256:...)" .Values.tunnel.image }}
+          image: {{ $img := required "tunnel.image: cloudflared image pinned by digest (name:tag@sha256:...)" .Values.tunnel.image }}{{ if not (regexMatch "@sha256:[0-9a-f]{64}$" $img) }}{{ fail "tunnel.image must end with @sha256:<64 hex>" }}{{ end }}{{ $img }}
           imagePullPolicy: IfNotPresent
           # http2 = TCP 7844, the only outbound port the NetworkPolicy opens. The hostname and its
           # origin (http://edge-proxy-admin:8081) are set in the Cloudflare dashboard (docs/deployment/CLOUDFLARE_TUNNEL.md).

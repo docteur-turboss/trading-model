@@ -228,6 +228,7 @@ jobs:
             out=$(helm template t deploy/helm/trading-model "${values[@]}" --set signalRegistry=x --set tunnel.render=true --set "tunnel.image=x/cloudflared:1@sha256:$(printf 'a%.0s' {1..64})")
             grep -q 'image: x/cloudflared:1@sha256:' <<<"$out" || { echo "::error::tunnel image of $env"; exit 1; }
             grep -q 'name: cloudflared-network-policy' <<<"$out" || { echo "::error::tunnel policy of $env"; exit 1; }
+            if helm template t deploy/helm/trading-model "${values[@]}" --set signalRegistry=x --set tunnel.render=true --set tunnel.image=x/cloudflared:latest >/dev/null 2>&1; then echo "::error::tunnel image without digest accepted in $env"; exit 1; fi
             for s in $sts; do grep -qE "resourceNames: \[.*\"$s-0\"" deploy/k8s/jobs/backup-cronjob.yaml || { echo "::error::backup-volumes-runner lacks $s-0"; exit 1; }; done
           done
       - name: Test the release N-1 resolution (stub git and docker)

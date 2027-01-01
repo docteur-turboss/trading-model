@@ -176,7 +176,8 @@ All services have NetworkPolicies that restrict ingress/egress:
   in other namespaces such as `trading-model-staging` work), except api-gateway
   (only edge-proxy, prometheus, blackbox-exporter and api-gateway) and edge-proxy
   (port 8080: namespace `ingress-nginx`, api-gateway for the deploy checks and
-  blackbox-exporter). edge-proxy may only egress to the api-gateway
+  blackbox-exporter; port 8081: the `cloudflared` tunnel). edge-proxy may only egress to the
+  api-gateway and admin-interface
 - Default deny (`deploy/k8s/base/network-policies.yaml`): every pod gets DNS and
   OTLP only; each component's policy adds its own ports
 - External egress of the services (public 443): only financial-scraper (exchanges,
