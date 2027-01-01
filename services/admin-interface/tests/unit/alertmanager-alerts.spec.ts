@@ -7,8 +7,13 @@ import {
 import { createLokiLogs } from "../../src/adapters/outbound/loki-logs";
 import { createPrometheusHistory } from "../../src/adapters/outbound/prometheus-history";
 
-const am = (alertname: string, severity: string, startsAt: string) => ({
-	labels: { alertname, severity },
+const am = (
+	alertname: string,
+	severity: string,
+	startsAt: string,
+	labels: Record<string, string> = {}
+) => ({
+	labels: { alertname, severity, ...labels },
 	annotations: { summary: `s-${alertname}` },
 	startsAt,
 });
@@ -55,6 +60,23 @@ describe("alertmanager alerts", () => {
 		expect(known.text?.titre).toBe("Un service ne répond plus");
 		expect(known.text?.solution).toContain("runbook-service-down.md");
 		expect(unknown.text).toBeNull();
+	});
+
+	it("keeps the labels that say what is touched, such as the source", async () => {
+		const [alert] = await createAlertmanagerAlerts({
+			url: "http://am",
+			texts: {},
+			fetchFn: async () =>
+				new Response(
+					JSON.stringify([
+						am("SignalCollectionFailing", "warning", "2026-01-01T00:00:00Z", {
+							source: "edgar",
+							job: "financial-scraper",
+						}),
+					])
+				),
+		}).get();
+		expect(alert.labels).toEqual({ source: "edgar" });
 	});
 
 	it("throws when Alertmanager fails: never an empty list", async () => {
@@ -132,7 +154,13 @@ describe("loki logs", () => {
 describe("prometheus history", () => {
 	const NOW = 10_000_000;
 	const series = (name: string, times: number[]) => ({
-		metric: { alertname: name, job: "api-gateway", severity: "warning" },
+		metric: {
+			alertname: name,
+			alertstate: "firing",
+			instance: "a",
+			job: "api-gateway",
+			severity: "warning",
+		},
 		values: times.map((t) => [t, "1"]),
 	});
 	const history = (result: unknown[], status = 200) =>
@@ -163,6 +191,7 @@ describe("prometheus history", () => {
 			["Gone", "1970-01-01T00:16:40.000Z", "1970-01-01T00:18:40.000Z"],
 		]);
 		expect(out.alerts[0].text?.titre).toBe("T");
+		expect(out.alerts[0].labels).toEqual({ instance: "a" });
 		expect(out.since).toBe(new Date((NOW - 3600) * 1000).toISOString());
 	});
 

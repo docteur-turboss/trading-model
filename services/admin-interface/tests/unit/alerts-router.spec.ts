@@ -6,6 +6,7 @@ import { createAlertsRouter } from "../../src/adapters/inbound/alerts-router";
 const alert = (fingerprint: string, service: string) => ({
 	fingerprint,
 	service,
+	labels: {},
 	name: "n",
 	severity: "critical",
 	summary: "",
@@ -45,11 +46,13 @@ const server = express()
 							{
 								name: "Gone",
 								service: "api-gateway",
+								labels: {},
 								startsAt: "2026-01-01T00:01:00.000Z",
 							} as never,
 							{
 								name: "Gone",
 								service: "scraper",
+								labels: { source: "edgar" },
 								startsAt: "2026-01-01T00:01:00.000Z",
 							} as never,
 						],
@@ -92,9 +95,11 @@ describe("alerts router", () => {
 			service: "api-gateway",
 			lines: ["line of api-gateway"],
 		});
-		expect((await get(`/api/alerts/ended/logs?${q}scraper`)).body.service).toBe(
+		const edgar = `${q}scraper&etiquettes=${encodeURIComponent('{"source":"edgar"}')}`;
+		expect((await get(`/api/alerts/ended/logs?${edgar}`)).body.service).toBe(
 			"scraper"
 		);
+		expect((await get(`/api/alerts/ended/logs?${q}scraper`)).status).toBe(404);
 		expect(
 			(await get("/api/alerts/ended/logs?name=Nope&startsAt=x")).status
 		).toBe(404);
