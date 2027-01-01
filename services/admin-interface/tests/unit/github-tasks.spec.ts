@@ -1,5 +1,8 @@
 import { describe, expect, it, jest } from "@jest/globals";
-import { createGithubTasks } from "../../src/adapters/outbound/github-tasks";
+import {
+	createGithubTasks,
+	parseDecision,
+} from "../../src/adapters/outbound/github-tasks";
 
 const issue = (number: number, labels: string[], pr = false) => ({
 	number,
@@ -28,6 +31,28 @@ function make(fetchFn: typeof fetch, token: string | undefined) {
 	};
 }
 
+describe("parseDecision", () => {
+	it("reads options with advantage and cost, and the recommendation; free text gives none", () => {
+		const r = parseDecision(
+			"@docteur-turboss voici\n1. **Garder**\n   - Avantages : simple\n   - Inconvénients : lent\n2. Changer\nJe recommande l'option 1."
+		);
+		expect(r.options).toEqual([
+			{
+				number: 1,
+				label: "Garder",
+				atout: "Avantages : simple",
+				consequence: "Inconvénients : lent",
+			},
+			{ number: 2, label: "Changer" },
+		]);
+		expect(r.recommendation).toBe("Je recommande l'option 1.");
+		expect(parseDecision("")).toEqual({
+			options: [],
+			recommendation: undefined,
+		});
+	});
+});
+
 describe("github tasks", () => {
 	it("without token: not configured, no call", async () => {
 		const fetchFn = jest.fn<typeof fetch>();
@@ -41,16 +66,18 @@ describe("github tasks", () => {
 		const fetchFn = jest
 			.fn<typeof fetch>()
 			.mockImplementation(async (url) =>
-				String(url).includes("labels=merge-humain")
-					? json([issue(9, ["merge-humain"], true)])
-					: json([
-							issue(1, ["manuel"]),
-							issue(2, ["agent:awaiting-admin", "agent"]),
-							issue(3, ["agent"]),
-							issue(4, ["agent", "manuel", "bloqué:cluster-prod"]),
-							issue(5, ["merge-humain"], true),
-							issue(6, ["bug"]),
-						])
+				String(url).includes("/comments")
+					? json([{ body: "@docteur-turboss\n1. Garder\nRecommande 1" }])
+					: String(url).includes("labels=merge-humain")
+						? json([issue(9, ["merge-humain"], true)])
+						: json([
+								issue(1, ["manuel"]),
+								issue(2, ["agent:awaiting-admin", "agent"]),
+								issue(3, ["agent"]),
+								issue(4, ["agent", "manuel", "bloqué:cluster-prod"]),
+								issue(5, ["merge-humain"], true),
+								issue(6, ["bug"]),
+							])
 			);
 		const { tasks, tick } = make(fetchFn, "secret-token");
 		const first = await tasks.get();
@@ -68,7 +95,11 @@ describe("github tasks", () => {
 			paused: [4],
 		});
 		await tasks.get();
-		expect(fetchFn).toHaveBeenCalledTimes(2);
+		expect(g.decide[0]).toMatchObject({
+			options: [{ number: 1, label: "Garder" }],
+			recommendation: "Recommande 1",
+		});
+		expect(fetchFn).toHaveBeenCalledTimes(4);
 
 		tick(2000);
 		fetchFn.mockImplementation(async () => json({}, 503));

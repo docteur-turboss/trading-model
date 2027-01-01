@@ -67,6 +67,7 @@ describe("fonts and icons", () => {
 });
 
 /** Loads page scripts in one fake browser; `fire` triggers a document event (`visibilitychange`), `settle` waits for the fetches. */
+const copied = jest.fn<(text: string) => Promise<void>>(async () => {});
 const boot = async (
 	files: string[],
 	fetchFn: (url: string) => unknown,
@@ -128,6 +129,7 @@ const boot = async (
 		encodeURIComponent,
 		fetch: fetchSpy,
 		crypto,
+		navigator: { clipboard: { writeText: copied } },
 		JSON,
 		setInterval: () => 0,
 		Error,
@@ -398,15 +400,17 @@ describe("Tâches: answer form", () => {
 			closest: (sel: string) =>
 				sel === "[data-opt]"
 					? button
-					: {
-							dataset: { n: "7" },
-							querySelector: (s: string) =>
-								s === "textarea"
-									? f.textarea
-									: s === ".preview"
-										? f.preview
-										: f.status,
-						},
+					: sel === "[data-copy]"
+						? null
+						: {
+								dataset: { n: "7" },
+								querySelector: (s: string) =>
+									s === "textarea"
+										? f.textarea
+										: s === ".preview"
+											? f.preview
+											: f.status,
+							},
 		};
 		f.page.document.dispatchEvent({ type: "click", target: button });
 		expect(f.preview.textContent).toBe("Option 2");
@@ -417,6 +421,33 @@ describe("Tâches: answer form", () => {
 		expect(posts[0].text).toBe("Option 2");
 		expect(f.status.textContent).toBe("Publié.");
 		expect(f.preview.textContent).toBe("");
+	});
+	it("a decision shows its issue, options, recommendation; the copy button copies the context; paused is folded", async () => {
+		tasks.groups.decide[0] = {
+			...tasks.groups.decide[0],
+			body: "Texte <i>",
+			options: [{ number: 1, label: "Garder", atout: "Atout: simple" }],
+			recommendation: "Je recommande 1",
+		} as never;
+		tasks.groups.paused = [{ number: 8, title: "Attente", url: "u" }] as never;
+		const f = await open(() => answer({}));
+		const html = f.page.html();
+		expect(html).toContain("Texte &#60;i&#62;");
+		expect(html).toContain("1. Garder");
+		expect(html).toContain("Atout: simple");
+		expect(html).toContain("Je recommande 1");
+		expect(html).toContain("<details><summary>En pause (1)");
+		f.page.document.dispatchEvent({
+			type: "click",
+			target: {
+				closest: (s: string) =>
+					s === "[data-copy]" ? { dataset: { copy: "7" } } : null,
+			},
+		});
+		expect(copied).toHaveBeenCalledWith(
+			expect.stringContaining("Issue #7 Choisir <x>")
+		);
+		tasks.groups.paused = [];
 	});
 	it("says why the send failed and keeps the text", async () => {
 		const f = await open(() => ({
