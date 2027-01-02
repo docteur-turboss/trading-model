@@ -25,6 +25,19 @@ export interface PricePort {
 	): Promise<Record<string, MarketPrice>>;
 }
 
+/** `fresh`: the last registry read succeeded; `copy`: scraper unreachable, table read at `at`; `unknown`: unreachable, no copy. */
+export interface SectorView {
+	status: "fresh" | "copy" | "unknown";
+	at: number | null;
+	/** Binance symbol -> sector; a symbol absent has no `binance` alias in the registry. */
+	sectors: Record<string, string>;
+}
+
+/** Sector of each symbol, for display only: never read by an order path. */
+export interface SectorPort {
+	current(): SectorView;
+}
+
 /** What the broker says about an order: cumulative fills, never the requested quantity. */
 export interface BrokerOrderView {
 	clientOrderId: string;

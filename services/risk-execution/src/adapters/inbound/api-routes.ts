@@ -33,6 +33,8 @@ const PortfolioPosition = z.object({
 	priceAt: z.iso.datetime().nullable(),
 	/** The mark is older than its tolerance, or missing. */
 	stale: z.boolean(),
+	/** Registry sector; null when the symbol has no `binance` alias there (`sectors.status` set) or every sector is unknown. */
+	sector: z.string().nullable(),
 });
 
 /**
@@ -75,7 +77,7 @@ export const RISK_API = {
 		method: "GET",
 		path: "/v1/portfolio",
 		summary:
-			"Paper portfolio: cash, valued positions (paged by symbol), equity, day P&L and the age of the data",
+			"Paper portfolio: cash, valued positions with their sector (paged by symbol), equity, day P&L and the age of the data and of the sectors",
 		query: z.object({
 			after: InstrumentSymbol.optional(),
 			limit: z.coerce.number().int().min(1).max(500).default(100),
@@ -88,6 +90,11 @@ export const RISK_API = {
 				dailyPnl: z.number(),
 				/** An open position (any page) has a stale or missing mark. */
 				stale: z.boolean(),
+				/** Where the sectors come from: `fresh` registry read, `copy` of `at` (scraper unreachable), `unknown` (unreachable, no copy). */
+				sectors: z.object({
+					status: z.enum(["fresh", "copy", "unknown"]),
+					at: z.iso.datetime().nullable(),
+				}),
 				positions: z.array(PortfolioPosition),
 				/** Pass as `after` for the next page; null on the last. */
 				nextCursor: z.string().nullable(),
@@ -100,7 +107,7 @@ export const RISK_API = {
 		method: "GET",
 		path: "/v1/portfolio/history",
 		summary:
-			"Daily portfolio statement (equity, cash, invested, gain, loss, worst drawdown) between two UTC dates, oldest first; a day not recorded is absent",
+			"Daily portfolio statement (equity, cash, invested, gain, loss, worst drawdown, fees, exposure, orders filled and refused) between two UTC dates, oldest first, with the totals of the period; a day not recorded is absent",
 		query: z.object({
 			from: z.iso.date().optional(),
 			to: z.iso.date().optional(),
@@ -118,8 +125,21 @@ export const RISK_API = {
 						gain: z.number(),
 						loss: z.number(),
 						worstDrawdown: z.number(),
+						fees: z.number(),
+						/** Invested over equity at the day's last record (0 when equity is not positive). */
+						exposure: z.number(),
+						/** Orders that reached `filled`, and orders refused (pre-trade or broker), that day. */
+						ordersFilled: z.number().int(),
+						ordersRejected: z.number().int(),
 					})
 				),
+				/** Over the days returned: summed fees and orders, mean of their `exposure`. */
+				totals: z.object({
+					fees: z.number(),
+					averageExposure: z.number(),
+					ordersFilled: z.number().int(),
+					ordersRejected: z.number().int(),
+				}),
 			}),
 			400: ErrorResponse,
 			403: ErrorResponse,
