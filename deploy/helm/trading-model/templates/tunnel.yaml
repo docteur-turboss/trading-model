@@ -1,0 +1,60 @@
+{{- /* Cloudflare tunnel (ADR-0100): nothing is rendered without an image and the token in trading-model-secrets. */ -}}
+{{- $secret := lookup "v1" "Secret" .Release.Namespace "trading-model-secrets" }}
+{{- if or .Values.tunnel.render (and .Values.tunnel.image (hasKey (default dict $secret.data) "CLOUDFLARED_TUNNEL_TOKEN")) }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: edge-proxy-admin
+  labels: {{- include "tm.labels" "edge-proxy" | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/component: edge-proxy
+  ports:
+    - {name: http-admin, port: 8081, targetPort: 8081}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cloudflared
+  labels: {{- include "tm.labels" "cloudflared" | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloudflared
+  labels: {{- include "tm.labels" "cloudflared" | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: cloudflared
+  template:
+    metadata:
+      labels: {{- include "tm.labels" "cloudflared" | nindent 8 }}
+    spec:
+      serviceAccountName: cloudflared
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: cloudflared
+          image: {{ $img := required "tunnel.image: cloudflared image pinned by digest (name:tag@sha256:...)" .Values.tunnel.image }}{{ if not (regexMatch "@sha256:[0-9a-f]{64}$" $img) }}{{ fail "tunnel.image must end with @sha256:<64 hex>" }}{{ end }}{{ $img }}
+          imagePullPolicy: IfNotPresent
+          # http2 = TCP 7844, the only outbound port the NetworkPolicy opens. The hostname and its
+          # origin (http://edge-proxy-admin:8081) are set in the Cloudflare dashboard (docs/deployment/CLOUDFLARE_TUNNEL.md).
+          args: [tunnel, --no-autoupdate, --protocol, http2, run]
+          env:
+            - name: TUNNEL_TOKEN
+              valueFrom:
+                secretKeyRef: {name: trading-model-secrets, key: CLOUDFLARED_TUNNEL_TOKEN}
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+{{- end }}
