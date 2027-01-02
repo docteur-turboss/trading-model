@@ -4,11 +4,15 @@ import { parse } from "yaml";
 const SEVERITY_RANK: Record<string, number> = { critical: 0, warning: 1 };
 const TIMEOUT_MS = 5000;
 
-/** Plain-French title, explanation and solution of one alert (`deploy/k8s/infra/config/alert-texts.yml`). */
+/**
+ * Plain-French title, explanation and solution of one alert (`deploy/k8s/infra/config/alert-texts.yml`).
+ * `solution` is a list of steps with the runbook in `procedure`, or the legacy text that names its runbook in parentheses.
+ */
 export interface AlertText {
 	titre: string;
 	explication: string;
-	solution: string;
+	solution: string | string[];
+	procedure?: string;
 }
 
 /** Reads the alert texts file; throws when it is missing or malformed: never texts silently absent. */

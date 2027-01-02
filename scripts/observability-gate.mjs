@@ -186,7 +186,11 @@ const emitted = emittedMetricNames(); // + recording rules below, reused by chec
 	}
 	for (const [name, text] of Object.entries(texts)) {
 		if (!ALERT_RULES.has(name)) errors.push(`alert-texts.yml: ${name} is not an alert of alerting.yml`);
-		const file = /\((docs\/[^)#]+)/.exec(text.solution ?? "")?.[1];
+		const steps = Array.isArray(text.solution);
+		if (steps && (text.solution.length < 2 || text.solution.length > 4 || !text.solution.every((step) => typeof step === "string" && step))) {
+			errors.push(`alert-texts.yml: solution of ${name} must list 2 to 4 non-empty steps`);
+		}
+		const file = steps ? String(text.procedure ?? "").split("#")[0] : /\((docs\/[^)#]+)/.exec(text.solution ?? "")?.[1];
 		if (!file || !existsSync(join(ROOT, file))) errors.push(`alert-texts.yml: solution of ${name} cites no existing runbook file`);
 	}
 }
