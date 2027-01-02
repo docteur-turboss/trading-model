@@ -315,7 +315,7 @@ jobs:
           # Rotated by secret-rotation.yml: a tag cut before the renewed file was merged would apply the
           # old passwords, already refused by MySQL / Redis. A live value that differs from the tag's refuses it.
           stale=""
-          for key in MYSQL_PASSWORD MYSQL_MIGRATE_PASSWORD MYSQL_RETENTION_PASSWORD MYSQL_AUDIT_PASSWORD REDIS_AUDIT_LOGGER_PASSWORD REDIS_TRADER_TRAINER_PASSWORD REDIS_RISK_EXECUTION_PASSWORD REDIS_DECISION_CONSUMER_PASSWORD REDIS_MODEL_EVALUATOR_PASSWORD REDIS_EXPORTER_PASSWORD; do
+          for key in MYSQL_PASSWORD MYSQL_MIGRATE_PASSWORD MYSQL_RETENTION_PASSWORD MYSQL_AUDIT_PASSWORD REDIS_AUDIT_LOGGER_PASSWORD REDIS_TRADER_TRAINER_PASSWORD REDIS_RISK_EXECUTION_PASSWORD REDIS_DECISION_CONSUMER_PASSWORD REDIS_MODEL_EVALUATOR_PASSWORD REDIS_ADMIN_INTERFACE_PASSWORD REDIS_EXPORTER_PASSWORD; do
             live=$(kubectl get secret trading-model-secrets -n "$NAMESPACE" -o "jsonpath={.data.$key}" 2>/dev/null | base64 -d || true)
             [ -n "$live" ] || continue
             want=$(sops decrypt --extract "[\"stringData\"][\"$key\"]" "$file" || true)

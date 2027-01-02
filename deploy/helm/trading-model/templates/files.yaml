@@ -3,6 +3,7 @@ default.conf: {{ .Files.Get "files/edge-proxy/default.conf" | quote }}
 edge-limit-key.inc: {{ .Files.Get "files/edge-proxy/edge-limit-key.inc" | quote }}
 gateway.inc: {{ .Files.Get "files/edge-proxy/gateway.k8s.inc" | quote }}
 gateway-upstream.conf: {{ .Files.Get "files/edge-proxy/gateway-upstream.k8s.conf" | quote }}
+admin.conf: {{ .Files.Get "files/edge-proxy/admin.k8s.conf" | quote }}
 # Pods allowed to set the caller's address through X-Forwarded-For: the
 # ingress controller, in the pod CIDR of the cluster (issue #732).
 realip.inc: |

@@ -26,6 +26,7 @@ Training service for trading agents using genetic algorithms and neural networks
 | `/v1/models/:symbol`          | GET    | Stored model versions of a symbol, newest first     |
 | `/v1/models/:symbol/:version` | GET    | Manifest of a model version (no weights)            |
 | `/v1/models/:symbol/:version/allocation` | GET | Shares of an allocator version per validation bar (≤ 2000) |
+| `/v1/models/:symbol/:version/portfolio` | GET | Simulated portfolio of an allocator version (ADR-0066): value, gains, losses, worst fall, last shares, value per bar |
 | `/metrics`                 | GET    | Prometheus metrics                                  |
 
 `/v1/best-agent` returns the best agent of the last completed session ([fields](#bestagentsummary-type)), with `training`, the symbol of the session in flight (else of the last completed one) and the generation of the last completed session; `/v1/training-status` returns the same `training`, `symbol` and `generation`, plus `stage` (`asset`, `analyst`, `sector` or `allocator`, null when idle), `sector` (set at the `sector` stage), `bestScore` (best fitness of the stage in flight, of the last stage run when idle), `startedAt` and `endedAt` (null while training); all null before the first training. After a restart, until the first new training, it is the summary of the newest stored model manifest (`/v1/training-agents/:symbol` also returns it as `model`).

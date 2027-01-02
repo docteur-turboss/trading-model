@@ -223,6 +223,12 @@ jobs:
             # ADR-0094: the Role backup-volumes-runner execs only into <statefulset>-0
             sts=$(helm template t deploy/helm/trading-model "${values[@]}" --set signalRegistry=x | awk '/^kind: /{k=$2;n=0} k=="StatefulSet" && !n && /^  name: /{print $2;n=1}' | sort | tr '\n' ' ')
             [ "$sts" = "risk-execution trader-trainer " ] || { echo "::error::StatefulSets of $env: '$sts'"; exit 1; }
+            # ADR-0100: no tunnel without the token; with it, pinned image and only the edge-proxy/Cloudflare egress
+            if helm template t deploy/helm/trading-model "${values[@]}" --set signalRegistry=x | grep -q cloudflared:; then echo "::error::tunnel rendered without token in $env"; exit 1; fi
+            out=$(helm template t deploy/helm/trading-model "${values[@]}" --set signalRegistry=x --set tunnel.render=true --set "tunnel.image=x/cloudflared:1@sha256:$(printf 'a%.0s' {1..64})")
+            grep -q 'image: x/cloudflared:1@sha256:' <<<"$out" || { echo "::error::tunnel image of $env"; exit 1; }
+            grep -q 'name: cloudflared-network-policy' <<<"$out" || { echo "::error::tunnel policy of $env"; exit 1; }
+            if helm template t deploy/helm/trading-model "${values[@]}" --set signalRegistry=x --set tunnel.render=true --set tunnel.image=x/cloudflared:latest >/dev/null 2>&1; then echo "::error::tunnel image without digest accepted in $env"; exit 1; fi
             for s in $sts; do grep -qE "resourceNames: \[.*\"$s-0\"" deploy/k8s/jobs/backup-cronjob.yaml || { echo "::error::backup-volumes-runner lacks $s-0"; exit 1; }; done
           done
       - name: Test the release N-1 resolution (stub git and docker)
