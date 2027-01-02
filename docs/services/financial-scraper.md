@@ -141,7 +141,7 @@ EDGAR facts use `companyconcept`, one request per concept and company (10 per
 company a day, under the 10 requests/s fair-access limit and `maxRequestsPerMinute`):
 `companyfacts` answers several MB per company, past the 5 MB body cap. A concept a
 company never reported answers 404: the EDGAR sources set `notFoundIsEmpty`, so a 404 is
-`not_found` (no fact), not a fetch failure, and quarantines nothing. Units
+`not_found` (no fact), not a fetch failure, and quarantines nothing. So does `treasury-par-yield-curve`: its yearly CSV answers 404 until the first fixing of a new year. Units
 stay as filed (`USD`, `USD/shares`, `shares`), never converted.
 
 **Adding a source**: read its terms, then an entry in the registry. A new

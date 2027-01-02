@@ -386,7 +386,8 @@
 				"termsUrl": "https://www.law.cornell.edu/uscode/text/17/105",
 				"attribution": "Source: U.S. Department of the Treasury",
 				"auth": "none",
-				"maxRequestsPerMinute": 60
+				"maxRequestsPerMinute": 60,
+				"notFoundIsEmpty": true
 			},
 			"requests": [
 				{

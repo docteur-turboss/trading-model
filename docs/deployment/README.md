@@ -14,6 +14,7 @@
 | [Backup & Disaster Recovery](BACKUP_DR.md) | Automated backups (MySQL), restore, DR plan, verification CI |
 | [Encryption at Rest](ENCRYPTION_AT_REST.md) | age-encrypted backups and their keys |
 | [MySQL TLS](MYSQL_TLS.md)              | cert-manager certificates for MySQL, client verification, rotation                         |
+| [Cloudflare tunnel](CLOUDFLARE_TUNNEL.md) | tunnel to admin-interface: what to create, where each value goes                           |
 | [Redis TLS](REDIS_TLS.md)              | TLS of Redis, certificates and rotation                                                    |
 | [Secrets](secrets.md)                  | Application secrets: SOPS + age files per environment, rotation                            |
 | [Troubleshooting](../troubleshooting/README.md) | Symptom to runbook index; local Compose and Git issues                             |

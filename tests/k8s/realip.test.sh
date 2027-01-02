@@ -13,7 +13,7 @@ CURL_IMAGE="curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01
 P=realip-test-$$
 W="$PWD/.realip-test-$$"
 mkdir "$W"
-cleanup() { docker rm -f "$P-nginx" >/dev/null 2>&1 || true; docker network rm "$P-in" "$P-out" >/dev/null 2>&1 || true; rm -rf "$W"; }
+cleanup() { docker rm -f "$P-nginx" "$P-admin" >/dev/null 2>&1 || true; docker network rm "$P-in" "$P-out" >/dev/null 2>&1 || true; rm -rf "$W"; }
 trap cleanup EXIT
 # 10.244.7.0/24 is inside the pod CIDR of every environment; 172.30.9.0/24 is outside all of them.
 docker network create --subnet 10.244.7.0/24 "$P-in" >/dev/null
@@ -48,4 +48,18 @@ for env in staging staging-local; do
   check "$env" in x :: "2a01::5:6:7:8"
   check "$env" out x 172.30.9.0
 done
+# admin.k8s.conf (ADR-0100, port 8081): any host and path reach the single upstream `admin` (never /v1 or
+# the gateway) and the Access header goes through untouched. TLS lines are dropped: the stand-in
+# backend speaks plain HTTP.
+printf 'server { listen 3000; location / { return 200 "$host $uri $http_cf_access_jwt_assertion"; } }\n' >"$W/backend.conf"
+docker run -d --memory 128m --name "$P-admin" --network "$P-in" -v "$W/backend.conf:/etc/nginx/conf.d/default.conf:ro" "$IMAGE" >/dev/null
+backend=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$P-in\").IPAddress}}" "$P-admin")
+sed -e "s/admin-interface:3000/$backend:3000/" -e 's#https://admin#http://admin#' -e '/proxy_ssl/d' \
+  deploy/helm/trading-model/files/edge-proxy/admin.k8s.conf >"$W/admin.conf"
+docker rm -f "$P-nginx" >/dev/null
+docker run -d --memory 128m --name "$P-nginx" --network "$P-in" -v "$W/admin.conf:/etc/nginx/conf.d/default.conf:ro" "$IMAGE" >/dev/null
+ip=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$P-in\").IPAddress}}" "$P-nginx")
+sleep 1
+got=$(docker run --rm --memory 64m --network "$P-in" "$CURL_IMAGE" -s -H "Host: other.example" -H "Cf-Access-Jwt-Assertion: tok" "http://$ip:8081/v1/orders")
+if [ "$got" = "other.example /v1/orders tok" ]; then echo "ok   admin.k8s.conf $got"; else echo "FAIL admin.k8s.conf: got '$got'"; fail=1; fi
 exit $fail
