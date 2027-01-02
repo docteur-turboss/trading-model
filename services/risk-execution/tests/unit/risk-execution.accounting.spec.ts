@@ -238,8 +238,16 @@ describe("accounting effects (ADR-0064 §4-§5)", () => {
 		expect(reconciliationDiffs(s, broker, LIMITS)).toEqual(diffs);
 	});
 
-	it("portfolio: empty book is valid, positions page by symbol, an old mark is flagged", async () => {
-		const { svc } = await started();
+	it("portfolio: empty book is valid, positions page by symbol, an old mark is flagged, a symbol without alias has no sector", async () => {
+		const { svc } = await started({
+			sectors: {
+				current: () => ({
+					status: "copy",
+					at: T0,
+					sectors: { AAAUSDT: "crypto" },
+				}),
+			},
+		});
 		expect(svc.portfolio({ limit: 2 })).toMatchObject({
 			cash: CAPITAL,
 			equity: CAPITAL,
@@ -257,10 +265,16 @@ describe("accounting effects (ADR-0064 §4-§5)", () => {
 		};
 		s.cash = CAPITAL - 6;
 		const first = svc.portfolio({ limit: 2 });
-		expect(first.positions.map((p) => [p.symbol, p.value, p.stale])).toEqual([
-			["AAAUSDT", 10, false],
-			["BBBUSDT", -10, false],
+		expect(
+			first.positions.map((p) => [p.symbol, p.value, p.stale, p.sector])
+		).toEqual([
+			["AAAUSDT", 10, false, "crypto"],
+			["BBBUSDT", -10, false, null],
 		]);
+		expect(first.sectors).toEqual({
+			status: "copy",
+			at: new Date(T0).toISOString(),
+		});
 		expect([first.nextCursor, first.stale, first.dailyPnl]).toEqual([
 			"BBBUSDT",
 			true,

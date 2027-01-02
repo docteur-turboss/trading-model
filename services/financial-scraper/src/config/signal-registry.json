@@ -18,6 +18,7 @@
 			],
 			"sector": "crypto",
 			"aliases": {
+				"binance": "BTCUSDT",
 				"wikipedia": "Bitcoin"
 			}
 		},
@@ -38,6 +39,7 @@
 			],
 			"sector": "crypto",
 			"aliases": {
+				"binance": "ETHUSDT",
 				"wikipedia": "Ethereum"
 			}
 		},

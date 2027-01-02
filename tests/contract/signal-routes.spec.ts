@@ -5,6 +5,7 @@ import express from "express";
 import { ScraperSignalHistory } from "../../packages/model-runtime/src/signals/scraper-signal-history";
 import { FINANCIAL_ROUTES } from "../../services/financial-scraper/src/adapters/inbound/http/routes";
 import { SIGNAL_REGISTRY } from "../../services/financial-scraper/src/config/signal-registry";
+import { ScraperSectors } from "../../services/risk-execution/src/adapters/outbound/scraper-sectors";
 
 /**
  * Signal contract: trader-trainer's `ScraperSignalHistory` → financial-scraper's
@@ -89,5 +90,17 @@ describe("signal contract: trader-trainer → financial-scraper", () => {
 
 		expect(signals.map((s) => s.id)).toEqual(all.map((s) => s.id));
 		await expect(history.loadWindow("NOPE", 0, 1)).rejects.toThrow("404");
+	});
+
+	it("gives risk-execution the sector of each Binance symbol of the registry (ADR-0076)", async () => {
+		const sectors = new ScraperSectors(() => history.assets(), {
+			load: async () => null,
+			save: async () => undefined,
+		});
+		await sectors.refresh();
+		expect(sectors.current()).toMatchObject({
+			status: "fresh",
+			sectors: { BTCUSDT: "crypto", ETHUSDT: "crypto" },
+		});
 	});
 });
