@@ -84,6 +84,23 @@ describe("github tasks", () => {
 		).toEqual([]);
 	});
 
+	it("a pull request whose comments cannot be read is skipped, the other groups stay", async () => {
+		const fetchFn = jest
+			.fn<typeof fetch>()
+			.mockImplementation(async (url) =>
+				String(url).includes("issues/12/comments")
+					? json({}, 503)
+					: String(url).includes("/pulls?")
+						? json([pr(9, [READY], ["docteur-turboss"]), pr(12, [READY])])
+						: json([issue(1, ["agent"])])
+			);
+		const r = await make(fetchFn, "t").tasks.get();
+		expect(r).toMatchObject({ total: 2, stale: false });
+		expect(
+			(r as { groups: { authorize: { number: number }[] } }).groups.authorize
+		).toMatchObject([{ number: 9 }]);
+	});
+
 	it("groups issues and pull requests, caches, then serves the last list when GitHub is down", async () => {
 		const fetchFn = jest
 			.fn<typeof fetch>()

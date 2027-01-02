@@ -204,7 +204,16 @@ export function createGithubTasks(opts: {
 				});
 			} else if (
 				!names.includes(HUMAN_LABEL) &&
-				(await list(`issues/${pr.number}/comments?`)).some(
+				// A failed comment read hides only this PR, never the four groups.
+				(
+					await list(`issues/${pr.number}/comments?`).catch((err: Error) => {
+						logger.warn("GitHub PR comments read failed", {
+							pr: pr.number,
+							reason: err.message,
+						});
+						return [];
+					})
+				).some(
 					(comment) =>
 						comment.body?.includes(`label \`${HUMAN_LABEL}\``) &&
 						comment.body.includes(`(${sha.slice(0, 8)})`)
