@@ -4,12 +4,12 @@ Path: browser → Cloudflare Access → tunnel (`cloudflared`, outbound only) �
 
 ## What the owner creates
 
-1. Zero Trust → Networks → Tunnels → create a `cloudflared` tunnel. Copy its **token**.
-2. In the tunnel, add a public hostname (e.g. `admin.<domain>`) with service `HTTP` `edge-proxy-admin:8081`. Nothing else.
+1. Networking → Tunnels → create a tunnel. Copy its **token** from the Docker command shown, without running it.
+2. In the tunnel, Routes → Add route → Published application: hostname (e.g. `admin.<domain>`) with service `HTTP` `edge-proxy-admin:8081`. Nothing else.
 3. Zero Trust → Access → the application of that hostname (already made, #5353): policy = the owner's address only.
 4. Put the token in the encrypted secrets of the environment as `CLOUDFLARED_TUNNEL_TOKEN` (`secrets.md`); the `CF_ACCESS_*` values stay as they are.
 5. Set `tunnel.image` (chart values of the environment) to the `cloudflare/cloudflared` image pinned by digest (`name:tag@sha256:...`).
-6. Release. Check: `kubectl -n trading-model get deploy cloudflared`, then open the hostname.
+6. Release. Check: `kubectl -n trading-model-staging get deploy cloudflared`, then open the hostname.
 
 ## Rules
 

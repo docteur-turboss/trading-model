@@ -5,6 +5,11 @@
 # The kind node pulls images one at a time: 600 s x DEPLOY_TIMEOUT_FACTOR (4) (run 44731618077).
 progressDeadlineSeconds: 2400
 
+# Cloudflare tunnel to admin-interface (docs/deployment/CLOUDFLARE_TUNNEL.md): starts once
+# CLOUDFLARED_TUNNEL_TOKEN is in secrets.enc.yaml.
+tunnel:
+  image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+
 services:
   financial-scraper:
     config:

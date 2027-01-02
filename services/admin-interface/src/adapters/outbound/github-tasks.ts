@@ -18,6 +18,8 @@ interface Task {
 	body?: string;
 	options?: DecisionOption[];
 	recommendation?: string;
+	/** Pull requests only: what the owner still has to give. */
+	missing?: string;
 }
 
 export type TasksResult =
@@ -39,9 +41,13 @@ interface GithubItem {
 	labels: { name: string }[];
 	body?: string | null;
 	pull_request?: unknown;
+	head?: { sha: string };
+	requested_reviewers?: { login: string }[];
 }
 
-const OWNER_MENTION = "@docteur-turboss";
+const OWNER = "docteur-turboss";
+const OWNER_MENTION = `@${OWNER}`;
+const HUMAN_LABEL = "merge-humain";
 const BODY_LIMIT = 3000;
 
 /**
@@ -184,9 +190,39 @@ export function createGithubTasks(opts: {
 				groups[group].push(toTask(issue));
 			}
 		}
-		for (const pr of await list("issues?state=open&labels=merge-humain")) {
-			if (pr.pull_request) {
-				groups.authorize.push(toTask(pr));
+		for (const pr of await list("pulls?state=open")) {
+			const names = pr.labels.map((label) => label.name);
+			if (!names.includes("agent:ready-to-merge")) {
+				continue;
+			}
+			const sha = pr.head?.sha ?? "";
+			// GitHub requests the code owner's review itself; a new commit dismissing it requests it again.
+			if (pr.requested_reviewers?.some((user) => user.login === OWNER)) {
+				groups.authorize.push({
+					...toTask(pr),
+					missing: "Revue et tests validés, il manque ton approbation",
+				});
+			} else if (
+				!names.includes(HUMAN_LABEL) &&
+				// A failed comment read hides only this PR, never the four groups.
+				(
+					await list(`issues/${pr.number}/comments?`).catch((err: Error) => {
+						logger.warn("GitHub PR comments read failed", {
+							pr: pr.number,
+							reason: err.message,
+						});
+						return [];
+					})
+				).some(
+					(comment) =>
+						comment.body?.includes(`label \`${HUMAN_LABEL}\``) &&
+						comment.body.includes(`(${sha.slice(0, 8)})`)
+				)
+			) {
+				groups.authorize.push({
+					...toTask(pr),
+					missing: `Revue et tests validés, il manque le label ${HUMAN_LABEL}`,
+				});
 			}
 		}
 		const total = TASK_GROUPS.reduce(

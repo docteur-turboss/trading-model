@@ -23,6 +23,9 @@ jest.mock("@trading-model/runtime-http/config/tls-paths", () => ({
 jest.mock("../../src/adapters/outbound/scraper-prices", () => ({
 	ScraperPrices: jest.fn(),
 }));
+jest.mock("../../src/adapters/outbound/scraper-sectors", () => ({
+	ScraperSectors: jest.fn(() => ({ refresh: jest.fn() })),
+}));
 jest.mock("../../src/application/risk-execution", () => ({
 	RiskExecution: jest.fn(() => ({
 		start: jest.fn(),
