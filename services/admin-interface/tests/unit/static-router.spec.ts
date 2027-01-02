@@ -324,6 +324,26 @@ describe("Problème", () => {
 			'href="https://github.com/docteur-turboss/trading-model/blob/main/docs/a/b.md#c"'
 		);
 	});
+	it("a solution given as steps: numbered list, procedure link, steps escaped", async () => {
+		const page = await open(
+			[
+				{
+					...x,
+					text: {
+						...x.text,
+						solution: ["Un <b>", "Deux"],
+						procedure: "docs/a/b.md#c",
+					},
+				},
+			],
+			[]
+		);
+		expect(page.html()).toContain(
+			"<ol><li>Un &#60;b&#62;</li><li>Deux</li></ol>"
+		);
+		expect(page.html()).toContain("Voir la procédure");
+		expect(page.html()).toContain("blob/main/docs/a/b.md#c");
+	});
 	it("an ended alert stays readable and says it is over", async () => {
 		const page = await open([], [x]);
 		expect(page.html()).toContain("<strong>Terminé</strong>");

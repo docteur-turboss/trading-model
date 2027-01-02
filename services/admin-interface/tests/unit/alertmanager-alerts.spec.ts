@@ -58,7 +58,7 @@ describe("alertmanager alerts", () => {
 				),
 		}).get();
 		expect(known.text?.titre).toBe("Un service ne répond plus");
-		expect(known.text?.solution).toContain("runbook-service-down.md");
+		expect(known.text?.procedure).toContain("runbook-service-down.md");
 		expect(unknown.text).toBeNull();
 	});
 
