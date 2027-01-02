@@ -116,13 +116,15 @@ run --component redis
 [ "$RC" = 1 ] && [ -z "$(calls)" ] && pass "redis without REDIS_USER refused" || failed "redis no user: rc=$RC"
 REDIS_USER=risk-execution run --component redis
 [ "$RC" = 0 ] && grep -q "REDIS_RISK_EXECUTION_PASSWORD: SECRETVALUE24" "$WORK/secrets.yaml" && [ "$(calls | sed -n 's|^kubectl rollout restart \([a-z/-]*\).*|\1|p' | paste -sd ' ' -)" = "statefulset/redis statefulset/risk-execution" ] && pass "redis: key set, pod then service restarted" || failed "redis: rc=$RC restarts=$(calls | grep restart)"
+REDIS_USER=admin-interface run --component redis
+[ "$RC" = 0 ] && [ "$(restarts)" = "admin-interface" ] && pass "redis admin-interface: service restarted" || failed "redis admin-interface: rc=$RC"
 REDIS_USER=exporter run --component redis
 [ "$RC" = 0 ] && [ "$(restarts)" = "" ] && calls | grep -q "restart statefulset/redis" && pass "redis exporter: pod only" || failed "redis exporter: rc=$RC"
 REDIS_USER=risk-execution DRY_RUN=true run --component redis
 [ "$RC" = 0 ] && [ -z "$(calls)" ] && pass "redis: DRY_RUN calls nothing" || failed "redis DRY_RUN: rc=$RC"
 
 run --component auto
-[ "$RC" = 0 ] && [ "$(calls | grep -c 'rollout restart statefulset/redis')" = 6 ] && ! calls | grep -q AUTH_TOKENS && pass "auto: mysql users then every redis user, no tokens" || failed "auto: rc=$RC"
+[ "$RC" = 0 ] && [ "$(calls | grep -c 'rollout restart statefulset/redis')" = 7 ] && ! calls | grep -q AUTH_TOKENS && pass "auto: mysql users then every redis user, no tokens" || failed "auto: rc=$RC"
 DRY_RUN=true run --component auto
 [ "$RC" = 0 ] && [ -z "$(calls)" ] && pass "auto: DRY_RUN lists, calls nothing" || failed "auto DRY_RUN: rc=$RC"
 # Unhealthy staging: nothing is touched.

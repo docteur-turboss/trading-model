@@ -7,7 +7,7 @@
 #   all      tokens (mysql only when named)
 #   mysql | migrator | retention | audit   MYSQL_PASSWORD (user scraper) / MYSQL_MIGRATE_PASSWORD /
 #            MYSQL_RETENTION_PASSWORD / MYSQL_AUDIT_PASSWORD (user audit-logger) without downtime; other database passwords are refused: docs/deployment/secrets.md.
-#   redis    REDIS_USER=<audit-logger|trader-trainer|risk-execution|decision-consumer|model-evaluator|exporter>:
+#   redis    REDIS_USER=<audit-logger|trader-trainer|risk-execution|decision-consumer|model-evaluator|admin-interface|exporter>:
 #            REDIS_<USER>_PASSWORD, restarts the single redis pod (the message bus pauses until the user's
 #            service is back, ADR-0047), then that service. REDIS_INTERNAL_PASSWORD stays manual.
 # The new value goes into SECRETS_FILE (SOPS, commit it afterwards), then the Secret is applied.
@@ -132,7 +132,7 @@ mysql_rotate() { # $1 MySQL user, $2 Secret key, rest: workloads restarted
 
 redis_rotate() {
   local user=${REDIS_USER:-}
-  [[ "$user" =~ ^(audit-logger|trader-trainer|risk-execution|decision-consumer|model-evaluator|exporter)$ ]] || die "set REDIS_USER to audit-logger, trader-trainer, risk-execution, decision-consumer, model-evaluator or exporter"
+  [[ "$user" =~ ^(audit-logger|trader-trainer|risk-execution|decision-consumer|model-evaluator|admin-interface|exporter)$ ]] || die "set REDIS_USER to audit-logger, trader-trainer, risk-execution, decision-consumer, model-evaluator, admin-interface or exporter"
   log "The message bus pauses from the redis restart until ${user} is back (the AOF keeps the journal)"
   local key=${user^^}
   rotate_secret "REDIS_${key//-/_}_PASSWORD" 24 "" statefulset/redis
@@ -156,7 +156,7 @@ rotate_auto() {
     log "auto: starting ${c}"
     rotate_component "$c"
   done
-  for u in audit-logger trader-trainer risk-execution decision-consumer model-evaluator exporter; do
+  for u in audit-logger trader-trainer risk-execution decision-consumer model-evaluator admin-interface exporter; do
     log "auto: starting redis ${u}"
     REDIS_USER=$u rotate_component redis
   done
