@@ -94,6 +94,12 @@ spec:
                   name: trading-model-secrets
                   key: REDIS_MODEL_EVALUATOR_PASSWORD
                   optional: true
+            - name: REDIS_ADMIN_INTERFACE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: trading-model-secrets
+                  key: REDIS_ADMIN_INTERFACE_PASSWORD
+                  optional: true
             - name: REDIS_RISK_EXECUTION_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -246,6 +252,7 @@ spec:
               - key: app.kubernetes.io/component
                 operator: In
                 values:
+                  - admin-interface
                   - audit-logger
                   - trader-trainer
                   - risk-execution

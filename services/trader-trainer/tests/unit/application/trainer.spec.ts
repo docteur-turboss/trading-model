@@ -224,12 +224,23 @@ describe("model artifacts (ADR-0022)", () => {
 		};
 	}
 
+	/** The hierarchy only runs in the tests that pass `runInProcess`. */
+	const assetOnly: TrainerDeps["runner"] = (...args) =>
+		args[1].analyst
+			? Promise.reject(new Error("hierarchy off"))
+			: runInProcess(...args);
+
 	function publishing(
 		publish = mockFn().mockResolvedValue(undefined),
 		deps: Partial<TrainerDeps> = {}
 	) {
 		const models = fakeStore();
-		const trainer = build({ models, publisher: { publish }, ...deps });
+		const trainer = build({
+			models,
+			publisher: { publish },
+			runner: assetOnly,
+			...deps,
+		});
 		return { trainer, models, publish };
 	}
 
@@ -355,7 +366,11 @@ describe("model artifacts (ADR-0022)", () => {
 	it("stores the best agent with its weights, feature layout and normalization", async () => {
 		const genome = await useTrainedGenome();
 		const models = fakeStore();
-		const trainer = build({ models, instanceId: "trader-trainer-2" });
+		const trainer = build({
+			models,
+			instanceId: "trader-trainer-2",
+			runner: assetOnly,
+		});
 
 		const result = await trainer.train(BTC);
 
@@ -394,11 +409,12 @@ describe("model artifacts (ADR-0022)", () => {
 		});
 	});
 
-	it("FEATURE_SECTOR_MANAGER also stores and publishes analyst.<symbol> and the manager of its registry sector naming that analyst version (ADR-0076 §7)", async () => {
+	it("also stores and publishes analyst.<symbol> and the manager of its registry sector naming that analyst version (ADR-0076 §7)", async () => {
 		await useTrainedGenome();
 		const { trainer, models, publish } = publishing(undefined, {
-			settings: { ...SETTINGS, sectorManager: true, generations: 1 },
+			settings: { ...SETTINGS, generations: 1 },
 			sectorOf: async () => "crypto.crypto",
+			runner: runInProcess,
 		});
 
 		await trainer.train(BTC);
@@ -420,7 +436,7 @@ describe("model artifacts (ADR-0022)", () => {
 			],
 			bestGenome: {
 				network: {
-					inputDim: 2 * analyst.bestGenome.network.outputDim,
+					inputDim: 10,
 					outputDim: 2,
 				},
 			},
@@ -437,8 +453,8 @@ describe("model artifacts (ADR-0022)", () => {
 			admission: undefined,
 			features: { dim: 18 },
 		});
-		const { analyst: gene, network } = analyst.bestGenome;
-		expect(gene.bounds).toHaveLength(network.outputDim - 1);
+		const { analyst: gene } = analyst.bestGenome;
+		expect(gene.output).toBe("vector");
 		expect(publish).toHaveBeenCalledWith(
 			"analyst.BTCUSDT",
 			expect.anything(),
@@ -487,40 +503,23 @@ describe("model artifacts (ADR-0022)", () => {
 		]);
 	});
 
-	it("FEATURE_ALLOCATOR: allocator.default over the managers of 2 sectors, the 6 other models identical to the flag off (ADR-0076 §5)", async () => {
+	it("allocator.default over the managers of 2 sectors (ADR-0076 §5)", async () => {
 		await useTrainedGenome();
-		const run = async (allocator: boolean) => {
-			// Both symbols on the same bars: sectors share their timestamps.
-			dataBuffer = new MarketDataBuffer({ maxSize: 500 });
-			jest.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
-			feed();
-			feedCandles(dataBuffer, "ETHUSDT", 130);
-			jest.restoreAllMocks();
-			const { trainer, models } = publishing(undefined, {
-				settings: {
-					...SETTINGS,
-					sectorManager: true,
-					allocator,
-					generations: 1,
-				},
-				sectorOf: async (symbol) => `crypto.${symbol}`,
-			});
-			await trainer.train(BTC);
-			await trainer.train(TradingSymbol.of("ETHUSDT"));
-			return models.save.mock.calls.map((call) => call[0]);
-		};
-		const models = (saved: Awaited<ReturnType<typeof run>>) =>
-			saved.slice(0, 6).map(({ symbol, bestGenome, trainedWeights }) => ({
-				symbol,
-				bestGenome,
-				trainedWeights,
-			}));
+		// Both symbols on the same bars: sectors share their timestamps.
+		dataBuffer = new MarketDataBuffer({ maxSize: 500 });
+		jest.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
+		feed();
+		feedCandles(dataBuffer, "ETHUSDT", 130);
+		jest.restoreAllMocks();
+		const { trainer, models } = publishing(undefined, {
+			settings: { ...SETTINGS, generations: 1 },
+			sectorOf: async (symbol) => `crypto.${symbol}`,
+			runner: runInProcess,
+		});
+		await trainer.train(BTC);
+		await trainer.train(TradingSymbol.of("ETHUSDT"));
+		const on = models.save.mock.calls.map((call) => call[0]);
 
-		const off = await run(false);
-		const on = await run(true);
-
-		expect(off).toHaveLength(6);
-		expect(models(on)).toEqual(models(off));
 		expect(on.map((item) => item.symbol)).toEqual([
 			"BTCUSDT",
 			"analyst.BTCUSDT",
@@ -536,7 +535,7 @@ describe("model artifacts (ADR-0022)", () => {
 				{ role: "sector", symbol: "sector.crypto.BTCUSDT" },
 				{ role: "sector", symbol: "sector.crypto.ETHUSDT" },
 			],
-			bestGenome: { network: { outputDim: 3 } },
+			bestGenome: { network: { outputDim: 5 } },
 		});
 	}, 20_000);
 
@@ -544,7 +543,7 @@ describe("model artifacts (ADR-0022)", () => {
 		await useTrainedGenome();
 		let calls = 0;
 		const { trainer, models, publish } = publishing(undefined, {
-			settings: { ...SETTINGS, sectorManager: true, generations: 1 },
+			settings: { ...SETTINGS, generations: 1 },
 			runner: (...args) =>
 				++calls === 1
 					? runInProcess(...args)
@@ -566,7 +565,7 @@ describe("model artifacts (ADR-0022)", () => {
 		const seen: any[] = [];
 		let calls = 0;
 		const { trainer } = publishing(undefined, {
-			settings: { ...SETTINGS, sectorManager: true, generations: 1 },
+			settings: { ...SETTINGS, generations: 1 },
 			runner: (windowSets, settings, telemetry, signal) => {
 				telemetry?.bestFitnessUpdated?.(2.5);
 				seen.push(trainer.getProgress());
@@ -794,5 +793,5 @@ describe("model artifacts (ADR-0022)", () => {
 		// The next session compares the buffer with the stored normalization.
 		await trainer.train(BTC);
 		expect(await value(FEATURE_DRIFT_SCORE, { symbol: "BTCUSDT" })).toBe(0);
-	});
+	}, 20_000);
 });

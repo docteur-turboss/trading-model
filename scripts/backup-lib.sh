@@ -634,19 +634,42 @@ _upload_offsite_to() {
 		return 0
 		;;
 	esac
-	local list dest
+	local list dest sent
 	for list in "$work"/*.list; do
 		[ -f "$list" ] || continue
 		tier="$(basename "$list" .list)"
 		dest="${bucket%/}"
 		[ "$tier" = flat ] || dest="${dest}/${tier}"
+		# Names already sent to this destination (a lost file only means a
+		# full check). An incremental pass skips them: rclone lists the bucket
+		# at every start, 48 passes a day, and class C calls cost (#5359). A
+		# daily pass forgets them, then records its own after success: the
+		# incremental archives of the last 72 h are checked again.
+		sent="${BACKUP_DIR}/.offsite-sent/${dest//[^A-Za-z0-9]/_}"
+		if [ "${BACKUP_RUN:-}" != incremental ]; then
+			rm -f "$sent"
+		elif [ -f "$sent" ]; then
+			# grep exits 1 when nothing is left to send, 2 on an unreadable list.
+			if grep -vxFf "$sent" "$list" >"$list.todo" || [ $? -eq 1 ]; then
+				mv "$list.todo" "$list"
+			else
+				warn "Cannot read ${sent}: full check of ${dest}"
+				rm -f "$sent" "$list.todo"
+			fi
+		fi
+		[ -s "$list" ] || continue
 		log "Copying $(wc -l <"$list" | tr -d ' ') encrypted file(s) to ${dest}"
 		# Paths keep their timestamped names (fetch-offsite.sh relies on it).
 		# A name never changes content, so --ignore-existing skips it from the
 		# listing: no HeadObject per file to compare modification times, which
 		# runs out the 2,500 daily calls of a free Backblaze B2 account.
-		RCLONE_S3_ENV_AUTH=true rclone copy --s3-no-check-bucket --ignore-existing \
-			--files-from "$list" "$BACKUP_DIR" "$(offsite_remote "$dest")" || copied=false
+		if RCLONE_S3_ENV_AUTH=true rclone copy --s3-no-check-bucket --ignore-existing \
+			--files-from "$list" "$BACKUP_DIR" "$(offsite_remote "$dest")"; then
+			mkdir -p "${sent%/*}"
+			cat "$list" >>"$sent"
+		else
+			copied=false
+		fi
 	done
 	rm -rf "$work"
 	if $copied; then
@@ -664,6 +687,8 @@ _upload_offsite_to() {
 # the alert stays silent instead of firing on a wrong value.
 write_offsite_size() {
 	[ -n "$_METRICS_TMP" ] && command -v rclone >/dev/null || return 0
+	# The listing of the whole bucket is class C calls: daily pass only (#5359).
+	[ "${BACKUP_RUN:-}" != incremental ] || return 0
 	local json bytes
 	if ! json="$(RCLONE_S3_ENV_AUTH=true rclone size --json "$(offsite_remote "${BACKUP_S3_BUCKET%/}")")"; then
 		warn "Cannot size the off-site bucket: backup_offsite_bytes not published"
@@ -672,6 +697,41 @@ write_offsite_size() {
 	bytes="$(sed -nE 's/.*"bytes":([0-9]+).*/\1/p' <<<"$json")"
 	[ -n "$bytes" ] || return 0
 	echo "backup_offsite_bytes ${bytes}" | _emit
+}
+
+# Anchors of the audit chain (ADR-0027) to bucket `$1`, under `audit-anchors/`
+# (outside the 7-day `daily/` expiry): one sealed tar per run, a handful of
+# calls instead of one per anchor. The anchor store is only read; tar keeps each
+# anchor's LastModified (the file mtime), which dates it. Metric `$2`.
+# The archive is named by day: a second run the same day sends nothing
+# (--ignore-existing). shortcut: it holds the last 72 h (covers missed runs), no marker.
+# Never counted in BACKUP_FAILURES: only its metric shows a failure.
+upload_audit_anchors() {
+	local bucket="$1" component="$2" work file keep="$BACKUP_FAILURES"
+	if [ -z "${AUDIT_ANCHOR_BUCKET:-}" ] || [ -z "$AGE_SUFFIX" ] || ! command -v rclone >/dev/null; then
+		fail "Audit anchor copy skipped: needs AUDIT_ANCHOR_BUCKET (secret audit-anchor-s3), an age recipient and rclone"
+		write_metric "$component" 0
+		BACKUP_FAILURES="$keep"
+		return 0
+	fi
+	work="$(mktemp -d)"
+	file="$work/anchors_${TIMESTAMP%%_*}.tar${AGE_SUFFIX}"
+	if (
+		export AWS_ACCESS_KEY_ID="${AUDIT_ANCHOR_ACCESS_KEY_ID:-}" AWS_SECRET_ACCESS_KEY="${AUDIT_ANCHOR_SECRET_ACCESS_KEY:-}"
+		export AWS_REGION="${AUDIT_ANCHOR_REGION:-}" RCLONE_S3_PROVIDER=Other
+		if [ -n "${AUDIT_ANCHOR_ENDPOINT:-}" ]; then export RCLONE_S3_ENDPOINT="$AUDIT_ANCHOR_ENDPOINT"; else unset RCLONE_S3_ENDPOINT; fi
+		RCLONE_S3_ENV_AUTH=true rclone copy --max-age 72h \
+			"$(offsite_remote "${AUDIT_ANCHOR_BUCKET}/${AUDIT_ANCHOR_PREFIX:-audit-chain-mysql/}")" "$work/a"
+	) && sealed_write "$file" tar cf - -C "$work/a" . &&
+		RCLONE_S3_ENV_AUTH=true rclone copy --s3-no-check-bucket --ignore-existing "$file" \
+			"$(offsite_remote "${bucket%/}/audit-anchors")"; then
+		write_metric "$component" 1
+	else
+		fail "Audit anchor copy failed"
+		write_metric "$component" 0
+	fi
+	BACKUP_FAILURES="$keep"
+	rm -rf "$work"
 }
 
 upload_offsite() {
@@ -698,6 +758,8 @@ upload_offsite() {
 		fi
 		BACKUP_FAILURES=0
 		_upload_offsite_to "$BACKUP_S3_SECONDARY_BUCKET" offsite-secondary
+		# Its own metric: a failure there never fails the MySQL copy above.
+		[ "${BACKUP_RUN:-}" = incremental ] || upload_audit_anchors "$BACKUP_S3_SECONDARY_BUCKET" offsite-secondary-anchors
 		exit "$BACKUP_FAILURES"
 	) || BACKUP_FAILURES=$((BACKUP_FAILURES + 1))
 }
@@ -827,7 +889,7 @@ gfs_plan() {
 backup_listing() {
 	find "${BACKUP_DIR}" -mindepth 2 -type f -not -path "${BACKUP_DIR}/metrics/*" \
 		-not -path "${BACKUP_DIR}/mysql/binlog/*" \
-		-not -path "${BACKUP_DIR}/staging/*" -not -name '*.partial' |
+		-not -path "${BACKUP_DIR}/staging/*" -not -path "${BACKUP_DIR}/.offsite-sent/*" -not -name '*.partial' |
 		sed "s|^${BACKUP_DIR}/||"
 }
 

@@ -6,6 +6,7 @@ import { createAlertsRouter } from "../../src/adapters/inbound/alerts-router";
 const alert = (fingerprint: string, service: string) => ({
 	fingerprint,
 	service,
+	labels: {},
 	name: "n",
 	severity: "critical",
 	summary: "",
@@ -14,6 +15,7 @@ const alert = (fingerprint: string, service: string) => ({
 });
 let alertsDown = false;
 let lokiDown = false;
+let historyDown = false;
 const server = express()
 	.use(
 		createAlertsRouter(
@@ -31,6 +33,30 @@ const server = express()
 						throw new Error("loki");
 					}
 					return [`line of ${service}`];
+				},
+			},
+			{
+				get: async () => {
+					if (historyDown) {
+						throw new Error("prom");
+					}
+					return {
+						since: "2026-01-01T00:00:00.000Z",
+						alerts: [
+							{
+								name: "Gone",
+								service: "api-gateway",
+								labels: {},
+								startsAt: "2026-01-01T00:01:00.000Z",
+							} as never,
+							{
+								name: "Gone",
+								service: "scraper",
+								labels: { source: "edgar" },
+								startsAt: "2026-01-01T00:01:00.000Z",
+							} as never,
+						],
+					};
 				},
 			}
 		)
@@ -63,11 +89,38 @@ describe("alerts router", () => {
 		expect(await get(`/api/alerts/${fp}/logs`)).toEqual({ status, body });
 	});
 
+	it("ended alert logs: from the history, never from the query", async () => {
+		const q = "name=Gone&startsAt=2026-01-01T00:01:00.000Z&service=";
+		expect((await get(`/api/alerts/ended/logs?${q}api-gateway`)).body).toEqual({
+			service: "api-gateway",
+			lines: ["line of api-gateway"],
+		});
+		const edgar = `${q}scraper&etiquettes=${encodeURIComponent('{"source":"edgar"}')}`;
+		expect((await get(`/api/alerts/ended/logs?${edgar}`)).body.service).toBe(
+			"scraper"
+		);
+		expect((await get(`/api/alerts/ended/logs?${q}scraper`)).status).toBe(404);
+		expect(
+			(await get("/api/alerts/ended/logs?name=Nope&startsAt=x")).status
+		).toBe(404);
+	});
+
 	it("502 when Loki is down", async () => {
 		lokiDown = true;
 		expect(await get("/api/alerts/a/logs")).toEqual({
 			status: 502,
 			body: { error: "Loki unreachable" },
+		});
+	});
+
+	it("history: the coverage start, 502 when Prometheus is down", async () => {
+		expect((await get("/api/alerts/history")).body.since).toBe(
+			"2026-01-01T00:00:00.000Z"
+		);
+		historyDown = true;
+		expect(await get("/api/alerts/history")).toEqual({
+			status: 502,
+			body: { error: "Prometheus unreachable" },
 		});
 	});
 });

@@ -8,9 +8,9 @@ import {
 	STATIC_FILES,
 } from "../../src/adapters/inbound/static-router";
 
-/** What a served file must not contain: an absolute or protocol-relative address, or a secret. */
+/** What a served file must not contain (but the outgoing link to this repository on GitHub): an absolute or protocol-relative address, or a secret. */
 const FORBIDDEN =
-	/(https?:)?\/\/[\w.-]+\.\w|bearer\s+\S{8,}|(token|secret|password|api[_-]?key)\s*[:=]\s*["']?\S{8,}/i;
+	/(https?:)?\/\/(?!github\.com\/docteur-turboss\/)[\w.-]+\.\w|bearer\s+\S{8,}|(token|secret|password|api[_-]?key)\s*[:=]\s*["']?\S{8,}/i;
 
 describe("served files hold no external resource and no secret", () => {
 	it.each(Object.keys(STATIC_FILES).filter((p) => !p.startsWith("/fonts/")))(
@@ -67,16 +67,19 @@ describe("fonts and icons", () => {
 });
 
 /** Loads page scripts in one fake browser; `fire` triggers a document event (`visibilitychange`), `settle` waits for the fetches. */
+const copied = jest.fn<(text: string) => Promise<void>>(async () => {});
 const boot = async (
 	files: string[],
 	fetchFn: (url: string) => unknown,
-	links: unknown[] = []
+	links: unknown[] = [],
+	where = { pathname: "/", search: "" }
 ) => {
 	const listeners: Record<string, Array<(e: unknown) => void>> = {};
 	const time = { textContent: "" };
 	const lbl = { textContent: "", className: "lbl" };
 	const title = { textContent: "" };
 	const main = { innerHTML: "" };
+	const logs = { textContent: "" };
 	const dot = {
 		attrs: {} as Record<string, string>,
 		setAttribute(k: string, v: string) {
@@ -92,11 +95,17 @@ const boot = async (
 		querySelectorAll: (sel: string) =>
 			sel === ".sdot" ? [dot] : sel === "nav a" ? links : [],
 		getElementById: (id: string) =>
-			id === "title" ? title : id === "main" ? main : updated,
+			id === "title"
+				? title
+				: id === "main"
+					? main
+					: id === "logs"
+						? logs
+						: updated,
 		addEventListener: (type: string, f: (e: unknown) => void) => {
 			listeners[type] = [...(listeners[type] ?? []), f];
 		},
-		dispatchEvent: (e: { type: string }) => {
+		dispatchEvent: (e: { type: string } & Record<string, unknown>) => {
 			for (const f of listeners[e.type] ?? []) {
 				f(e);
 			}
@@ -115,8 +124,13 @@ const boot = async (
 				Object.assign(this, init);
 			}
 		},
-		location: { pathname: "/" },
+		location: where,
+		URLSearchParams,
+		encodeURIComponent,
 		fetch: fetchSpy,
+		crypto,
+		navigator: { clipboard: { writeText: copied } },
+		JSON,
 		setInterval: () => 0,
 		Error,
 		Date,
@@ -133,6 +147,7 @@ const boot = async (
 	return {
 		dot: dot.attrs,
 		html: () => main.innerHTML,
+		logs,
 		lbl,
 		time,
 		title,
@@ -226,6 +241,243 @@ describe("update time", () => {
 	});
 });
 
+describe("Problème", () => {
+	const x = {
+		fingerprint: "f1",
+		name: "ServiceDown",
+		severity: "critical",
+		service: "api-gateway",
+		labels: {},
+		startsAt: "2026-12-30T11:40:30Z",
+		endsAt: "2026-12-30T11:50:00Z",
+		text: {
+			titre: "Un service ne répond plus",
+			explication: "Plus de réponse.",
+			solution: "Suivre <runbook>",
+		},
+	};
+	const open = (
+		firing: unknown[],
+		ended: unknown[],
+		svc = "api-gateway",
+		etiquettes = "{}"
+	) => {
+		const urls: string[] = [];
+		return boot(
+			["/probleme.js"],
+			(url) => {
+				urls.push(url);
+				return url === "/api/alerts"
+					? answer({ alerts: firing })
+					: url === "/api/alerts/history"
+						? answer({ alerts: ended })
+						: answer({ service: svc || null, lines: ["l1", "l2"] });
+			},
+			[],
+			{
+				pathname: "/probleme",
+				search: `?alerte=ServiceDown&debut=2026-12-30T11:40:00Z&service=${svc}&etiquettes=${encodeURIComponent(etiquettes)}`,
+			}
+		).then((page) => ({ ...page, urls }));
+	};
+	it("a firing alert: three levels, solution escaped, logs by fingerprint, no button", async () => {
+		const page = await open([x], []);
+		const html = page.html();
+		expect(html).toContain("Un service ne répond plus");
+		expect(html).toContain("Toujours en cours");
+		expect(html).toContain("Suivre &#60;runbook&#62;");
+		expect(html).toContain("<details>");
+		expect(html).not.toContain("<button");
+		expect(html).not.toContain("Terminé");
+		expect(page.urls).toContain("/api/alerts/f1/logs");
+		expect(page.title.textContent).toBe("Problème");
+	});
+	it("same name and start on two services: the address picks its service", async () => {
+		const other = { ...x, service: "scraper", fingerprint: "f2" };
+		const page = await open([x, other], [], "scraper");
+		expect(page.html()).toContain("scraper");
+		expect(page.urls).toContain("/api/alerts/f2/logs");
+	});
+	it("a source in failure is named, and two sources have two pages", async () => {
+		const edgar = { ...x, service: "", labels: { source: "edgar" } };
+		const fred = { ...edgar, labels: { source: "fred" }, fingerprint: "f2" };
+		const page = await open([edgar, fred], [], "", '{"source":"fred"}');
+		expect(page.html()).toContain("source=fred");
+		expect(page.html()).not.toContain("source=edgar");
+		expect(page.urls).toContain("/api/alerts/f2/logs");
+	});
+	it("no service: says so instead of 'no log line'; the procedure is a GitHub link", async () => {
+		const page = await open(
+			[
+				{
+					...x,
+					service: "",
+					labels: {},
+					text: { ...x.text, solution: "Suivre. (docs/a/b.md#c)" },
+				},
+			],
+			[],
+			""
+		);
+		expect(page.logs.textContent).toContain("aucun service : pas de logs");
+		expect(page.html()).toContain(
+			'href="https://github.com/docteur-turboss/trading-model/blob/main/docs/a/b.md#c"'
+		);
+	});
+	it("an ended alert stays readable and says it is over", async () => {
+		const page = await open([], [x]);
+		expect(page.html()).toContain("<strong>Terminé</strong>");
+		expect(page.html()).toContain("Fin : ");
+		expect(page.urls[page.urls.length - 1]).toContain(
+			"/api/alerts/ended/logs?name=ServiceDown"
+		);
+	});
+	it("says so when the problem is unknown", async () => {
+		expect((await open([], [])).html()).toContain("introuvable");
+	});
+});
+
+describe("Tâches: answer form", () => {
+	const tasks = {
+		configured: true,
+		stale: false,
+		groups: {
+			decide: [{ number: 7, title: "Choisir <x>", url: "u" }],
+			withClaude: [],
+			authorize: [],
+			paused: [],
+		},
+	};
+	/** A form of the page: its textarea, preview and status, and the events the script listens to. */
+	const open = async (post: () => unknown) => {
+		const page = await boot(
+			["/app.js", "/taches.js"],
+			(url) =>
+				url === "/api/tasks"
+					? answer(tasks)
+					: url === "/api/alerts"
+						? answer({ alerts: [] })
+						: post(),
+			[],
+			{ pathname: "/taches", search: "" }
+		);
+		const el = (extra = {}) => ({ textContent: "", value: "", ...extra });
+		const textarea = el();
+		const preview = el();
+		const status = el();
+		const form: Record<string, unknown> = {
+			dataset: { n: "7" },
+			querySelector: (sel: string) =>
+				sel === "textarea" ? textarea : sel === ".preview" ? preview : status,
+		};
+		const target = (extra = {}) => ({
+			closest: (sel: string) => (sel.includes("form[") ? form : null),
+			...extra,
+		});
+		const send = () => {
+			const e = { type: "submit", target: target(), preventDefault: jest.fn() };
+			page.document.dispatchEvent(e);
+			return e;
+		};
+		return { page, textarea, preview, status, target, send };
+	};
+	it("a button fills the text, the preview is exactly that text, the send posts it with one id", async () => {
+		const posts: { id: string; text: string }[] = [];
+		const f = await open(() => answer({ url: "c" }));
+		f.page.fetchSpy.mockImplementation(async (url: string, init?: any) => {
+			if (init) {
+				posts.push(JSON.parse(init.body));
+			}
+			return url === "/api/tasks"
+				? answer(tasks)
+				: url === "/api/alerts"
+					? answer({ alerts: [] })
+					: answer({ url: "c" });
+		});
+		expect(f.page.html()).toContain("Choisir &#60;x&#62;");
+		const button = {
+			dataset: { opt: "Option 2" },
+			closest: (sel: string) =>
+				sel === "[data-opt]"
+					? button
+					: sel === "[data-copy]"
+						? null
+						: {
+								dataset: { n: "7" },
+								querySelector: (s: string) =>
+									s === "textarea"
+										? f.textarea
+										: s === ".preview"
+											? f.preview
+											: f.status,
+							},
+		};
+		f.page.document.dispatchEvent({ type: "click", target: button });
+		expect(f.preview.textContent).toBe("Option 2");
+		expect(f.textarea.value).toBe("Option 2");
+		expect(f.send().preventDefault).toHaveBeenCalled();
+		await f.page.settle();
+		expect(posts).toHaveLength(1);
+		expect(posts[0].text).toBe("Option 2");
+		expect(f.status.textContent).toBe("Publié.");
+		expect(f.preview.textContent).toBe("");
+	});
+	it("a decision shows its issue, options, recommendation; the copy button copies the context; paused is folded", async () => {
+		tasks.groups.decide[0] = {
+			...tasks.groups.decide[0],
+			body: "Texte <i>",
+			options: [{ number: 1, label: "Garder", atout: "Atout: simple" }],
+			recommendation: "Je recommande 1",
+		} as never;
+		tasks.groups.paused = [{ number: 8, title: "Attente", url: "u" }] as never;
+		const f = await open(() => answer({}));
+		const html = f.page.html();
+		expect(html).toContain("Texte &#60;i&#62;");
+		expect(html).toContain("1. Garder");
+		expect(html).toContain("Atout: simple");
+		expect(html).toContain("Je recommande 1");
+		expect(html).toContain("<details><summary>En pause (1)");
+		f.page.document.dispatchEvent({
+			type: "click",
+			target: {
+				closest: (s: string) =>
+					s === "[data-copy]" ? { dataset: { copy: "7" } } : null,
+			},
+		});
+		expect(copied).toHaveBeenCalledWith(
+			expect.stringContaining("Issue #7 Choisir <x>")
+		);
+		tasks.groups.paused = [];
+	});
+	it("a decision without structured options offers the free answer only", async () => {
+		tasks.groups.decide[0] = {
+			...tasks.groups.decide[0],
+			options: [],
+		} as never;
+		const post = jest.fn<() => unknown>(() => answer({}));
+		const f = await open(post);
+		expect(f.page.html()).toContain(
+			"Pas d'options structurées : réponse libre."
+		);
+		expect(f.page.html()).not.toContain("data-opt=");
+		f.textarea.value = "Ma réponse";
+		expect(f.send().preventDefault).toHaveBeenCalled();
+		await f.page.settle();
+		expect(post).toHaveBeenCalledTimes(1);
+	});
+	it("says why the send failed and keeps the text", async () => {
+		const f = await open(() => ({
+			ok: false,
+			json: async () => ({ error: "issue closed" }),
+		}));
+		f.textarea.value = "oui";
+		f.send();
+		await f.page.settle();
+		expect(f.status.textContent).toBe("Échec : issue closed");
+		expect(f.textarea.value).toBe("oui");
+	});
+});
+
 describe("state dot and Accueil", () => {
 	const alert = (severity: string) => ({
 		name: "ModelReplayFailing",
@@ -279,7 +531,9 @@ describe("state dot and Accueil", () => {
 		expect(html.indexOf("Problèmes")).toBeLessThan(html.indexOf("À faire"));
 		expect(html.indexOf("À faire")).toBeLessThan(html.indexOf('class="sum"'));
 		expect(html).toContain("&#60;b&#62;x");
-		expect(html).toContain('href="/infrastructure"');
+		expect(html).toContain(
+			'href="/probleme?alerte=ModelReplayFailing&debut=2026-12-30T11%3A40%3A00Z&service=&etiquettes=%7B%7D"'
+		);
 		expect(html).toContain("1 décision à trancher");
 		expect(html).toContain('href="/taches"');
 		expect(html).toContain("1 problème · 1 à faire");

@@ -1,6 +1,6 @@
 # trading-model
 
-Microservices-based AI trading platform. Ingests market data, trains autonomous agents via Genetic Algorithm + Deep Q-Learning, and routes inter-service messages through a Redis Streams bus embedded in the 5 bus services (ADR-0073).
+Microservices-based AI trading platform. Ingests market data, trains autonomous agents via Genetic Algorithm + Deep Q-Learning, and routes inter-service messages through a Redis Streams bus embedded in the 6 bus services (ADR-0073).
 
 ## Quick Start
 
@@ -15,7 +15,7 @@ Clone, `.env`, first start and a 10-minute walkthrough: [Quick Start](docs/getti
 | Runtime       | Built with Bun (version in `.bun-version`), run by Node (versions in `Dockerfile`; Bun lacks the peer certificate and `setSecureContext` that mTLS needs, ADR-0011) |
 | Language      | TypeScript (ES2020)                                        |
 | API           | Express 5                                                  |
-| Frontend      | None for now — removed, see ADR-0018                       |
+| Frontend      | `admin-interface`, owner only (ADR-0100)                   |
 | Security      | mTLS between services; database TLS per ADR-0060           |
 | Databases     | MySQL (single primary, no failover, [ADR-0085](docs/adr/0085-single-mysql-pod-accepted.md)), Redis (one pod); versions in `docker-compose.yml` |
 | Validation    | Zod                                                        |

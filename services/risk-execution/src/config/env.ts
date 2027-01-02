@@ -1,7 +1,6 @@
 import { BusEnvSchema } from "@trading-model/messaging-client/create-bus-client";
 import { RedisEnvSchema } from "@trading-model/persistence/redis-env";
 import { BaseEnvSchema } from "@trading-model/runtime-http/config/env";
-import { featureFlag } from "@trading-model/runtime-http/config/feature-flags";
 import { validateEnv } from "@trading-model/runtime-http/config/validate-env";
 import { z } from "zod";
 
@@ -26,8 +25,6 @@ const RISK_EXECUTION_ENV_SHAPE = {
 		.default('{"BTCUSDT":{"maxQuantity":0.01}}'),
 	/** Other caps of ADR-0064 §2, a JSON object of RiskLimits overrides (at or below their hard ceiling). */
 	RISK_LIMITS_JSON: z.string().default("{}"),
-	/** ADR-0076 §8: false (default) ignores `maxLeverage`, `maxHedgeFraction` and `hedgeSymbol`: spot only. */
-	FEATURE_ALLOCATOR_LEVERAGE: featureFlag(false),
 	/** The API key name allowed to re-arm after the drawdown stop: the gateway shape (api-gateway `api-keys.ts`), duplicated since services never depend on each other (ADR-0015). */
 	RISK_OWNER_ACTOR: z
 		.string()

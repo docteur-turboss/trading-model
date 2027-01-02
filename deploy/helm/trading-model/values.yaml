@@ -109,7 +109,8 @@ services:
       maxAllowed: {cpu: "1", memory: 512Mi}
 
   admin-interface:
-    # Owner's page (ADR-0100): static files, no business call yet, no public route.
+    # Owner's page (ADR-0100): no public route; publishes `admin.action.recorded` on the bus (ACL user admin-interface).
+    bus: true
     env:
       - name: NODE_OPTIONS
         value: --max-old-space-size=96
@@ -439,9 +440,13 @@ networkPolicies:
       # Alertmanager, read only (GET /api/v2/alerts).
       - ports: [{port: 9093, protocol: TCP}]
         to: [podSelector: {matchLabels: {app.kubernetes.io/component: alertmanager}}]
+      # Prometheus, read only (GET query_range: alert history).
+      - ports: [{port: 9090, protocol: TCP}]
+        to: [podSelector: {matchLabels: {app.kubernetes.io/component: prometheus}}]
       # Loki, read only (GET query_range).
       - ports: [{port: 3100, protocol: TCP}]
         to: [podSelector: {matchLabels: {app.kubernetes.io/component: loki}}]
+      - *busEgress
       # Cloudflare Access signing keys (<issuer>/cdn-cgi/access/certs).
       - *internetHttps
   api-gateway-network-policy:

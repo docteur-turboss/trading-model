@@ -8,7 +8,7 @@ Four views of the system, each node checkable in `docker-compose.yml`, `deploy/k
 
 ```mermaid
 flowchart LR
-  client["API client<br/>(API key, no frontend: ADR-0018)"]
+  client["API client<br/>(API key; owner console: ADR-0100)"]
   binance["Binance<br/>(market data REST)"]
   sig["Public signal sources<br/>(signal-registry.json: ADR-0036/0075/0080)"]
   s3["S3 buckets, Object Lock<br/>(backups, audit anchors)"]
@@ -76,7 +76,7 @@ flowchart TB
   prom -.->|"scrape /metrics"| services
 ```
 
-The bus is a library in the 5 bus services (audit-logger, trader-trainer, model-evaluator, decision-consumer, risk-execution), over Redis Streams (ADR-0073). MySQL holds the market data and the audit trail of audit-logger.
+The bus is a library in the 6 bus services (audit-logger, trader-trainer, model-evaluator, decision-consumer, risk-execution, admin-interface), over Redis Streams (ADR-0073). MySQL holds the market data and the audit trail of audit-logger.
 
 ## 3. Kubernetes deployment
 

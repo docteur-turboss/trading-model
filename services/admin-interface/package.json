@@ -1,6 +1,6 @@
 {
   "name": "admin-interface",
-  "version": "3.18.0",
+  "version": "3.19.0",
   "description": "Owner's admin interface: serves the page and its static files over mTLS (ADR-0100)",
   "license": "ISC",
   "type": "commonjs",
@@ -11,6 +11,9 @@
     "build": "tsc"
   },
   "dependencies": {
+    "@trading-model/contracts": "*",
+    "@trading-model/messaging-client": "*",
+    "@trading-model/persistence": "*",
     "@trading-model/primitives": "*",
     "@trading-model/runtime-http": "*",
     "express": "^5.3.0",

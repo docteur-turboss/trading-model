@@ -15,6 +15,7 @@ describe("redis.sh bus users", () => {
 	it("should grant every bus service the topics of EVENT_PUBLISHERS and EVENT_SUBSCRIBERS", () => {
 		const subs = EVENT_SUBSCRIBERS as Record<string, readonly string[]>;
 		for (const service of [
+			"admin-interface",
 			"audit-logger",
 			"trader-trainer",
 			"model-evaluator",

@@ -304,8 +304,6 @@ apply_release() {
 	fi
 	# "Apply node agents": the node agents of this checkout (node-exporter is new in it, ADR-0056).
 	$K kustomize "$1/deploy/k8s/overlays/staging/node-agents" | $K apply -f - || return 1
-	# Alloy reads its ConfigMap at startup only: N's masking rules need a restart over N-1's pods (#5340).
-	[ "$1" = "$PREVIOUS" ] || $KNODE rollout restart daemonset/alloy || return 1
 	echo "$rendered" >"$WORK/app.yaml"
 	# As deploy.yml, whose rollback takes this verb from the workflow's own revision ($ROOT).
 	release_script apply "$NS" <"$WORK/app.yaml"
@@ -953,7 +951,7 @@ tcp_probe() {
 verify_db_ingress() {
 	local target host label
 	log "MySQL 3306, Redis 6380, api-gateway 3000 and edge-proxy 8080: refused to an unlisted pod, allowed to a listed component (issue #813)"
-	for target in mysql-primary:3306:financial-scraper redis-headless:6380:audit-logger api-gateway:3000:edge-proxy admin-interface:3000:api-gateway edge-proxy:8080:blackbox-exporter; do
+	for target in mysql-primary:3306:financial-scraper redis-headless:6380:audit-logger redis-headless:6380:admin-interface api-gateway:3000:edge-proxy admin-interface:3000:api-gateway edge-proxy:8080:blackbox-exporter; do
 		label="${target##*:}"
 		host="${target%:*}"
 		retry 3 tcp_probe db-probe-allowed "app.kubernetes.io/component=$label" "$host" >/dev/null || fail "  a $label pod could not reach $host: the check proves nothing" || return
@@ -1162,7 +1160,7 @@ run_cronjob() {
 
 no_clear_files() {
 	local clear
-	clear="$(inspector "find /backups -type f ! -name '*.age' ! -path '/backups/metrics/*'")" || return 1
+	clear="$(inspector "find /backups -type f ! -name '*.age' ! -path '/backups/metrics/*' ! -path '/backups/.offsite-sent/*'")" || return 1
 	[ -z "$clear" ] || fail "$1: $clear" || return
 }
 

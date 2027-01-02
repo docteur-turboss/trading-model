@@ -9,6 +9,8 @@ let server: ReturnType<ReturnType<typeof express>["listen"]>;
 let base: string;
 
 beforeAll(async () => {
+	process.env.SERVICE_NAME = "admin-interface";
+	process.env.INSTANCE_ID = "admin-interface-1";
 	for (const key of ["TLS_KEY_PATH", "TLS_CERT_PATH", "TLS_CA_PATH"]) {
 		process.env[key] = "/unused";
 	}

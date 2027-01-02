@@ -89,6 +89,7 @@
   ],
   "admission": {
     "admissible": true,
+    "failed": [],
     "evaluatedOn": "test",
     "criteria": {
       "sharpe": 2,

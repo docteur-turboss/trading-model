@@ -31,7 +31,7 @@ Start with `docker compose ps`, then `docker compose logs <service-name>`.
 | `502 Bad Gateway` on `/v1/...` | api-gateway down, or no SVID in `svid-edge` | `docker compose logs edge-proxy certs`; check `api-gateway` health |
 | `403` from the gateway | Caller identity not in the gateway ACL | The ACL allows only `edge-proxy` (`acl-config.ts`); check the URI SAN of the certificate in `svid-edge` |
 | `401` on `/v1/...` | Missing or unknown `x-api-key` | Use a value of the gateway's `AUTH_TOKENS` |
-| `404` on any path but `/v<n>`, `/ping` | Expected: no UI is served (ADR-0018) | — |
+| `404` on any path but `/v<n>`, `/ping` | Expected: the edge-proxy serves no UI (ADR-0018 §2, ADR-0100) | — |
 | Service not started, `certs` exited with an error | Certificate job failed | `docker compose logs certs`; `docker compose up -d` runs it again |
 | `UNABLE_TO_VERIFY_LEAF_SIGNATURE`, certificate expired | SVID of another CA or older than 90 days | `docker compose up -d`: `certs` reissues it (less than 7 days left or another CA), then `docker compose restart <svc>` |
 | `curl -k` (no `--cert`) to a service `/ping` fails | Expected: no client SVID | Services only accept SPIFFE mTLS clients. For health, use `docker exec trading-gateway wget -qO- http://localhost:3001/ping`; or the gateway through `http://localhost:8449/v1/...` |

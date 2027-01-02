@@ -37,7 +37,7 @@ import type { DeepReadonly } from "./shared-types";
 /** Risk limits the trainer's allocator learns under: stop one point below the ADR-0097 test drawdown (the crossing bar overshoots), the daily loss of the risk policy as VaR. */
 export const ALLOCATOR_RISK_LIMITS = { maxDrawdown: 0.04, maxVar: 0.01 };
 
-/** Added under FEATURE_ALLOCATOR_LEVERAGE (ADR-0076 §8), at or below the `risk-execution` ceilings. */
+/** Leverage limits (ADR-0076 §8), at or below the `risk-execution` ceilings. */
 export const ALLOCATOR_LEVERAGE_LIMITS = {
 	maxLeverage: 1.5,
 	maxHedgeFraction: 0.25,
@@ -57,7 +57,7 @@ interface AllocatorBar {
 	returns: number[];
 	weights: number[][];
 	assetReturns: number[][];
-	/** Per asset, sectors in order: symbol, `barMove` and volume ratio (FEATURE_ALLOCATOR_EVENTS). */
+	/** Per asset, sectors in order: symbol, `barMove` and volume ratio. */
 	symbols: string[];
 	moves: number[];
 	ratios: number[];
@@ -126,6 +126,41 @@ export interface AllocationTrace {
 	to: number;
 	timestamps: number[];
 	shares: number[][];
+	/** Portfolio value at the end of each kept bar, 1 = start of the segment; absent on traces stored before it existed. */
+	equity?: number[];
+}
+
+/** Simulated portfolio of a trace: end value (start = 1), summed gains and losses of the bars, worst peak-to-trough fall, shares of the last bar per sector. `undefined` for a trace without `equity`. */
+export function portfolioOf(trace: AllocationTrace) {
+	const { equity } = trace;
+	if (!equity?.length) {
+		return;
+	}
+	let gains = 0;
+	let losses = 0;
+	let peak = 1;
+	let maxDrawdown = 0;
+	let previous = 1;
+	for (const value of equity) {
+		const change = value - previous;
+		gains += Math.max(0, change);
+		losses += Math.min(0, change);
+		peak = Math.max(peak, value);
+		maxDrawdown = Math.max(maxDrawdown, (peak - value) / peak);
+		previous = value;
+	}
+	return {
+		segment: trace.segment,
+		from: trace.from,
+		to: trace.to,
+		value: previous,
+		gains,
+		losses,
+		maxDrawdown,
+		shares: trace.shares[trace.shares.length - 1],
+		timestamps: trace.timestamps,
+		equity,
+	};
 }
 
 /** Replays the allocator over `bars`: final equity, limit penalty, equity change of each bar, bars where the shares moved and, with `trace`, the shares held per bar. */
@@ -217,13 +252,22 @@ function allocationTrace(
 	limits: AllocatorLimits
 ): AllocationTrace {
 	const kept = bars.slice(-MAX_TRACE_BARS);
-	const { shares } = simulate(genome, bars, limits, true);
+	const { shares, curve } = simulate(genome, bars, limits, true);
+	let level = 1;
+	const equity = curve.map((change) => {
+		level += change;
+		return level;
+	});
 	return {
 		segment: "validation",
 		from: kept[0].timestamp,
 		to: kept[kept.length - 1].timestamp,
 		timestamps: kept.map((bar) => bar.timestamp),
 		shares: shares.slice(-MAX_TRACE_BARS),
+		// Rebased on the bar before the kept window: 1 = start of the kept bars.
+		equity: equity
+			.slice(-MAX_TRACE_BARS)
+			.map((value) => value / (equity[equity.length - kept.length - 1] ?? 1)),
 	};
 }
 
@@ -267,12 +311,12 @@ function allocatorMeta(
 }
 
 /** Child allocator: weights perturbed, and with the event genes their mutation. */
-function allocatorChild(rng: () => number, events: boolean) {
+function allocatorChild(rng: () => number) {
 	const child = mutatedChild("allocator", rng);
 	return (parent: LamarckGenome, id: string): LamarckGenome => {
 		const next = child(parent, id);
 		const { horizon } = next.rl;
-		return events && horizon.decision
+		return horizon.decision
 			? {
 					...next,
 					rl: {
@@ -296,8 +340,7 @@ export async function runAllocatorSession(
 	sectors: readonly AllocatorSector[],
 	limits: AllocatorLimits,
 	settings: SessionSettings,
-	signal?: AbortSignal,
-	events = false
+	signal?: AbortSignal
 ): Promise<SessionResult<LamarckGenome> & { allocation: AllocationTrace }> {
 	const rng = makePRNG(13 + (settings.seedOffset ?? 0));
 	const [validation, test] = (["validation", "test"] as const).map((segment) =>
@@ -321,15 +364,13 @@ export async function runAllocatorSession(
 			);
 			const genome = {
 				...base,
-				...(events && {
-					rl: {
-						...base.rl,
-						horizon: {
-							...base.rl.horizon,
-							decision: { ...createDecisionGenome(), topK: PositiveInt.of(2) },
-						},
+				rl: {
+					...base.rl,
+					horizon: {
+						...base.rl.horizon,
+						decision: { ...createDecisionGenome(), topK: PositiveInt.of(2) },
 					},
-				}),
+				},
 			};
 			return {
 				...genome,
@@ -345,7 +386,7 @@ export async function runAllocatorSession(
 		{
 			train: (genome) => genome,
 			fitness: (genome) => allocatorFitness(genome, validation, limits),
-			child: allocatorChild(rng, events),
+			child: allocatorChild(rng),
 		},
 		settings,
 		signal

@@ -11,6 +11,7 @@ import { PositiveInt } from "@trading-model/primitives/primitives";
 import {
 	allocatorBars,
 	allocatorFitness,
+	portfolioOf,
 	runAllocatorSession,
 } from "../../../../src/domain/genetic-algorithm/allocator";
 import {
@@ -159,30 +160,39 @@ describe("sector manager (ADR-0076 §4)", () => {
 
 		const sectors = [await sector(0.01), await sector(-0.02)];
 		const limits = { maxExposureFraction: 0.5, maxConcentration: 1 };
-		const { bestFitness, bestFitnessMeta, bestGenome, allocation } =
+		const { bestFitnessMeta, bestGenome, allocation } =
 			await runAllocatorSession(sectors, limits, settings);
 		expect(allocation.shares).toHaveLength(allocation.timestamps.length);
 		expect(allocation.shares[0]).toHaveLength(sectors.length);
 		expect(allocation.from).toBe(allocation.timestamps[0]);
-
-		// Value measured on the code before the limits existed.
-		expect(bestFitness).toBeCloseTo(0.0375494451, 8);
-		expect(bestGenome.rl.horizon.decision).toBeUndefined();
+		const portfolio = portfolioOf(allocation);
+		expect(allocation.equity).toHaveLength(allocation.timestamps.length);
+		expect(portfolio?.value).toBe(allocation.equity?.at(-1));
+		expect(portfolio?.shares).toEqual(allocation.shares.at(-1));
+		expect(portfolio?.losses).toBeLessThanOrEqual(0);
+		expect(portfolio?.maxDrawdown).toBeGreaterThanOrEqual(0);
+		expect(portfolioOf({ ...allocation, equity: undefined })).toBeUndefined();
+		const long = steps(2110, 0.01);
+		const longWindow = {
+			id: "w",
+			train: long.slice(0, 40),
+			validation: long.slice(40, 2100),
+			test: long.slice(2100),
+		};
+		const trimmed = await runAllocatorSession(
+			[{ ...sectors[0], windowSets: [longWindow, longWindow] }],
+			limits,
+			settings
+		);
+		expect(trimmed.allocation.timestamps).toHaveLength(2000);
+		expect(trimmed.allocation.equity?.[0]).toBeCloseTo(1, 1);
 		expect(bestFitnessMeta).toMatchObject({ evaluatedOn: "test" });
 		expect(bestFitnessMeta?.pnlCurve?.length).toBe(
 			bestFitnessMeta?.benchmark?.length
 		);
-		const events = await runAllocatorSession(
-			sectors,
-			limits,
-			settings,
-			undefined,
-			true
-		);
-		expect(events.bestGenome.rl.horizon.decision?.topK).toBeGreaterThanOrEqual(
-			1
-		);
-		expect(events.bestGenome.rl.horizon.decision?.topK).toBeLessThanOrEqual(8);
+		const topK = bestGenome.rl.horizon.decision?.topK;
+		expect(topK).toBeGreaterThanOrEqual(1);
+		expect(topK).toBeLessThanOrEqual(8);
 	});
 
 	it("keeps the 2000 most recent validation bars of the allocation trace", async () => {

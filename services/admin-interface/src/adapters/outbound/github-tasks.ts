@@ -3,10 +3,21 @@ import { logger } from "@trading-model/runtime-http/logger";
 const TASK_GROUPS = ["decide", "withClaude", "authorize", "paused"] as const;
 type TaskGroup = (typeof TASK_GROUPS)[number];
 
+interface DecisionOption {
+	number: number;
+	label: string;
+	atout?: string;
+	consequence?: string;
+}
+
 interface Task {
 	number: number;
 	title: string;
 	url: string;
+	/** Decisions only: the issue text, the options and the recommendation of the last comment addressed to the owner. */
+	body?: string;
+	options?: DecisionOption[];
+	recommendation?: string;
 }
 
 export type TasksResult =
@@ -26,7 +37,45 @@ interface GithubItem {
 	title: string;
 	html_url: string;
 	labels: { name: string }[];
+	body?: string | null;
 	pull_request?: unknown;
+}
+
+const OWNER_MENTION = "@docteur-turboss";
+const BODY_LIMIT = 3000;
+
+/**
+ * Numbered options, the advantage / cost lines under each, and the recommendation sentence of an ADR comment.
+ * The producer is the ADR step of the orchestrator's work prompt (`prompts/work.md`): a French comment starting with
+ * `@docteur-turboss`, options "numérotées" with advantages, drawbacks and cost, then the recommendation.
+ * Written by an agent, so best effort: free text gives no option and the owner answers freely.
+ */
+export function parseDecision(
+	comment: string
+): Pick<Task, "options" | "recommendation"> {
+	const options: DecisionOption[] = [];
+	let recommendation: string | undefined;
+	for (const raw of comment.split("\n")) {
+		const line = raw.replace(/\*\*/g, "").trim();
+		const head = /^(\d+)[.)]\s+(.+)$/.exec(line);
+		if (head && !raw.startsWith(" ")) {
+			options.push({ number: Number(head[1]), label: head[2] });
+			continue;
+		}
+		const last = options[options.length - 1];
+		const text = line.replace(/^[-*]\s*/, "");
+		if (last && /^(avantages?|atouts?)\b/i.test(text)) {
+			last.atout = text;
+		} else if (
+			last &&
+			/^(inconvénients?|implique|conséquences?|coût)\b/i.test(text)
+		) {
+			last.consequence = text;
+		} else if (!recommendation && /recommand/i.test(text)) {
+			recommendation = text;
+		}
+	}
+	return { options, recommendation };
 }
 
 const PAGE_SIZE = 100;
@@ -88,6 +137,17 @@ export function createGithubTasks(opts: {
 		return items;
 	}
 
+	async function lastOwnerComment(number: number): Promise<string> {
+		const comments = (await list(`issues/${number}/comments?`)) as unknown as {
+			body: string;
+		}[];
+		return (
+			comments
+				.reverse()
+				.find((comment) => comment.body.startsWith(OWNER_MENTION))?.body ?? ""
+		);
+	}
+
 	async function load(): Promise<TasksResult & { configured: true }> {
 		const groups: Record<TaskGroup, Task[]> = {
 			decide: [],
@@ -105,7 +165,22 @@ export function createGithubTasks(opts: {
 				continue;
 			}
 			const group = groupOf(issue.labels.map((label) => label.name));
-			if (group) {
+			if (group === "decide") {
+				groups.decide.push({
+					...toTask(issue),
+					body: (issue.body ?? "").slice(0, BODY_LIMIT),
+					...parseDecision(
+						await lastOwnerComment(issue.number).catch((err: Error) => {
+							// A card detail never hides the four groups: the decision stays, free answer.
+							logger.warn("GitHub decision comments read failed", {
+								issue: issue.number,
+								reason: err.message,
+							});
+							return "";
+						})
+					),
+				});
+			} else if (group) {
 				groups[group].push(toTask(issue));
 			}
 		}
