@@ -71,7 +71,7 @@ export const PAGE_CSS = `@font-face{font-family:"Red Hat Display";font-weight:60
 @font-face{font-family:"Commissioner";font-weight:400;font-display:swap;src:url(/fonts/commissioner-400.woff2) format("woff2")}
 @font-face{font-family:"Commissioner";font-weight:500;font-display:swap;src:url(/fonts/commissioner-500.woff2) format("woff2")}
 @font-face{font-family:"Red Hat Mono";font-weight:400;font-display:swap;src:url(/fonts/red-hat-mono-400.woff2) format("woff2")}
-:root{--font-display:"Red Hat Display",system-ui,sans-serif;--font-mono:"Red Hat Mono",ui-monospace,monospace;--bg:#0d141c;--surface:#192028;--surface-high:#242b33;--text:#dce3ee;--text-2:#c3c6d1;--line:#43474f;--primary:#a7c8ff;--ok:#4ae176;--warn:#ffb95f;--error:#ffb3ad;--gap-xs:4px;--gap-sm:8px;--gap-md:12px;--gap-lg:16px;--gap-xl:24px;--radius:6px;--radius-sm:4px;--text-size:15px;--on-primary:#003060;--error-container:#930013;--on-error-container:#ffdad7;--surface-low:#151c24;--surface-lowest:#080f16;--outline:#8d919a;--menu-width:224px;--tabs-height:56px}
+:root{--font-display:"Red Hat Display",system-ui,sans-serif;--font-mono:"Red Hat Mono",ui-monospace,monospace;--bg:#0d141c;--surface:#192028;--surface-high:#242b33;--text:#dce3ee;--text-2:#c3c6d1;--line:#43474f;--primary:#a7c8ff;--ok:#4ae176;--warn:#ffb95f;--error:#ffb3ad;--gap-xs:4px;--gap-sm:8px;--gap-md:12px;--gap-lg:16px;--gap-xl:24px;--radius:6px;--radius-sm:4px;--text-size:15px;--on-primary:#003060;--error-container:#930013;--warn-container:#653e00;--on-warn-container:#ffddb8;--on-error-container:#ffdad7;--surface-low:#151c24;--surface-lowest:#080f16;--outline:#8d919a;--menu-width:224px;--tabs-height:56px}
 body{margin:0;background:var(--bg);color:var(--text);font:400 var(--text-size)/22px Commissioner,system-ui,sans-serif}
 a{color:var(--text-2);text-decoration:none;border-radius:var(--radius-sm)}
 a:hover{color:var(--text)}
@@ -97,7 +97,9 @@ h1{display:none}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--warn)}
 main h2{margin:var(--gap-xl) 0 var(--gap-sm);font:600 16px/22px var(--font-display);color:var(--text-2)}
 main li a{display:flex;flex-wrap:wrap;align-items:center;gap:var(--gap-xs) var(--gap-md);padding:var(--gap-sm) 0;border-bottom:1px solid var(--line)}
-.tag{padding:var(--gap-xs) var(--gap-sm);border:1px solid;border-radius:var(--radius-sm);font-weight:500}
+.tag{padding:var(--gap-xs) var(--gap-sm);border:1px solid;border-radius:var(--radius-sm);font:500 14px/18px Commissioner,system-ui,sans-serif}
+.tag.crit{background:var(--error-container);color:var(--on-error-container);border-color:var(--error)}
+.tag.warn{background:var(--warn-container);color:var(--on-warn-container);border-color:var(--warn)}
 .big{margin:var(--gap-lg) 0 var(--gap-sm);font:600 28px/36px var(--font-display);color:var(--text);overflow-wrap:anywhere}
 .cols{display:grid;gap:0 var(--gap-xl)}
 .cols>*,main p{min-width:0;overflow-wrap:anywhere}

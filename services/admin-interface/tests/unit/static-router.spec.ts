@@ -75,10 +75,20 @@ describe("fonts and icons", () => {
 		expect(STATIC_FILES["/fonts/LICENSE.txt"].body).toContain(
 			"SIL Open Font License"
 		);
+		expect(STATIC_FILES["/fonts/LICENSE.txt"].body).toContain(
+			"Material Symbols icons (Google): Apache License, Version 2.0"
+		);
 	});
 	it("draws the Material Symbols icons and puts the counter on Tâches only", () => {
 		const html = STATIC_FILES["/"].body as string;
 		expect(html).toContain('viewBox="0 -960 960 960"');
+		const css = STATIC_FILES["/app.css"].body as string;
+		expect(css).toContain(
+			".tag.crit{background:var(--error-container);color:var(--on-error-container);border-color:var(--error)}"
+		);
+		expect(css).toContain(
+			"font:500 14px/18px Commissioner,system-ui,sans-serif}\n.tag.crit"
+		);
 		expect(html.match(/class="count" hidden/g)).toHaveLength(1);
 		expect(html).toContain('<span>Tâches</span><span class="count"');
 	});
