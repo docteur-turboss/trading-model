@@ -183,7 +183,7 @@ const G=[["decide","À trancher"],["withClaude","Avec Claude"],["authorize","PR 
 const drafts={},ids={};let shown="";
 const card=(t)=>{const n=t.number,d="\\n"+esc(drafts[n]||""),o=t.options||[];ids[n]??=crypto.randomUUID();return'<details open><summary>Fiche de décision</summary><pre>'+esc(t.body||"Issue sans texte.")+"</pre>"+(o.length?"<ul>"+o.map((x)=>"<li><strong>"+x.number+". "+esc(x.label)+"</strong>"+(x.atout?"<br>"+esc(x.atout):"")+(x.consequence?"<br>"+esc(x.consequence):"")+"</li>").join("")+"</ul>"+(t.recommendation?"<p><strong>"+esc(t.recommendation)+"</strong></p>":""):"<p>Pas d'options structurées : réponse libre.</p>")+'</details><form data-n="'+n+'"><p>'+o.map((x)=>'<button type="button" data-opt="Option '+x.number+'">Option '+x.number+"</button>").join(" ")+' <button type="button" data-copy="'+n+'">Copier le contexte</button></p><textarea required aria-label="Réponse à #'+n+'">'+d+'</textarea><p>Commentaire publié, exactement :</p><pre class="preview">'+d+'</pre><button type="submit">Envoyer</button> <span class="status" role="status"></span></form>'};
 const byN={};
-const item=(t,k)=>{byN[t.number]=t;return'<li><a href="'+esc(t.url)+'">#'+t.number+" "+esc(t.title)+"</a>"+(k==="decide"?card(t):"")+"</li>"};
+const item=(t,k)=>{byN[t.number]=t;return'<li><a href="'+esc(t.url)+'">#'+t.number+" "+esc(t.title)+"</a>"+(t.missing?"<p>"+esc(t.missing)+"</p>":"")+(k==="decide"?card(t):"")+"</li>"};
 document.addEventListener("data",({detail:[,t]})=>{
 if(!t||!t.data.configured){if(!t)document.getElementById("main").innerHTML='<p role="alert">GitHub injoignable : les tâches ne peuvent pas être lues.</p>';return}
 const g=t.data.groups,key=JSON.stringify(g);if(key===shown)return;shown=key;

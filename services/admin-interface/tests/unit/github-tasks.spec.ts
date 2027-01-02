@@ -11,6 +11,12 @@ const issue = (number: number, labels: string[], pr = false) => ({
 	labels: labels.map((name) => ({ name })),
 	...(pr ? { pull_request: {} } : {}),
 });
+const pr = (number: number, labels: string[], reviewers: string[] = []) => ({
+	...issue(number, labels),
+	head: { sha: `abcdef${number}00` },
+	requested_reviewers: reviewers.map((login) => ({ login })),
+});
+const READY = "agent:ready-to-merge";
 const json = (body: unknown, status = 200) =>
 	new Response(JSON.stringify(body), { status });
 
@@ -82,22 +88,32 @@ describe("github tasks", () => {
 		const fetchFn = jest
 			.fn<typeof fetch>()
 			.mockImplementation(async (url) =>
-				String(url).includes("/comments")
-					? json([{ body: "@docteur-turboss\n1. Garder\nRecommande 1" }])
-					: String(url).includes("labels=merge-humain")
-						? json([issue(9, ["merge-humain"], true)])
-						: json([
-								issue(1, ["manuel"]),
-								issue(2, ["agent:awaiting-admin", "agent"]),
-								issue(3, ["agent"]),
-								issue(4, ["agent", "manuel", "bloqué:cluster-prod"]),
-								issue(5, ["merge-humain"], true),
-								issue(6, ["bug"]),
-							])
+				String(url).includes("issues/10/comments")
+					? json([{ body: "après le label `merge-humain` (abcdef10)" }])
+					: String(url).includes("issues/12/comments")
+						? json([{ body: "(deadbeef)" }])
+						: String(url).includes("/comments")
+							? json([{ body: "@docteur-turboss\n1. Garder\nRecommande 1" }])
+							: String(url).includes("/pulls?")
+								? json([
+										pr(9, [READY], ["docteur-turboss"]),
+										pr(10, [READY]),
+										pr(11, [READY, "merge-humain"]),
+										pr(12, [READY]),
+										pr(13, [], ["docteur-turboss"]),
+									])
+								: json([
+										issue(1, ["manuel"]),
+										issue(2, ["agent:awaiting-admin", "agent"]),
+										issue(3, ["agent"]),
+										issue(4, ["agent", "manuel", "bloqué:cluster-prod"]),
+										issue(5, ["merge-humain"], true),
+										issue(6, ["bug"]),
+									])
 			);
 		const { tasks, tick } = make(fetchFn, "secret-token");
 		const first = await tasks.get();
-		expect(first).toMatchObject({ total: 5, stale: false });
+		expect(first).toMatchObject({ total: 6, stale: false });
 		const g = (first as { groups: Record<string, { number: number }[]> })
 			.groups;
 		expect(
@@ -107,7 +123,7 @@ describe("github tasks", () => {
 		).toEqual({
 			decide: [1, 2],
 			withClaude: [3],
-			authorize: [9],
+			authorize: [9, 10],
 			paused: [4],
 		});
 		await tasks.get();
@@ -115,12 +131,12 @@ describe("github tasks", () => {
 			options: [{ number: 1, label: "Garder" }],
 			recommendation: "Recommande 1",
 		});
-		expect(fetchFn).toHaveBeenCalledTimes(4);
+		expect(fetchFn).toHaveBeenCalledTimes(6);
 
 		tick(2000);
 		fetchFn.mockImplementation(async () => json({}, 503));
 		expect(await tasks.get()).toMatchObject({
-			total: 5,
+			total: 6,
 			stale: true,
 			fetchedAt: first.configured && first.fetchedAt,
 		});
