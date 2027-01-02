@@ -2,6 +2,7 @@ import type { AddressInfo } from "node:net";
 import { createContext, runInContext } from "node:vm";
 import { afterAll, beforeAll, describe, expect, it, jest } from "@jest/globals";
 import express from "express";
+import { PAGE_CSS } from "../../src/adapters/inbound/page";
 import {
 	CONTENT_SECURITY_POLICY,
 	createStaticRouter,
@@ -339,10 +340,29 @@ describe("Problème", () => {
 			[]
 		);
 		expect(page.html()).toContain(
-			"<ol><li>Un &#60;b&#62;</li><li>Deux</li></ol>"
+			'<ol class="steps"><li>Un &#60;b&#62;</li><li>Deux</li></ol>'
 		);
-		expect(page.html()).toContain("Voir la procédure");
-		expect(page.html()).toContain("blob/main/docs/a/b.md#c");
+		expect(page.html()).toMatch(
+			/<a class="proc" href="[^"]*blob\/main\/docs\/a\/b\.md#c"[^>]*>Voir la procédure<svg/
+		);
+	});
+	it("steps and procedure link use the mock-up tokens (problem-desktop)", () => {
+		const rule = (sel: string) =>
+			PAGE_CSS.split("}").find((r) => r.trim().startsWith(sel)) ?? "";
+		expect(rule(".steps{")).toContain(
+			"flex-direction:column;gap:var(--gap-md)"
+		);
+		expect(rule(".steps li{")).toContain(
+			"align-items:baseline;gap:var(--gap-sm)"
+		);
+		expect(rule(".steps li{")).toContain("font:400 15px/22px Commissioner");
+		expect(rule(".steps li{")).toContain("color:var(--text)");
+		const num = rule(".steps li::before{");
+		expect(num).toContain("font:500 14px/20px var(--font-mono)");
+		expect(num).toContain("tabular-nums");
+		expect(num).toContain("color:var(--text-2)");
+		expect(rule(".proc{")).toContain("color:var(--primary)");
+		expect(rule(".proc{")).toContain("font:400 15px/22px Commissioner");
 	});
 	it("an ended alert stays readable and says it is over", async () => {
 		const page = await open([], [x]);
