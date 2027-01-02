@@ -38,10 +38,27 @@ describe("shared layout", () => {
 			10
 		);
 	});
-	it("keeps text at 14 px, 15 px on a phone", () => {
-		const css = STATIC_FILES["/app.css"].body;
-		expect(css).toContain("--text-size:14px");
-		expect(css).toContain("(max-width:899px){:root{--text-size:15px}");
+	it("keeps the mockup values: 15/22 text, 14/500 menu, 15 px icons (16 px in tabs), 24 px margin", () => {
+		const css = STATIC_FILES["/app.css"].body as string;
+		expect(css).toContain("--text-size:15px");
+		expect(css).toContain("font:400 var(--text-size)/22px");
+		expect(css).toContain("font:500 14px/20px Commissioner");
+		expect(css).toContain("svg{flex:none;width:15px;height:15px");
+		expect(css).toContain(".tabs svg{width:16px;height:16px}");
+		expect(css).toContain("main{padding:var(--gap-xl)}");
+		expect(css).toContain(
+			".count{margin-left:auto;font:400 14px/20px var(--font-mono)"
+		);
+		for (const c of ["#930013", "#ffdad7", "#151c24", "#080f16", "#8d919a"]) {
+			expect(css).toContain(c);
+		}
+	});
+	it("has no default-styled button or field", () => {
+		const css = STATIC_FILES["/app.css"].body as string;
+		expect(css).toMatch(/\nbutton\{[^}]*border:1px solid[^}]*background:/);
+		expect(css).toMatch(
+			/\ntextarea,input\{[^}]*border:1px solid[^}]*background:/
+		);
 	});
 });
 
@@ -58,6 +75,12 @@ describe("fonts and icons", () => {
 		expect(STATIC_FILES["/fonts/LICENSE.txt"].body).toContain(
 			"SIL Open Font License"
 		);
+	});
+	it("draws the Material Symbols icons and puts the counter on Tâches only", () => {
+		const html = STATIC_FILES["/"].body as string;
+		expect(html).toContain('viewBox="0 -960 960 960"');
+		expect(html.match(/class="count" hidden/g)).toHaveLength(1);
+		expect(html).toContain('<span>Tâches</span><span class="count"');
 	});
 	it("draws an icon per link and names the phone tab Infra", () => {
 		const html = STATIC_FILES["/"].body as string;
@@ -77,7 +100,8 @@ const boot = async (
 	const listeners: Record<string, Array<(e: unknown) => void>> = {};
 	const time = { textContent: "" };
 	const lbl = { textContent: "", className: "lbl" };
-	const title = { textContent: "" };
+	const title = { textContent: "", className: "", innerHTML: "" };
+	const count = { hidden: true, textContent: "" };
 	const main = { innerHTML: "" };
 	const logs = { textContent: "" };
 	const dot = {
@@ -93,7 +117,13 @@ const boot = async (
 	const document = {
 		hidden: false,
 		querySelectorAll: (sel: string) =>
-			sel === ".sdot" ? [dot] : sel === "nav a" ? links : [],
+			sel === ".sdot"
+				? [dot]
+				: sel === "nav a"
+					? links
+					: sel === ".count"
+						? [count]
+						: [],
 		getElementById: (id: string) =>
 			id === "title"
 				? title
@@ -151,6 +181,7 @@ const boot = async (
 		lbl,
 		time,
 		title,
+		count,
 		updated,
 		document,
 		fetchSpy,
@@ -175,6 +206,7 @@ describe("update time", () => {
 		const link = (text: string, menu: boolean) => ({
 			pathname: "/",
 			textContent: text,
+			querySelector: () => ({ textContent: text }),
 			setAttribute: () => undefined,
 			closest: () => (menu ? {} : null),
 		});
@@ -290,7 +322,9 @@ describe("Problème", () => {
 		expect(html).not.toContain("<button");
 		expect(html).not.toContain("Terminé");
 		expect(page.urls).toContain("/api/alerts/f1/logs");
-		expect(page.title.textContent).toBe("Problème");
+		expect(page.title.className).toBe("back");
+		expect(page.title.innerHTML).toContain("Retour à l'accueil");
+		expect(html).not.toContain("← Accueil");
 	});
 	it("same name and start on two services: the address picks its service", async () => {
 		const other = { ...x, service: "scraper", fingerprint: "f2" };
@@ -475,6 +509,38 @@ describe("Tâches: answer form", () => {
 		await f.page.settle();
 		expect(f.status.textContent).toBe("Échec : issue closed");
 		expect(f.textarea.value).toBe("oui");
+	});
+});
+
+describe("counter of Tâches", () => {
+	const groups = (n: number) => ({
+		decide: new Array(n).fill({ number: 1, title: "t" }),
+		withClaude: [{ number: 2, title: "t" }],
+		authorize: [],
+		paused: [{ number: 3, title: "t" }],
+	});
+	const run = (tasks: () => unknown) =>
+		boot(["/app.js"], (url) =>
+			url === "/api/alerts" ? answer({ alerts: [] }) : tasks()
+		);
+	it("counts what waits for the owner, not the paused", async () => {
+		const { count } = await run(() =>
+			answer({ configured: true, groups: groups(2) })
+		);
+		expect(count.textContent).toBe("(3)");
+		expect(count.hidden).toBe(false);
+	});
+	it.each([
+		["GitHub is down", () => Promise.reject(new Error("down"))],
+		["GitHub is not configured", () => answer({ configured: false })],
+		[
+			"the list is old",
+			() => answer({ configured: true, stale: true, groups: groups(2) }),
+		],
+	])("shows no number when %s", async (_name, tasks) => {
+		const { count } = await run(tasks);
+		expect(count.hidden).toBe(true);
+		expect(count.textContent).toBe("");
 	});
 });
 
